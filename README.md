@@ -88,7 +88,7 @@ The address `/` leads to the Sign in page. Any other address shows the message "
 
 A message says what did not work and what the person can do; it does not say what the person sees without it, and it does not mention the server. Every refusal that an action can get from the server receives its own text together with that action. "It did not work" is the spare text for a refusal that has no text of its own yet.
 
-If the list of languages does not arrive, the choice of the language is not shown and the page works in the current language: the person can do nothing about this failure, so nothing is written on the screen.
+The choice of the language is an auxiliary part of a page. If the list of languages does not arrive, the choice is not shown, the page is not replaced and keeps working in the current language. A lost connection, the answers 401 and 500 and any other refusal are handled as the table says. Only for the answers 403 and 404 nothing is written on the screen: the person can do nothing about them.
 
 The `requestId` of the error body is not shown on the screen. It is written to the log of the browser together with the failure, and the same number stands in the log of the server.
 
