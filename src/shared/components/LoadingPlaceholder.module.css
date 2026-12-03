@@ -1,0 +1,45 @@
+.placeholder {
+  display: grid;
+  gap: var(--space-8);
+  width: 100%;
+  max-width: var(--status-width);
+}
+
+.label {
+  font-size: var(--font-size-text);
+  font-weight: var(--font-weight-medium);
+}
+
+.track {
+  overflow: hidden;
+  height: var(--status-bar-height);
+  border: var(--line-width-control) solid var(--color-border);
+  border-radius: var(--radius);
+  background: var(--color-surface);
+}
+
+.runner {
+  width: 35%;
+  height: 100%;
+  border-radius: var(--radius);
+  background: var(--color-primary);
+  animation: run 1.4s ease-in-out infinite alternate;
+}
+
+@keyframes run {
+  from {
+    transform: translateX(0);
+  }
+
+  to {
+    transform: translateX(186%);
+  }
+}
+
+/* Without motion the bar stands in the middle, as on the design sheet. */
+@media (prefers-reduced-motion: reduce) {
+  .runner {
+    transform: translateX(93%);
+    animation: none;
+  }
+}

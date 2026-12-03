@@ -1,0 +1,24 @@
+.button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-height: var(--control-height);
+  padding: var(--space-8) var(--space-20);
+  border: var(--line-width) solid var(--color-primary);
+  border-radius: var(--radius);
+  font-size: var(--font-size-text);
+  font-weight: var(--font-weight-bold);
+  line-height: var(--line-height-title);
+  cursor: pointer;
+}
+
+.main {
+  min-height: var(--button-height);
+  background: var(--color-primary);
+  color: var(--color-text-on-primary);
+}
+
+.second {
+  background: var(--color-surface);
+  color: var(--color-primary);
+}

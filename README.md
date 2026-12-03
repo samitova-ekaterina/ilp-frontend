@@ -8,16 +8,18 @@ The browser application of ILP, a web system that turns PDF learning materials i
 
 You need Node.js 24 (the file `.node-version` names the version) and npm.
 
-| Command                | What it does                                                                                                                           |
-| ---------------------- | -------------------------------------------------------------------------------------------------------------------------------------- |
-| `npm ci`               | Installs the libraries exactly as `package-lock.json` records them                                                                     |
-| `npm run dev`          | Starts the application at `http://localhost:5173`; requests that start with `/api` are passed to the server at `http://localhost:8080` |
-| `npm run build`        | Checks the types and builds the application into the folder `dist`                                                                     |
-| `npm run preview`      | Serves the built application on the local computer                                                                                     |
-| `npm run lint`         | Checks the code style with ESLint                                                                                                      |
-| `npm run format:check` | Checks the code format with Prettier; `npm run format` rewrites the files                                                              |
-| `npm run api:types`    | Generates the TypeScript types of requests and responses from the saved API description                                                |
-| `npm run check`        | Runs the style check, the format check and the build one after another                                                                 |
+| Command                 | What it does                                                                                                                           |
+| ----------------------- | -------------------------------------------------------------------------------------------------------------------------------------- |
+| `npm ci`                | Installs the libraries exactly as `package-lock.json` records them                                                                     |
+| `npm run dev`           | Starts the application at `http://localhost:5173`; requests that start with `/api` are passed to the server at `http://localhost:8080` |
+| `npm run build`         | Checks the types and builds the application into the folder `dist`                                                                     |
+| `npm run preview`       | Serves the built application on the local computer                                                                                     |
+| `npm run lint`          | Checks the code style with ESLint                                                                                                      |
+| `npm run lint:styles`   | Checks with Stylelint that the style files of components take colours, fonts and spacing from the style variables                      |
+| `npm run format:check`  | Checks the code format with Prettier; `npm run format` rewrites the files                                                              |
+| `npm run locales:check` | Checks that the files of interface texts hold the same set of texts in every language                                                  |
+| `npm run api:types`     | Generates the TypeScript types of requests and responses from the saved API description                                                |
+| `npm run check`         | Runs the code style check, the check of style files, the format check, the check of interface texts and the build one after another    |
 
 To see data from the server, start `ilp-backend` first; its README says how.
 
@@ -27,14 +29,68 @@ In Windows PowerShell with scripts disabled by the execution policy, call `npm.c
 
 The table lists what is in the repository now.
 
-| Requirement                                                           | Where                                                                                                                                                                                                                               |
-| --------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| A single-page application built with a modern framework and a bundler | React 19 and Vite 8: `index.html`, `src/main.tsx`, `vite.config.ts`                                                                                                                                                                 |
-| A clear project structure                                             | `src/app` holds the start of the application and its common settings, `src/features` holds one folder for every section of the application, `src/shared` holds what all sections use. A folder appears together with its first code |
-| Separation into feature modules                                       | A section takes common things from `src/shared` and never imports from another section; `src/shared` imports from no section. ESLint checks both rules: `eslint.config.js`                                                          |
-| Clear data interfaces and types for the API                           | `api/openapi.json` is the saved API description of the server; the types in `src/shared/api/generated` are generated from it and are not written by hand                                                                            |
-| ESLint and a formatter                                                | `eslint.config.js` and `.prettierrc.json`. The type `any` and styles written in the markup are errors                                                                                                                               |
-| Checks on every push                                                  | `.github/workflows/checks.yml`: the code style, the code format, the generated types and the build                                                                                                                                  |
+| Requirement                                                           | Where                                                                                                                                                                                                                                                                                                                                                                |
+| --------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| A single-page application built with a modern framework and a bundler | React 19 and Vite 8: `index.html`, `src/main.tsx`, `vite.config.ts`                                                                                                                                                                                                                                                                                                  |
+| A clear project structure                                             | `src/app` holds the start of the application and its common settings, `src/features` holds one folder for every section of the application, `src/shared` holds what all sections use, in the folders `components`, `services`, `models`, `styles` and `i18n`. A folder appears together with its first code                                                          |
+| Separation into feature modules                                       | A section takes common things from `src/shared` and never imports from another section; `src/shared` imports from no section. ESLint checks both rules: `eslint.config.js`                                                                                                                                                                                           |
+| Clear data interfaces and types for the API                           | `api/openapi.json` is the saved API description of the server; the types in `src/shared/models/api` are generated from it and are not written by hand                                                                                                                                                                                                                |
+| Pages and routing                                                     | `src/app/router.tsx` lists every address of the application; the pages live in `src/features/<section>/pages`. The section below names them                                                                                                                                                                                                                          |
+| Lazy loading of routes                                                | Every page is a separate file of the build and is downloaded when it is opened: the function `page` in `src/app/router.tsx`                                                                                                                                                                                                                                          |
+| Centralized request handling                                          | `src/shared/services/request.ts` is the only file that calls `fetch`, and ESLint forbids `fetch` anywhere else. A failed request becomes an `ApiError` with the status and the error body of the server. `src/shared/services/languages.ts` is the first request: the list of interface languages                                                                    |
+| Handling of 401, 403, 404 and 500                                     | `src/app/queryClient.ts`, one place for all requests. The section below says what each status leads to                                                                                                                                                                                                                                                               |
+| A global error handler                                                | `src/app/RouteErrorPage.tsx` is the error boundary of the routes: a page that fails is replaced by a message, and the menu stays on the screen                                                                                                                                                                                                                       |
+| Clear error messages and loading states                               | Messages: `src/shared/components/ToastList.tsx` and `ErrorMessage.tsx`. Loading: `src/shared/components/LoadingPlaceholder.tsx`, shown while a page, its texts or a request are loading                                                                                                                                                                              |
+| Global state                                                          | Data of the server is kept by TanStack Query. Zustand keeps only what does not come from the server: now the messages to the user, `src/shared/services/toasts.ts`                                                                                                                                                                                                   |
+| Basic logging                                                         | `src/shared/services/logger.ts` writes every failure to the browser console: failed requests, failed pages and rejected promises. ESLint forbids `console` anywhere else                                                                                                                                                                                             |
+| Interface texts outside the code, a choice of the language            | `public/locales/<language>/<section>.json`, English and Russian. ESLint rejects a text written in the markup. The list of languages in `src/shared/components/LanguageSwitcher.tsx` comes from the server                                                                                                                                                            |
+| Reusable components and layout components                             | `src/app/AppLayout.tsx` is the frame of every page, `src/app/MainMenu.tsx` is the main menu; `src/shared/components` holds the components all sections use: the page heading, the button, the loading placeholder, the messages. The components are written for this project, no UI library is used                                                                  |
+| Responsive layout                                                     | The styles are written for a narrow screen from 360 px; from 1024 px the menu moves from the bottom of the screen to the left side and shows the full names of the sections instead of the short ones: `src/app/MainMenu.module.css`, `src/app/AppLayout.module.css`                                                                                                 |
+| CSS architecture                                                      | `src/shared/styles/tokens.css` names every colour, font, size and spacing of the visual style as a variable; every component has its own style file (CSS Modules) and takes the values from the variables. Stylelint rejects a colour or a size written in a component: `stylelint.config.js`. Another visual style is one more set of values for the same variables |
+| ESLint and a formatter                                                | `eslint.config.js`, `stylelint.config.js` and `.prettierrc.json`. The type `any` and styles written in the markup are errors                                                                                                                                                                                                                                         |
+| Checks on every push                                                  | `.github/workflows/checks.yml`: the code style, the style files, the code format, the interface texts, the generated types and the build                                                                                                                                                                                                                             |
+
+## The pages and their addresses
+
+| Section              | Address                                       | Page                               |
+| -------------------- | --------------------------------------------- | ---------------------------------- |
+| Sign in              | `/sign-in`                                    | Sign in                            |
+| Lessons              | `/lessons`                                    | Lessons                            |
+| Lessons              | `/lessons/:lessonId`                          | Lesson summary                     |
+| Students             | `/students`                                   | Students                           |
+| Students             | `/students/:studentId`                        | Student card                       |
+| Students             | `/students/:studentId/proposals/:proposalId`  | Adaptation proposal with rationale |
+| Students             | `/students/:studentId/homework/new`           | Homework assignment                |
+| Library              | `/library`                                    | Author's library                   |
+| Library              | `/library/upload`                             | Material upload                    |
+| Library              | `/library/materials/:materialId/split`        | Document split                     |
+| Library              | `/library/materials/:materialId/report`       | Parsing report                     |
+| Library              | `/library/materials/:materialId/flagged`      | Confirmation of flagged items      |
+| Library              | `/library/exercises/:exerciseId/presentation` | Exercise presentation              |
+| Today                | `/today`                                      | Daily queue                        |
+| Today                | `/today/tasks/:taskId`                        | Task and answer result             |
+| My level             | `/level`                                      | My level                           |
+| Profile and settings | `/profile`                                    | Profile and settings               |
+
+The address `/` leads to the Sign in page. Any other address shows the message "Nothing found". Every page shows its heading; the content of a page arrives together with its feature. The Sign in page and the Profile and settings page also hold the choice of the interface language.
+
+## What a failed request leads to
+
+| Answer of the server             | What the person sees                                                                                                                           |
+| -------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------- |
+| 401, the person is not signed in | The Sign in page opens                                                                                                                         |
+| 403, no access                   | The heading "No access" in place of the page                                                                                                   |
+| 404, not found                   | The heading "Nothing found" in place of the page                                                                                               |
+| 500 and above                    | A request for data is repeated twice, then the message "Try again in a minute" appears                                                         |
+| No answer at all                 | A request for data is repeated twice, then the message "No connection" appears                                                                 |
+| The browser is offline           | The message "No connection" appears at once; the requests wait and go on by themselves when the connection is back, and the message disappears |
+| Any other refusal                | The message "It did not work"                                                                                                                  |
+
+A message says what did not work and what the person can do; it does not say what the person sees without it, and it does not mention the server. Every refusal that an action can get from the server receives its own text together with that action. "It did not work" is the spare text for a refusal that has no text of its own yet.
+
+The choice of the language is an auxiliary part of a page. If the list of languages does not arrive, the choice is not shown, the page is not replaced and keeps working in the current language. A lost connection, the answers 401 and 500 and any other refusal are handled as the table says. Only for the answers 403 and 404 nothing is written on the screen: the person can do nothing about them.
+
+The `requestId` of the error body is not shown on the screen. It is written to the log of the browser together with the failure, and the same number stands in the log of the server.
 
 ## The API description and the generated types
 
@@ -45,14 +101,32 @@ When the API of the server changes:
 1. Copy the new `docs/api/openapi.json` from `ilp-backend` to `api/openapi.json`.
 2. Run `npm run api:types`.
 3. Run `npm run build`: it names every place of the code that no longer fits the new description.
-4. Commit `api/openapi.json` together with the folder `src/shared/api/generated`.
+4. Commit `api/openapi.json` together with the folder `src/shared/models/api`.
 
 The check on GitHub generates the types again and fails when they differ from the committed ones.
+
+## How the application is deployed
+
+The application is a static site on Render. Its public address is `https://ilp-frontend-apex.onrender.com`.
+
+- [`render.yaml`](render.yaml) describes the site for Render: the build command, the folder with the built files and two rules.
+- Render builds and publishes a new version only when all checks of the commit have passed.
+- The first rule passes every request that starts with `/api` to the server, `https://ilp-backend-7jv7.onrender.com`. The browser sees one address for the pages and for the API, the same as during development.
+- The second rule opens the application at any other address, so a page can be reloaded or opened by a link.
+
+What the one address costs was measured on 03.12.2026 from one computer with the request for the list of languages, 20 requests each way. The values are medians.
+
+| How the requests are sent                          | Straight to the server | Through the address of the site | Added time |
+| -------------------------------------------------- | ---------------------- | ------------------------------- | ---------- |
+| A new connection for every request                 | 128 ms                 | 448 ms                          | 320 ms     |
+| One connection for all requests, as a browser does | 90 ms                  | 410 ms                          | 320 ms     |
+
+The free service of the server stops after 15 minutes without requests. A request sent through the address of the site while the server was stopped waited 157 seconds and then received the usual answer; no error came back. During this time the page shows the loading placeholder.
 
 ## Status and plan
 
 The project is in active development on the `develop` branch.
 
 - Implemented now: see the sections above.
-- Planned: screens, forms with validation, global error handling, loading states, unit tests for key components and end-to-end tests.
+- Planned: screens, forms with validation, unit tests for key components and end-to-end tests.
 - Each planned piece of work is an issue with sub-issues: [milestones](https://github.com/samitova-ekaterina/ilp-frontend/milestones), [issues](https://github.com/samitova-ekaterina/ilp-frontend/issues).

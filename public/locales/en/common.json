@@ -1,0 +1,47 @@
+{
+  "productName": "ILP",
+  "pageTitle": "{{page}} - ILP",
+  "loading": "Loading...",
+  "skipToContent": "Skip to content",
+  "menu": {
+    "label": "Sections",
+    "short": {
+      "lessons": "Lessons",
+      "students": "Students",
+      "library": "Library",
+      "today": "Today",
+      "level": "Level",
+      "profile": "Profile"
+    },
+    "full": {
+      "lessons": "Lessons",
+      "students": "Students",
+      "library": "Library",
+      "today": "Today",
+      "level": "My level",
+      "profile": "Profile and settings"
+    }
+  },
+  "language": {
+    "label": "Interface language"
+  },
+  "toasts": {
+    "label": "Messages",
+    "close": "Close the message"
+  },
+  "errors": {
+    "network": "No connection. Check your internet connection.",
+    "server": "It did not work. Try again in a minute.",
+    "unexpected": "It did not work.",
+    "forbidden": {
+      "title": "No access"
+    },
+    "notFound": {
+      "title": "Nothing found"
+    },
+    "page": {
+      "title": "This page failed to open",
+      "text": "Reload the page."
+    }
+  }
+}

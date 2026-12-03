@@ -1,0 +1,58 @@
+/* The base visual style. Another style is one more block with the same names and other values. */
+:root {
+  --color-ground: #f4f4f2;
+  --color-text-on-ground: #1b1c1f;
+  --color-surface: #ffffff;
+  --color-text-on-surface: #1b1c1f;
+  --color-text-weak-on-surface: #54565c;
+  --color-border: #7b7d84;
+  --color-line: #c9cacd;
+  --color-primary: #1f3f7a;
+  --color-text-on-primary: #ffffff;
+  --color-tint: #e2e8f4;
+  --color-correct: #1e6a3e;
+  --color-correct-surface: #e1f1e4;
+  --color-error: #a3262d;
+  --color-error-surface: #f9e4e2;
+  --color-attention: #7f5200;
+  --color-attention-surface: #f8eccf;
+
+  --font-heading: 'Inter Variable', system-ui, sans-serif;
+  --font-body: 'Inter Variable', system-ui, sans-serif;
+  --font-weight-regular: 400;
+  --font-weight-medium: 600;
+  --font-weight-bold: 700;
+  --font-size-label: 1rem;
+  --font-size-text: 1.125rem;
+  --font-size-card-title: 1.25rem;
+  --font-size-section-title: 1.5rem;
+  --font-size-page-title: 2rem;
+  --font-size-home-title: 2.5rem;
+  --line-height-text: 1.5;
+  --line-height-title: 1.2;
+  --line-height-home-title: 1.05;
+
+  --space-4: 0.25rem;
+  --space-8: 0.5rem;
+  --space-12: 0.75rem;
+  --space-16: 1rem;
+  --space-20: 1.25rem;
+  --space-24: 1.5rem;
+  --space-32: 2rem;
+  --space-40: 2.5rem;
+
+  --radius: 0.75rem;
+  --line-width: 1px;
+  --line-width-control: 1.5px;
+  --line-width-selected: 2px;
+  --line-width-strong: 3px;
+  --focus-offset: 2px;
+  --icon-size: 1.25rem;
+  --control-height: 2.75rem;
+  --button-height: 3rem;
+  --button-height-home: 3.5rem;
+  --menu-width: 17.5rem;
+  --message-width: 24rem;
+  --status-width: 20rem;
+  --status-bar-height: 0.625rem;
+}
