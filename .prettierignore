@@ -1,4 +1,5 @@
 dist
+reports
 package-lock.json
 api/openapi.json
 src/shared/models/api

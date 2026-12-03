@@ -8,18 +8,18 @@ The browser application of ILP, a web system that turns PDF learning materials i
 
 You need Node.js 24 (the file `.node-version` names the version) and npm.
 
-| Command                 | What it does                                                                                                                           |
-| ----------------------- | -------------------------------------------------------------------------------------------------------------------------------------- |
-| `npm ci`                | Installs the libraries exactly as `package-lock.json` records them                                                                     |
-| `npm run dev`           | Starts the application at `http://localhost:5173`; requests that start with `/api` are passed to the server at `http://localhost:8080` |
-| `npm run build`         | Checks the types and builds the application into the folder `dist`                                                                     |
-| `npm run preview`       | Serves the built application on the local computer                                                                                     |
-| `npm run lint`          | Checks the code style with ESLint                                                                                                      |
-| `npm run lint:styles`   | Checks with Stylelint that the style files of components take colours, fonts and spacing from the style variables                      |
-| `npm run format:check`  | Checks the code format with Prettier; `npm run format` rewrites the files                                                              |
-| `npm run locales:check` | Checks that the files of interface texts hold the same set of texts in every language                                                  |
-| `npm run api:types`     | Generates the TypeScript types of requests and responses from the saved API description                                                |
-| `npm run check`         | Runs the code style check, the check of style files, the format check, the check of interface texts and the build one after another    |
+| Command                | What it does                                                                                                                                                                                                      |
+| ---------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `npm ci`               | Installs the libraries exactly as `package-lock.json` records them                                                                                                                                                |
+| `npm run dev`          | Starts the application at `http://localhost:5173`; requests that start with `/api` are passed to the server at `http://localhost:8080`                                                                            |
+| `npm run build`        | Checks the types and builds the application into the folder `dist`                                                                                                                                                |
+| `npm run preview`      | Serves the built application on the local computer                                                                                                                                                                |
+| `npm run lint`         | Checks the code style with ESLint                                                                                                                                                                                 |
+| `npm run lint:styles`  | Checks with Stylelint that the style files of components take colours, fonts and spacing from the style variables                                                                                                 |
+| `npm run format:check` | Checks the code format with Prettier; `npm run format` rewrites the files                                                                                                                                         |
+| `npm run test`         | Runs the component tests and measures the coverage; the run fails when a test fails or when the tests cover less than 80 % of the lines. `npm run test:watch` runs the tests again after every change of the code |
+| `npm run api:types`    | Generates the TypeScript types of requests and responses from the saved API description                                                                                                                           |
+| `npm run check`        | Runs the code style check, the check of style files, the format check, the tests with the coverage threshold and the build one after another                                                                      |
 
 To see data from the server, start `ilp-backend` first; its README says how.
 
@@ -48,7 +48,7 @@ The table lists what is in the repository now.
 | Responsive layout                                                     | The styles are written for a narrow screen from 360 px; from 1024 px the menu moves from the bottom of the screen to the left side and shows the full names of the sections instead of the short ones: `src/app/MainMenu.module.css`, `src/app/AppLayout.module.css`                                                                                                 |
 | CSS architecture                                                      | `src/shared/styles/tokens.css` names every colour, font, size and spacing of the visual style as a variable; every component has its own style file (CSS Modules) and takes the values from the variables. Stylelint rejects a colour or a size written in a component: `stylelint.config.js`. Another visual style is one more set of values for the same variables |
 | ESLint and a formatter                                                | `eslint.config.js`, `stylelint.config.js` and `.prettierrc.json`. The type `any` and styles written in the markup are errors                                                                                                                                                                                                                                         |
-| Checks on every push                                                  | `.github/workflows/checks.yml`: the code style, the style files, the code format, the interface texts, the generated types and the build                                                                                                                                                                                                                             |
+| Checks on every push                                                  | `.github/workflows/checks.yml`: the code style, the style files, the code format, the generated types, the build and the component tests with the coverage threshold; one of the tests compares the files of interface texts of the languages                                                                                                                        |
 
 ## The pages and their addresses
 
@@ -128,5 +128,5 @@ The free service of the server stops after 15 minutes without requests. A reques
 The project is in active development on the `develop` branch.
 
 - Implemented now: see the sections above.
-- Planned: screens, forms with validation, unit tests for key components and end-to-end tests.
+- Planned: screens, forms with validation, end-to-end tests with an accessibility check, mutation tests of the request layer.
 - Each planned piece of work is an issue with sub-issues: [milestones](https://github.com/samitova-ekaterina/ilp-frontend/milestones), [issues](https://github.com/samitova-ekaterina/ilp-frontend/issues).

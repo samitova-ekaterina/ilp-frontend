@@ -7,7 +7,7 @@ import globals from 'globals';
 import tseslint from 'typescript-eslint';
 
 export default tseslint.config(
-  { ignores: ['dist', 'src/shared/models/api'] },
+  { ignores: ['dist', 'reports', 'src/shared/models/api'] },
   js.configs.recommended,
   ...tseslint.configs.recommended,
   {
@@ -89,8 +89,10 @@ export default tseslint.config(
     rules: { 'no-restricted-globals': 'off' },
   },
   {
-    files: ['scripts/**/*.mjs'],
-    languageOptions: { globals: globals.node },
+    // A test writes sample texts in the markup and reads the files of interface texts from the disk.
+    files: ['src/**/*.test.{ts,tsx}', 'src/shared/testing/**'],
+    languageOptions: { globals: { ...globals.browser, ...globals.node } },
+    rules: { 'i18next/no-literal-string': 'off' },
   },
   prettier,
 );
