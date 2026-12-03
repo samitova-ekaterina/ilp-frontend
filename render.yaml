@@ -1,0 +1,17 @@
+# The description of the static site for Render: the platform reads it from the repository.
+services:
+  - type: web
+    name: ilp-frontend
+    runtime: static
+    buildCommand: npm ci && npm run build
+    staticPublishPath: dist
+    autoDeployTrigger: checksPass
+    routes:
+      # The browser sees one address: a request that starts with /api is passed to the server.
+      - type: rewrite
+        source: /api/*
+        destination: https://ilp-backend-7jv7.onrender.com/api/*
+      # Every other address opens the application, which shows the page of that address itself.
+      - type: rewrite
+        source: /*
+        destination: /index.html
