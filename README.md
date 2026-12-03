@@ -101,3 +101,21 @@ When the API of the server changes:
 4. Commit `api/openapi.json` together with the folder `src/shared/models/api`.
 
 The check on GitHub generates the types again and fails when they differ from the committed ones.
+
+## How the application is deployed
+
+The application is a static site on Render. Its public address is `https://ilp-frontend-apex.onrender.com`.
+
+- [`render.yaml`](render.yaml) describes the site for Render: the build command, the folder with the built files and two rules.
+- Render builds and publishes a new version only when all checks of the commit have passed.
+- The first rule passes every request that starts with `/api` to the server, `https://ilp-backend-7jv7.onrender.com`. The browser sees one address for the pages and for the API, the same as during development.
+- The second rule opens the application at any other address, so a page can be reloaded or opened by a link.
+
+What the one address costs was measured on 03.12.2026 from one computer with the request for the list of languages, 20 requests each way. The values are medians.
+
+| How the requests are sent                          | Straight to the server | Through the address of the site | Added time |
+| -------------------------------------------------- | ---------------------- | ------------------------------- | ---------- |
+| A new connection for every request                 | 128 ms                 | 448 ms                          | 320 ms     |
+| One connection for all requests, as a browser does | 90 ms                  | 410 ms                          | 320 ms     |
+
+The free service of the server stops after 15 minutes without requests. A request sent through the address of the site while the server was stopped waited 157 seconds and then received the usual answer; no error came back. During this time the page shows the loading placeholder.
