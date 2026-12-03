@@ -1,8 +1,11 @@
+import '@fontsource-variable/inter';
 import { StrictMode } from 'react';
 import { createRoot } from 'react-dom/client';
 import { App } from './app/App';
 import { startI18n } from './shared/i18n/i18n';
 import { logError } from './shared/services/logger';
+import './shared/styles/tokens.css';
+import './shared/styles/base.css';
 
 const root = document.getElementById('root');
 if (root === null) {

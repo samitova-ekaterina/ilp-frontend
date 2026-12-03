@@ -1,6 +1,21 @@
 import { useTranslation } from 'react-i18next';
+import utilities from '../styles/utilities.module.css';
+import styles from './LoadingPlaceholder.module.css';
 
-export function LoadingPlaceholder() {
+type LoadingPlaceholderProps = {
+  shape?: 'page' | 'control';
+};
+
+export function LoadingPlaceholder({ shape = 'page' }: LoadingPlaceholderProps) {
   const { t } = useTranslation();
-  return <p role="status">{t('loading')}</p>;
+  return (
+    <div role="status" className={styles.placeholder}>
+      <span className={shape === 'control' ? utilities.visuallyHidden : styles.label}>
+        {t('loading')}
+      </span>
+      <div className={styles.track}>
+        <div className={styles.runner} />
+      </div>
+    </div>
+  );
 }

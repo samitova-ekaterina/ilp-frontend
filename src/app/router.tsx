@@ -1,9 +1,9 @@
 import type { ComponentType } from 'react';
 import { createBrowserRouter, redirect } from 'react-router';
-import { LoadingPlaceholder } from '../shared/components/LoadingPlaceholder';
-import { AppLayout } from './AppLayout';
+import { AppLayout, type RouteHandle } from './AppLayout';
 import { NotFoundPage } from './NotFoundPage';
 import { RouteErrorPage } from './RouteErrorPage';
+import { StartPlaceholder } from './StartPlaceholder';
 
 export const SIGN_IN_PATH = '/sign-in';
 
@@ -17,14 +17,18 @@ export const router = createBrowserRouter([
     path: '/',
     Component: AppLayout,
     ErrorBoundary: RouteErrorPage,
-    HydrateFallback: LoadingPlaceholder,
+    HydrateFallback: StartPlaceholder,
     children: [
       {
         // A failure of one page leaves the menu on the screen.
         ErrorBoundary: RouteErrorPage,
         children: [
           { index: true, loader: () => redirect(SIGN_IN_PATH) },
-          { path: 'sign-in', lazy: page(() => import('../features/auth/pages/SignInPage')) },
+          {
+            path: 'sign-in',
+            handle: { guest: true } satisfies RouteHandle,
+            lazy: page(() => import('../features/auth/pages/SignInPage')),
+          },
           { path: 'lessons', lazy: page(() => import('../features/lessons/pages/LessonsPage')) },
           {
             path: 'lessons/:lessonId',

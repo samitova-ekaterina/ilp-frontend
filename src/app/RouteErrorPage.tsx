@@ -17,25 +17,12 @@ export function RouteErrorPage() {
   const { t } = useTranslation();
   const error = useRouteError();
   const status = statusOf(error);
-  const requestId = isApiError(error) ? error.problem?.requestId : undefined;
 
   if (status === FORBIDDEN) {
-    return (
-      <ErrorMessage
-        title={t('errors.forbidden.title')}
-        text={t('errors.forbidden.text')}
-        requestId={requestId}
-      />
-    );
+    return <ErrorMessage title={t('errors.forbidden.title')} />;
   }
   if (status === NOT_FOUND) {
-    return (
-      <ErrorMessage
-        title={t('errors.notFound.title')}
-        text={t('errors.notFound.text')}
-        requestId={requestId}
-      />
-    );
+    return <ErrorMessage title={t('errors.notFound.title')} />;
   }
   return <ErrorMessage title={t('errors.page.title')} text={t('errors.page.text')} />;
 }

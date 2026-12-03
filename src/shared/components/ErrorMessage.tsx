@@ -1,19 +1,16 @@
-import { useTranslation } from 'react-i18next';
+import styles from './ErrorMessage.module.css';
 import { PageHeading } from './PageHeading';
 
 type ErrorMessageProps = {
   title: string;
-  text: string;
-  requestId?: string;
+  text?: string;
 };
 
-export function ErrorMessage({ title, text, requestId }: ErrorMessageProps) {
-  const { t } = useTranslation();
+export function ErrorMessage({ title, text }: ErrorMessageProps) {
   return (
-    <div role="alert">
+    <div role="alert" className={styles.message}>
       <PageHeading>{title}</PageHeading>
-      <p>{text}</p>
-      {requestId === undefined ? null : <p>{t('errors.requestId', { requestId })}</p>}
+      {text ? <p>{text}</p> : null}
     </div>
   );
 }

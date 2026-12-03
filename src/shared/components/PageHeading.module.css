@@ -1,0 +1,15 @@
+.heading {
+  margin: 0 0 var(--space-16);
+  font-family: var(--font-heading);
+  font-size: var(--font-size-home-title);
+  font-weight: var(--font-weight-bold);
+  line-height: var(--line-height-home-title);
+  overflow-wrap: break-word;
+}
+
+@media (min-width: 1024px) {
+  .heading {
+    font-size: var(--font-size-page-title);
+    line-height: var(--line-height-title);
+  }
+}

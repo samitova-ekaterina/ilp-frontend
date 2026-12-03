@@ -25,6 +25,8 @@ jobs:
         run: npm ci
       - name: Check the code style
         run: npm run lint
+      - name: Check the style files
+        run: npm run lint:styles
       - name: Check the code format
         run: npm run format:check
       - name: Check that the interface texts match in all languages

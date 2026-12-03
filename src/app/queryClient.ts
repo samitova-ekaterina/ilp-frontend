@@ -22,11 +22,8 @@ function messageFor(status: number, shownByThePage: boolean): ToastMessage | nul
   if (status === NETWORK_FAILURE) {
     return 'errors.network';
   }
-  if (status === FORBIDDEN) {
-    return shownByThePage ? null : 'errors.forbidden.text';
-  }
-  if (status === NOT_FOUND) {
-    return shownByThePage ? null : 'errors.notFound.text';
+  if (shownByThePage && (status === FORBIDDEN || status === NOT_FOUND)) {
+    return null;
   }
   return status >= SERVER_ERROR ? 'errors.server' : 'errors.unexpected';
 }
@@ -37,11 +34,10 @@ function report(error: unknown, shownByThePage: boolean): void {
     useToasts.getState().show('errors.unexpected');
     return;
   }
-  const requestId = error.problem?.requestId;
   logError('A request failed', error, {
     status: error.status,
     code: error.problem?.code,
-    requestId,
+    requestId: error.problem?.requestId,
   });
   if (error.status === UNAUTHORIZED) {
     void router.navigate(SIGN_IN_PATH);
@@ -49,7 +45,7 @@ function report(error: unknown, shownByThePage: boolean): void {
   }
   const message = messageFor(error.status, shownByThePage);
   if (message !== null) {
-    useToasts.getState().show(message, requestId);
+    useToasts.getState().show(message);
   }
 }
 
