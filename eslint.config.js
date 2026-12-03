@@ -94,5 +94,10 @@ export default tseslint.config(
     languageOptions: { globals: { ...globals.browser, ...globals.node } },
     rules: { 'i18next/no-literal-string': 'off' },
   },
+  {
+    // An end-to-end test runs in Node.js and passes small pieces of code to the page in the browser.
+    files: ['e2e/**/*.ts', 'playwright.config.ts'],
+    languageOptions: { globals: { ...globals.node, ...globals.browser } },
+  },
   prettier,
 );

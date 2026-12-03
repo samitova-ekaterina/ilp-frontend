@@ -74,3 +74,36 @@ jobs:
         with:
           name: test-and-coverage-reports
           path: reports
+
+  e2e:
+    name: End-to-end tests and accessibility
+    needs: build
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out the code
+        uses: actions/checkout@v6
+      - name: Set up Node.js
+        uses: actions/setup-node@v7
+        with:
+          node-version-file: .node-version
+          cache: npm
+      - name: Install the libraries
+        run: npm ci
+      - name: Restore the browsers downloaded by earlier runs
+        uses: actions/cache@v5
+        with:
+          path: ~/.cache/ms-playwright
+          key: playwright-${{ hashFiles('package-lock.json') }}
+      - name: Install the browsers of the tests
+        run: npx playwright install --with-deps chromium firefox webkit
+      - name: Run the end-to-end tests with the accessibility check
+        run: npm run test:e2e
+      - name: Save the report of the end-to-end tests
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: end-to-end-report
+          path: |
+            reports/e2e
+            reports/e2e-results
+            reports/tests/junit-e2e.xml
