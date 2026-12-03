@@ -119,3 +119,11 @@ What the one address costs was measured on 03.12.2026 from one computer with the
 | One connection for all requests, as a browser does | 90 ms                  | 410 ms                          | 320 ms     |
 
 The free service of the server stops after 15 minutes without requests. A request sent through the address of the site while the server was stopped waited 157 seconds and then received the usual answer; no error came back. During this time the page shows the loading placeholder.
+
+## Status and plan
+
+The project is in active development on the `develop` branch.
+
+- Implemented now: see the sections above.
+- Planned: screens, forms with validation, unit tests for key components and end-to-end tests.
+- Each planned piece of work is an issue with sub-issues: [milestones](https://github.com/samitova-ekaterina/ilp-frontend/milestones), [issues](https://github.com/samitova-ekaterina/ilp-frontend/issues).
