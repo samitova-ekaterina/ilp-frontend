@@ -2,6 +2,7 @@ import '@fontsource-variable/inter';
 import { StrictMode } from 'react';
 import { createRoot } from 'react-dom/client';
 import { App } from './app/App';
+import { watchConnection } from './app/connection';
 import { startI18n } from './shared/i18n/i18n';
 import { logError } from './shared/services/logger';
 import './shared/styles/tokens.css';
@@ -15,6 +16,7 @@ if (root === null) {
 window.addEventListener('unhandledrejection', (event) => {
   logError('A promise was rejected and nothing handled it', event.reason);
 });
+watchConnection();
 
 function render(container: HTMLElement): void {
   createRoot(container, {

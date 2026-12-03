@@ -76,16 +76,19 @@ The address `/` leads to the Sign in page. Any other address shows the message "
 
 ## What a failed request leads to
 
-| Answer of the server             | What the person sees                                                                   |
-| -------------------------------- | -------------------------------------------------------------------------------------- |
-| 401, the person is not signed in | The Sign in page opens                                                                 |
-| 403, no access                   | The heading "No access" in place of the page                                           |
-| 404, not found                   | The heading "Nothing found" in place of the page                                       |
-| 500 and above                    | A request for data is repeated twice, then the message "Try again in a minute" appears |
-| No answer at all                 | A request for data is repeated twice, then the message "No connection" appears         |
-| Any other refusal                | The message "It did not work"                                                          |
+| Answer of the server             | What the person sees                                                                                                                           |
+| -------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------- |
+| 401, the person is not signed in | The Sign in page opens                                                                                                                         |
+| 403, no access                   | The heading "No access" in place of the page                                                                                                   |
+| 404, not found                   | The heading "Nothing found" in place of the page                                                                                               |
+| 500 and above                    | A request for data is repeated twice, then the message "Try again in a minute" appears                                                         |
+| No answer at all                 | A request for data is repeated twice, then the message "No connection" appears                                                                 |
+| The browser is offline           | The message "No connection" appears at once; the requests wait and go on by themselves when the connection is back, and the message disappears |
+| Any other refusal                | The message "It did not work"                                                                                                                  |
 
 A message says what did not work and what the person can do; it does not say what the person sees without it, and it does not mention the server. Every refusal that an action can get from the server receives its own text together with that action. "It did not work" is the spare text for a refusal that has no text of its own yet.
+
+If the list of languages does not arrive, the choice of the language is not shown and the page works in the current language: the person can do nothing about this failure, so nothing is written on the screen.
 
 The `requestId` of the error body is not shown on the screen. It is written to the log of the browser together with the failure, and the same number stands in the log of the server.
 
