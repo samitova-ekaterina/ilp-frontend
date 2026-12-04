@@ -25,20 +25,18 @@ export function isApiError(error: unknown): error is ApiError {
 }
 
 function isProblem(body: unknown): body is Problem {
-  if (typeof body !== 'object' || body === null) {
-    return false;
-  }
-  const fields = body as Record<string, unknown>;
-  return typeof fields.code === 'string' && typeof fields.requestId === 'string';
+  const fields = body as Record<string, unknown> | null;
+  return typeof fields?.code === 'string' && typeof fields.requestId === 'string';
 }
 
 async function readProblem(response: Response): Promise<Problem | null> {
+  let body: unknown;
   try {
-    const body: unknown = await response.json();
-    return isProblem(body) ? body : null;
+    body = await response.json();
   } catch {
     return null;
   }
+  return isProblem(body) ? body : null;
 }
 
 export async function request<T>(path: string, init?: RequestInit): Promise<T> {

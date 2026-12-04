@@ -2,7 +2,7 @@ import { renderHook, waitFor } from '@testing-library/react';
 import { http, HttpResponse } from 'msw';
 import { expect, it } from 'vitest';
 import { LANGUAGES_PATH, problem, server } from '../testing/server';
-import { withRequests } from '../testing/render';
+import { newRequests, withRequests } from '../testing/render';
 import { useLanguages } from './languages';
 
 function renderLanguages() {
@@ -18,6 +18,17 @@ it('gives the languages the server has sent', async () => {
     { code: 'en', name: 'English' },
     { code: 'ru', name: 'Russian' },
   ]);
+});
+
+it('keeps the list in the store of requests under the name "languages"', async () => {
+  const requests = newRequests();
+  const { result } = renderHook(() => useLanguages(), {
+    wrapper: ({ children }) => withRequests(children, requests),
+  });
+
+  await waitFor(() => expect(result.current.isSuccess).toBe(true));
+
+  expect(requests.getQueryData(['languages'])).toEqual(result.current.data);
 });
 
 it.each([

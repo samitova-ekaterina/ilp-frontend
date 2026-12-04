@@ -107,3 +107,26 @@ jobs:
             reports/e2e
             reports/e2e-results
             reports/tests/junit-e2e.xml
+
+  mutation:
+    name: Mutation tests
+    needs: build
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out the code
+        uses: actions/checkout@v6
+      - name: Set up Node.js
+        uses: actions/setup-node@v7
+        with:
+          node-version-file: .node-version
+          cache: npm
+      - name: Install the libraries
+        run: npm ci
+      - name: Run the mutation tests of the request layer
+        run: npm run test:mutation
+      - name: Save the mutation report
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: mutation-report
+          path: reports/mutation
