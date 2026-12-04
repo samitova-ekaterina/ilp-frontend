@@ -99,5 +99,9 @@ export default tseslint.config(
     files: ['e2e/**/*.ts', 'playwright.config.ts'],
     languageOptions: { globals: { ...globals.node, ...globals.browser } },
   },
+  {
+    files: ['scripts/**/*.mjs'],
+    languageOptions: { globals: globals.node },
+  },
   prettier,
 );

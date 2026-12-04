@@ -19,7 +19,7 @@
     "test:e2e": "playwright test",
     "test:mutation": "stryker run",
     "api:types": "openapi-ts",
-    "libraries:licences": "license-checker-rseidelsohn --production --excludePrivatePackages --onlyAllow \"MIT;ISC;Apache-2.0;BSD-2-Clause;BSD-3-Clause;OFL-1.1\" --csv --out reports/licences/licences.csv",
+    "libraries:licences": "node --test scripts/licences.test.mjs && node scripts/check-licences.mjs",
     "libraries:audit": "npm audit --audit-level=critical",
     "check": "npm run lint && npm run lint:styles && npm run format:check && npm run libraries:licences && npm run test && npm run build && npm run test:e2e"
   },
@@ -62,6 +62,7 @@
     "license-checker-rseidelsohn": "^4.4.2",
     "msw": "^3.0.8",
     "prettier": "3.10.1",
+    "spdx-satisfies": "^6.0.1",
     "stylelint": "^17.16.0",
     "stylelint-declaration-strict-value": "^1.13.0",
     "typescript": "~6.0.3",

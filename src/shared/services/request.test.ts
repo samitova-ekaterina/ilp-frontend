@@ -44,20 +44,35 @@ it('asks for JSON when the caller names no format', async () => {
   expect(accept).toBe('application/json');
 });
 
-it('keeps the format and the other headers the caller has set', async () => {
-  let headers = new Headers();
-  server.use(
-    http.get(PATH, ({ request: sent }) => {
-      headers = sent.headers;
-      return HttpResponse.json({});
-    }),
-  );
+// A caller may hand the headers over in any of the forms the browser takes.
+it.each<[string, HeadersInit]>([
+  ['an object', { Accept: 'text/csv', 'X-Sample': 'kept' }],
+  ['an object with a name in small letters', { accept: 'text/csv', 'X-Sample': 'kept' }],
+  ['a set of headers', new Headers({ Accept: 'text/csv', 'X-Sample': 'kept' })],
+  [
+    'a list of pairs',
+    [
+      ['Accept', 'text/csv'],
+      ['X-Sample', 'kept'],
+    ],
+  ],
+])(
+  'keeps the format and the other headers the caller has set as %s',
+  async (_form, callerHeaders) => {
+    let headers = new Headers();
+    server.use(
+      http.get(PATH, ({ request: sent }) => {
+        headers = sent.headers;
+        return HttpResponse.json({});
+      }),
+    );
 
-  await request(PATH, { headers: { Accept: 'text/csv', 'X-Sample': 'kept' } });
+    await request(PATH, { headers: callerHeaders });
 
-  expect(headers.get('Accept')).toBe('text/csv');
-  expect(headers.get('X-Sample')).toBe('kept');
-});
+    expect(headers.get('Accept')).toBe('text/csv');
+    expect(headers.get('X-Sample')).toBe('kept');
+  },
+);
 
 it.each([
   [401, 'unauthorized'],

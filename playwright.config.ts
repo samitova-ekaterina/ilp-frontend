@@ -30,6 +30,7 @@ export default defineConfig({
   webServer: {
     command: `npm run build && npm run preview -- --port ${PORT} --strictPort`,
     url: `http://localhost:${PORT}`,
-    reuseExistingServer: !process.env.CI,
+    // A server that already runs on the port may be another copy of the project: the run stops instead of testing it.
+    reuseExistingServer: false,
   },
 });
