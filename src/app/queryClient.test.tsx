@@ -46,6 +46,12 @@ async function untilItFails(action: Promise<unknown>): Promise<void> {
   }
 }
 
+// The application opens another page without waiting for it, and a page is loaded on demand: the test waits until it is open.
+async function untilThePageIs(path: string): Promise<void> {
+  vi.useRealTimers();
+  await vi.waitFor(() => expect(router.state.location.pathname).toBe(path), { timeout: 5000 });
+}
+
 function pageRequest(): Promise<unknown> {
   return queryClient.fetchQuery({ queryKey: ['things'], queryFn: () => request(PATH) });
 }
@@ -78,7 +84,7 @@ it('opens the sign-in page and shows no message when the server answers 401', as
 
   await untilItFails(pageRequest());
 
-  expect(router.state.location.pathname).toBe('/sign-in');
+  await untilThePageIs('/sign-in');
   expect(messages()).toEqual([]);
   expect(attempts).toBe(1);
 });
@@ -157,7 +163,7 @@ it('opens the sign-in page when an action of a person gets the answer 401', asyn
 
   await untilItFails(action());
 
-  expect(router.state.location.pathname).toBe('/sign-in');
+  await untilThePageIs('/sign-in');
   expect(messages()).toEqual([]);
 });
 
