@@ -169,6 +169,23 @@ What the one address costs was measured on 03.12.2026 from one computer with the
 
 The free service of the server stops after 15 minutes without requests. A request sent through the address of the site while the server was stopped waited 157 seconds and then received the usual answer; no error came back. During this time the page shows the loading placeholder.
 
+## The pipeline
+
+The checks of this repository run in GitHub Actions; the file is [`.github/workflows/checks.yml`](.github/workflows/checks.yml). They start on every push, on a pull request into `develop` or `main`, and by hand.
+
+| Job                                     | What it does                                                                                                                        |
+| --------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------- |
+| Code style                              | Checks the code with ESLint, the style files with Stylelint and the format with Prettier                                            |
+| Build                                   | Checks that the generated API types match the saved API description, checks the types and builds the application                    |
+| Tests and coverage                      | Runs the component tests and checks that they cover at least 80 % of the lines                                                      |
+| End-to-end tests and accessibility      | Opens the built application in three browser engines and two window sizes and runs the end-to-end tests with an accessibility check |
+| Mutation tests                          | Changes the code of the request layer in small ways and checks that the tests notice                                                |
+| Libraries: licences and vulnerabilities | Checks the licences of the libraries and runs `npm audit`; a critical vulnerability fails the run                                   |
+
+The last four jobs run at the same time, after the build. Every run saves four sets of reports: the tests and the coverage, the end-to-end tests, the mutation tests, the licences and the vulnerabilities. Render publishes a new version only when all checks of the commit have passed.
+
+The pipelines of both repositories, the environments and the table of the CI/CD criterion are described in [the common document](https://github.com/samitova-ekaterina/ilp-backend/blob/develop/docs/pipeline.md).
+
 ## Status and plan
 
 The project is in active development on the `develop` branch.
