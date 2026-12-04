@@ -1,0 +1,36 @@
+import { defineConfig } from '@playwright/test';
+
+const PORT = 4173;
+const PHONE = { width: 360, height: 740 };
+const COMPUTER = { width: 1280, height: 800 };
+
+// Every test runs in three browser engines and in two window sizes: a phone 360 px wide and a computer.
+const projects = (['chromium', 'firefox', 'webkit'] as const).flatMap((browserName) => [
+  { name: `${browserName}-phone`, use: { browserName, viewport: PHONE } },
+  { name: `${browserName}-computer`, use: { browserName, viewport: COMPUTER } },
+]);
+
+export default defineConfig({
+  testDir: 'e2e',
+  outputDir: 'reports/e2e-results',
+  fullyParallel: true,
+  forbidOnly: Boolean(process.env.CI),
+  reporter: [
+    ['list'],
+    ['html', { outputFolder: 'reports/e2e', open: 'never' }],
+    ['junit', { outputFile: 'reports/tests/junit-e2e.xml' }],
+  ],
+  use: {
+    baseURL: `http://localhost:${PORT}`,
+    locale: 'en-US',
+    trace: 'retain-on-failure',
+  },
+  projects,
+  // The tests open the built application, the same files the hosting platform serves.
+  webServer: {
+    command: `npm run build && npm run preview -- --port ${PORT} --strictPort`,
+    url: `http://localhost:${PORT}`,
+    // A server that already runs on the port may be another copy of the project: the run stops instead of testing it.
+    reuseExistingServer: false,
+  },
+});

@@ -29,8 +29,6 @@ jobs:
         run: npm run lint:styles
       - name: Check the code format
         run: npm run format:check
-      - name: Check that the interface texts match in all languages
-        run: npm run locales:check
 
   build:
     name: Build
@@ -53,3 +51,113 @@ jobs:
           test -z "$(git status --porcelain -- src/shared/models/api)"
       - name: Build
         run: npm run build
+
+  tests:
+    name: Tests and coverage
+    needs: build
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out the code
+        uses: actions/checkout@v6
+      - name: Set up Node.js
+        uses: actions/setup-node@v7
+        with:
+          node-version-file: .node-version
+          cache: npm
+      - name: Install the libraries
+        run: npm ci
+      - name: Run the component tests and check that the coverage is not below the threshold
+        run: npm run test
+      - name: Save the test and coverage reports
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: test-and-coverage-reports
+          path: reports
+
+  e2e:
+    name: End-to-end tests and accessibility
+    needs: build
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out the code
+        uses: actions/checkout@v6
+      - name: Set up Node.js
+        uses: actions/setup-node@v7
+        with:
+          node-version-file: .node-version
+          cache: npm
+      - name: Install the libraries
+        run: npm ci
+      - name: Restore the browsers downloaded by earlier runs
+        uses: actions/cache@v5
+        with:
+          path: ~/.cache/ms-playwright
+          key: playwright-${{ hashFiles('package-lock.json') }}
+      - name: Install the browsers of the tests
+        run: npx playwright install --with-deps chromium firefox webkit
+      - name: Run the end-to-end tests with the accessibility check
+        run: npm run test:e2e
+      - name: Save the report of the end-to-end tests
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: end-to-end-report
+          path: |
+            reports/e2e
+            reports/e2e-results
+            reports/tests/junit-e2e.xml
+
+  mutation:
+    name: Mutation tests
+    needs: build
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out the code
+        uses: actions/checkout@v6
+      - name: Set up Node.js
+        uses: actions/setup-node@v7
+        with:
+          node-version-file: .node-version
+          cache: npm
+      - name: Install the libraries
+        run: npm ci
+      - name: Run the mutation tests of the request layer
+        run: npm run test:mutation
+      - name: Save the mutation report
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: mutation-report
+          path: reports/mutation
+
+  libraries:
+    name: 'Libraries: licences and vulnerabilities'
+    needs: build
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out the code
+        uses: actions/checkout@v6
+      - name: Set up Node.js
+        uses: actions/setup-node@v7
+        with:
+          node-version-file: .node-version
+          cache: npm
+      - name: Install the libraries
+        run: npm ci
+      - name: Check the licences of the libraries of the application
+        run: npm run libraries:licences
+      - name: Check all packages for known vulnerabilities
+        # The full list is saved as a report; only a critical vulnerability fails the run.
+        run: |
+          mkdir -p reports/audit
+          npm audit --json > reports/audit/audit.json || true
+          npm run libraries:audit
+      - name: Save the licence and vulnerability reports
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: library-reports
+          path: |
+            reports/licences
+            reports/audit

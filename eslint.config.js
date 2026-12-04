@@ -7,7 +7,7 @@ import globals from 'globals';
 import tseslint from 'typescript-eslint';
 
 export default tseslint.config(
-  { ignores: ['dist', 'src/shared/models/api'] },
+  { ignores: ['dist', 'reports', 'src/shared/models/api'] },
   js.configs.recommended,
   ...tseslint.configs.recommended,
   {
@@ -87,6 +87,17 @@ export default tseslint.config(
   {
     files: ['src/shared/services/request.ts'],
     rules: { 'no-restricted-globals': 'off' },
+  },
+  {
+    // A test writes sample texts in the markup and reads the files of interface texts from the disk.
+    files: ['src/**/*.test.{ts,tsx}', 'src/shared/testing/**'],
+    languageOptions: { globals: { ...globals.browser, ...globals.node } },
+    rules: { 'i18next/no-literal-string': 'off' },
+  },
+  {
+    // An end-to-end test runs in Node.js and passes small pieces of code to the page in the browser.
+    files: ['e2e/**/*.ts', 'playwright.config.ts'],
+    languageOptions: { globals: { ...globals.node, ...globals.browser } },
   },
   {
     files: ['scripts/**/*.mjs'],

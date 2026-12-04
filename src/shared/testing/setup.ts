@@ -1,0 +1,37 @@
+import '@testing-library/jest-dom/vitest';
+import { cleanup, configure } from '@testing-library/react';
+import i18n from 'i18next';
+import { afterAll, afterEach, beforeAll, expect } from 'vitest';
+import { startI18n } from '../i18n/i18n';
+import { useToasts } from '../services/toasts';
+import { server } from './server';
+
+// A slow machine gets time to draw a page; a fast one does not wait: the tests go on as soon as the page is there.
+configure({ asyncUtilTimeout: 2000 });
+
+let unpreparedRequests: string[] = [];
+
+beforeAll(async () => {
+  server.listen({
+    onUnhandledFrame: async ({ frame, defaults }) => {
+      unpreparedRequests.push(await frame.getUnhandledMessage());
+      defaults.error();
+    },
+  });
+  await startI18n();
+});
+
+afterEach(async () => {
+  cleanup();
+  server.resetHandlers();
+  useToasts.setState({ toasts: [] });
+  await i18n.changeLanguage('en');
+  // A request no test has prepared an answer for fails the test, also a test that expects a failure of the network.
+  const unprepared = unpreparedRequests;
+  unpreparedRequests = [];
+  expect(unprepared).toEqual([]);
+});
+
+afterAll(() => {
+  server.close();
+});
