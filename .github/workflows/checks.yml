@@ -130,3 +130,34 @@ jobs:
         with:
           name: mutation-report
           path: reports/mutation
+
+  libraries:
+    name: 'Libraries: licences and vulnerabilities'
+    needs: build
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out the code
+        uses: actions/checkout@v6
+      - name: Set up Node.js
+        uses: actions/setup-node@v7
+        with:
+          node-version-file: .node-version
+          cache: npm
+      - name: Install the libraries
+        run: npm ci
+      - name: Check the licences of the libraries of the application
+        run: npm run libraries:licences
+      - name: Check all packages for known vulnerabilities
+        # The full list is saved as a report; only a critical vulnerability fails the run.
+        run: |
+          mkdir -p reports/audit
+          npm audit --json > reports/audit/audit.json || true
+          npm run libraries:audit
+      - name: Save the licence and vulnerability reports
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: library-reports
+          path: |
+            reports/licences
+            reports/audit
