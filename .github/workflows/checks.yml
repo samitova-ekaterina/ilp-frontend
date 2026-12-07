@@ -24,11 +24,24 @@ jobs:
       - name: Install the libraries
         run: npm ci
       - name: Check the code style
+        id: eslint
         run: npm run lint
+      # The three checks are independent, so each one runs even when another has failed.
       - name: Check the style files
+        id: stylelint
+        if: ${{ !cancelled() }}
         run: npm run lint:styles
       - name: Check the code format
+        id: prettier
+        if: ${{ !cancelled() }}
         run: npm run format:check
+      - name: Write the results to the summary of the run
+        if: always()
+        env:
+          ESLINT: ${{ steps.eslint.outcome }}
+          STYLELINT: ${{ steps.stylelint.outcome }}
+          PRETTIER: ${{ steps.prettier.outcome }}
+        run: node scripts/write-summary.mjs style >> "$GITHUB_STEP_SUMMARY"
 
   build:
     name: Build
@@ -51,6 +64,12 @@ jobs:
           test -z "$(git status --porcelain -- src/shared/models/api)"
       - name: Build
         run: npm run build
+      - name: Save the built site
+        uses: actions/upload-artifact@v7
+        with:
+          name: site
+          path: dist
+          if-no-files-found: error
 
   tests:
     name: Tests and coverage
@@ -66,6 +85,8 @@ jobs:
           cache: npm
       - name: Install the libraries
         run: npm ci
+      - name: Run the tests of the summary script
+        run: node --test scripts/summary.test.mjs
       - name: Run the component tests and check that the coverage is not below the threshold
         run: npm run test
       - name: Save the test and coverage reports
@@ -74,6 +95,9 @@ jobs:
         with:
           name: test-and-coverage-reports
           path: reports
+      - name: Write the results to the summary of the run
+        if: always()
+        run: node scripts/write-summary.mjs tests >> "$GITHUB_STEP_SUMMARY"
 
   e2e:
     name: End-to-end tests and accessibility
@@ -107,6 +131,9 @@ jobs:
             reports/e2e
             reports/e2e-results
             reports/tests/junit-e2e.xml
+      - name: Write the results to the summary of the run
+        if: always()
+        run: node scripts/write-summary.mjs e2e >> "$GITHUB_STEP_SUMMARY"
 
   mutation:
     name: Mutation tests
@@ -130,6 +157,9 @@ jobs:
         with:
           name: mutation-report
           path: reports/mutation
+      - name: Write the results to the summary of the run
+        if: always()
+        run: node scripts/write-summary.mjs mutation >> "$GITHUB_STEP_SUMMARY"
 
   libraries:
     name: 'Libraries: licences and vulnerabilities'
@@ -146,6 +176,7 @@ jobs:
       - name: Install the libraries
         run: npm ci
       - name: Check the licences of the libraries of the application
+        id: licences
         run: npm run libraries:licences
       - name: Check all packages for known vulnerabilities
         # The full list is saved as a report; only a critical vulnerability fails the run.
@@ -161,3 +192,22 @@ jobs:
           path: |
             reports/licences
             reports/audit
+      - name: Write the results to the summary of the run
+        if: always()
+        env:
+          LICENCES: ${{ steps.licences.outcome }}
+        run: node scripts/write-summary.mjs libraries >> "$GITHUB_STEP_SUMMARY"
+
+  all-checks:
+    name: All checks
+    # The one job a branch rule looks at: it runs also when another job has failed or was skipped.
+    if: always()
+    needs: [style, build, tests, e2e, mutation, libraries]
+    runs-on: ubuntu-latest
+    steps:
+      - name: Fail when any other job is not green
+        env:
+          RESULTS: ${{ toJSON(needs) }}
+        run: |
+          echo "$RESULTS" | jq -r 'to_entries[] | "\(.key): \(.value.result)"'
+          echo "$RESULTS" | jq -e 'all(.[]; .result == "success")' > /dev/null
