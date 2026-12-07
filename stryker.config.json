@@ -5,7 +5,9 @@
     "src/shared/services/request.ts",
     "src/shared/services/toasts.ts",
     "src/shared/services/languages.ts",
+    "src/shared/services/me.ts",
     "src/shared/services/refusals.ts",
+    "src/app/access.ts",
     "src/app/queryClient.ts"
   ],
   "coverageAnalysis": "perTest",

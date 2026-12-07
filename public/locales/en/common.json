@@ -2,6 +2,7 @@
   "productName": "ILP",
   "pageTitle": "{{page}} - ILP",
   "loading": "Loading...",
+  "starting": "The app is starting. This takes a few minutes.",
   "skipToContent": "Skip to content",
   "menu": {
     "label": "Sections",

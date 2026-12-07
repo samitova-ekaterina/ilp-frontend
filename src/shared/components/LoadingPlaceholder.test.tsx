@@ -17,3 +17,11 @@ it('keeps the words for a screen reader when it stands in place of a small eleme
 
   expect(status).toHaveTextContent('Loading...');
 });
+
+it('tells in other words that the application is starting when it is asked to', () => {
+  render(<LoadingPlaceholder words="starting" />);
+
+  const status = screen.getByRole('status');
+
+  expect(status).toHaveTextContent('The app is starting. This takes a few minutes.');
+});

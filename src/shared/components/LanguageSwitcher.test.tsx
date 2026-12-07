@@ -36,6 +36,7 @@ it('shows the interface in the language a person has chosen', async () => {
   expect(screen.getByRole('button', { name: 'Русский' })).toHaveAttribute('aria-pressed', 'true');
   expect(screen.getByRole('button', { name: 'English' })).toHaveAttribute('aria-pressed', 'false');
   expect(document.documentElement).toHaveAttribute('lang', 'ru');
+  expect(localStorage.getItem('ilp.language')).toBe('ru');
 });
 
 it('tells that the list is loading until the server answers', async () => {

@@ -1,11 +1,12 @@
 import { MutationCache, QueryCache, QueryClient } from '@tanstack/react-query';
 import { logError } from '../shared/services/logger';
+import { ME_KEY } from '../shared/services/me';
 import { refusalOf } from '../shared/services/refusals';
 import { type ApiError, isApiError, NETWORK_FAILURE } from '../shared/services/request';
 import { useToasts } from '../shared/services/toasts';
-import { router, SIGN_IN_PATH } from './router';
 
 const UNAUTHORIZED = 401;
+const SESSION_ENDED = 'auth.unauthenticated';
 const FORBIDDEN = 403;
 const NOT_FOUND = 404;
 const SERVER_ERROR = 500;
@@ -41,11 +42,20 @@ function report(error: unknown, shownByThePage: boolean): void {
     code: error.problem?.code,
     requestId: error.problem?.requestId,
   });
-  if (error.status === UNAUTHORIZED) {
-    void router.navigate(SIGN_IN_PATH);
+  if (error.status === UNAUTHORIZED && (error.problem?.code ?? SESSION_ENDED) === SESSION_ENDED) {
+    forgetThePerson();
     return;
   }
   tell(error, shownByThePage);
+}
+
+// The frame of the page sees that nobody is signed in and opens the sign-in page, with the address to return to.
+function forgetThePerson(): void {
+  const wasSignedIn = Boolean(queryClient.getQueryData(ME_KEY));
+  queryClient.setQueryData(ME_KEY, null);
+  if (wasSignedIn) {
+    useToasts.getState().show('errors.unexpected', { code: SESSION_ENDED, waitSeconds: null });
+  }
 }
 
 export const queryClient = new QueryClient({

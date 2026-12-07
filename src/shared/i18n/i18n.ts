@@ -3,6 +3,26 @@ import HttpBackend from 'i18next-http-backend';
 import { initReactI18next } from 'react-i18next';
 
 const FALLBACK_LANGUAGE = 'en';
+const REMEMBERED_LANGUAGE = 'ilp.language';
+
+// A browser may refuse to keep anything, in a private window for example: then the language is simply not remembered.
+function rememberedLanguage(): string | null {
+  try {
+    return localStorage.getItem(REMEMBERED_LANGUAGE);
+  } catch {
+    return null;
+  }
+}
+
+// Only the code of the language is kept on the device, so the pages before the sign-in open in it next time.
+export function chooseLanguage(language: string) {
+  try {
+    localStorage.setItem(REMEMBERED_LANGUAGE, language);
+  } catch {
+    // Nothing to do: the choice still works until the page is closed.
+  }
+  return i18n.changeLanguage(language);
+}
 
 i18n.on('languageChanged', () => {
   document.documentElement.lang = i18n.resolvedLanguage ?? FALLBACK_LANGUAGE;
@@ -13,7 +33,7 @@ export function startI18n() {
     .use(HttpBackend)
     .use(initReactI18next)
     .init({
-      lng: navigator.language,
+      lng: rememberedLanguage() ?? navigator.language,
       fallbackLng: FALLBACK_LANGUAGE,
       load: 'languageOnly',
       ns: ['common'],

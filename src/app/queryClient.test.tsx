@@ -1,14 +1,14 @@
 import { MutationObserver, QueryClientProvider, useQuery } from '@tanstack/react-query';
-import { render, screen } from '@testing-library/react';
+import { cleanup, render, screen } from '@testing-library/react';
 import { http, HttpResponse } from 'msw';
 import { Component, type ReactNode } from 'react';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
+import { ME_KEY } from '../shared/services/me';
 import { request } from '../shared/services/request';
 import { useToasts } from '../shared/services/toasts';
 import { silenceTheErrorLog } from '../shared/testing/log';
-import { problem, server } from '../shared/testing/server';
+import { problem, server, teacher } from '../shared/testing/server';
 import { queryClient } from './queryClient';
-import { router } from './router';
 
 const PATH = '/api/v1/things';
 const PAUSE_BETWEEN_ATTEMPTS = 1000;
@@ -46,12 +46,6 @@ async function untilItFails(action: Promise<unknown>): Promise<void> {
   }
 }
 
-// The application opens another page without waiting for it, and a page is loaded on demand: the test waits until it is open.
-async function untilThePageIs(path: string): Promise<void> {
-  vi.useRealTimers();
-  await vi.waitFor(() => expect(router.state.location.pathname).toBe(path), { timeout: 5000 });
-}
-
 function pageRequest(): Promise<unknown> {
   return queryClient.fetchQuery({ queryKey: ['things'], queryFn: () => request(PATH) });
 }
@@ -66,27 +60,81 @@ function messages(): string[] {
   return useToasts.getState().toasts.map((toast) => toast.message);
 }
 
-beforeEach(async () => {
+function theSignedInPerson(): unknown {
+  return queryClient.getQueryData(ME_KEY);
+}
+
+beforeEach(() => {
   attempts = 0;
   errorLog = silenceTheErrorLog();
-  await router.navigate('/library');
   vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
 });
 
+// The page goes first: a page still on the screen sends its request again once its answer is cleared.
 afterEach(() => {
   vi.useRealTimers();
   vi.restoreAllMocks();
+  cleanup();
   queryClient.clear();
 });
 
-it('opens the sign-in page and shows no message when the server answers 401', async () => {
-  theServerAnswers(401, 'unauthorized');
+it.each([
+  ['a request of a page', pageRequest],
+  ['an action of a person', action],
+])(
+  'forgets the person and tells that the session has ended when %s gets the answer 401',
+  async (_, ask) => {
+    queryClient.setQueryData(ME_KEY, teacher);
+    theServerAnswers(401, 'auth.unauthenticated');
+
+    await untilItFails(ask());
+
+    expect(theSignedInPerson()).toBeNull();
+    expect(useToasts.getState().toasts).toMatchObject([
+      {
+        message: 'errors.unexpected',
+        refusal: { code: 'auth.unauthenticated', waitSeconds: null },
+      },
+    ]);
+    expect(attempts).toBe(1);
+  },
+);
+
+it('takes the answer 401 the server has not described for the end of the session too', async () => {
+  queryClient.setQueryData(ME_KEY, teacher);
+  server.use(http.all(PATH, () => new HttpResponse(null, { status: 401 })));
 
   await untilItFails(pageRequest());
 
-  await untilThePageIs('/sign-in');
+  expect(theSignedInPerson()).toBeNull();
+  expect(useToasts.getState().toasts).toMatchObject([
+    { refusal: { code: 'auth.unauthenticated' } },
+  ]);
+});
+
+it.each([
+  ['nobody was signed in', null],
+  ['it is not known yet who is signed in', undefined],
+])('shows no message about the session when the answer is 401 and %s', async (_, person) => {
+  queryClient.setQueryData(ME_KEY, person);
+  theServerAnswers(401, 'auth.unauthenticated');
+
+  await untilItFails(pageRequest());
+
+  expect(theSignedInPerson()).toBeNull();
   expect(messages()).toEqual([]);
-  expect(attempts).toBe(1);
+});
+
+it('keeps the person when the answer 401 names another reason, and tells that reason', async () => {
+  queryClient.setQueryData(ME_KEY, teacher);
+  theServerAnswers(401, 'auth.invalid-credentials');
+
+  await untilItFails(action());
+
+  expect(theSignedInPerson()).toEqual(teacher);
+  expect(useToasts.getState().toasts).toMatchObject([
+    { refusal: { code: 'auth.invalid-credentials' } },
+  ]);
 });
 
 it('asks two more times when the server fails and then tells to try in a minute', async () => {
@@ -96,7 +144,6 @@ it('asks two more times when the server fails and then tells to try in a minute'
 
   expect(attempts).toBe(3);
   expect(messages()).toEqual(['errors.server']);
-  expect(router.state.location.pathname).toBe('/library');
 });
 
 it('asks two more times when there is no answer and then tells about the connection', async () => {
@@ -193,15 +240,6 @@ it('tells to try in a minute when the server fails during an action of a person'
   await untilItFails(action());
 
   expect(messages()).toEqual(['errors.server']);
-});
-
-it('opens the sign-in page when an action of a person gets the answer 401', async () => {
-  theServerAnswers(401, 'unauthorized');
-
-  await untilItFails(action());
-
-  await untilThePageIs('/sign-in');
-  expect(messages()).toEqual([]);
 });
 
 it('shows the spare message after one attempt when an answer cannot be used', async () => {

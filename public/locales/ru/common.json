@@ -2,6 +2,7 @@
   "productName": "ILP",
   "pageTitle": "{{page}} - ILP",
   "loading": "Загрузка...",
+  "starting": "Приложение запускается. Это займёт несколько минут.",
   "skipToContent": "Перейти к содержимому",
   "menu": {
     "label": "Разделы",

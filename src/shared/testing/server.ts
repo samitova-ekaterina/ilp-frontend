@@ -31,6 +31,12 @@ export const learner: MeResponse = {
   timeZone: 'Europe/Vilnius',
 };
 
+export const teacherAndLearner: MeResponse = {
+  ...teacher,
+  email: 'both@example.com',
+  roles: ['teacher', 'learner'],
+};
+
 export function problem(status: number, code: string): Problem {
   return {
     code,

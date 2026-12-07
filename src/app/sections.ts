@@ -1,7 +1,6 @@
 import type { LucideIcon } from 'lucide-react';
 import { BookOpen, CalendarDays, ChartNoAxesColumn, List, User, Users } from 'lucide-react';
-
-export type Role = 'teacher' | 'learner';
+import { type Role, ROLES } from '../shared/models/role';
 
 export type Section = {
   path: string;
@@ -62,8 +61,7 @@ function isInside(pathname: string, section: Section): boolean {
 }
 
 export function roleOfPath(pathname: string): Role | null {
-  const roles: Role[] = ['teacher', 'learner'];
   return (
-    roles.find((role) => OWN_SECTIONS[role].some((section) => isInside(pathname, section))) ?? null
+    ROLES.find((role) => OWN_SECTIONS[role].some((section) => isInside(pathname, section))) ?? null
   );
 }

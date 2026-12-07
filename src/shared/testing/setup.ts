@@ -24,7 +24,8 @@ beforeAll(async () => {
 afterEach(async () => {
   cleanup();
   server.resetHandlers();
-  // A cookie one test has put into the browser does not reach the next test.
+  // What one test has put into the browser does not reach the next test: the remembered language and the cookies.
+  localStorage.clear();
   for (const cookie of document.cookie.split('; ')) {
     document.cookie = `${cookie.split('=')[0]}=; Max-Age=0; Path=/`;
   }

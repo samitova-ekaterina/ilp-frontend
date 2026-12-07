@@ -1,11 +1,10 @@
 import type { ComponentType } from 'react';
 import { createBrowserRouter, redirect } from 'react-router';
+import { SIGN_IN_PATH } from './access';
 import { AppLayout, type RouteHandle } from './AppLayout';
 import { NotFoundPage } from './NotFoundPage';
 import { RouteErrorPage } from './RouteErrorPage';
-import { StartPlaceholder } from './StartPlaceholder';
-
-export const SIGN_IN_PATH = '/sign-in';
+import { StartPage } from './StartPlaceholder';
 
 // The code of a page is downloaded only when the page is opened.
 function page(load: () => Promise<{ default: ComponentType }>) {
@@ -17,7 +16,7 @@ export const router = createBrowserRouter([
     path: '/',
     Component: AppLayout,
     ErrorBoundary: RouteErrorPage,
-    HydrateFallback: StartPlaceholder,
+    HydrateFallback: StartPage,
     children: [
       {
         // A failure of one page leaves the menu on the screen.
