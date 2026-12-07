@@ -1,0 +1,81 @@
+import assert from 'node:assert/strict';
+import { test } from 'node:test';
+import {
+  countMutants,
+  countTests,
+  countVulnerabilities,
+  lineCoverage,
+  outcome,
+  table,
+} from './summary.mjs';
+
+test('the tests of all suites of a report are added up', () => {
+  const xml = `<?xml version="1.0" encoding="UTF-8" ?>
+<testsuites name="vitest tests" tests="7" failures="1" errors="0" time="1.5">
+    <testsuite name="a.test.tsx" timestamp="2026-12-08T00:00:00.000Z" hostname="runner" tests="4" failures="1" errors="0" skipped="1" time="0.5">
+        <testcase classname="a.test.tsx" name="shows the page" time="0.1"></testcase>
+    </testsuite>
+    <testsuite name="b.test.ts" tests="3" failures="0" errors="1" skipped="0" time="1">
+    </testsuite>
+</testsuites>`;
+  assert.deepEqual(countTests(xml), { passed: 4, failed: 2, skipped: 1 });
+});
+
+test('a report without suites has no tests', () => {
+  assert.deepEqual(countTests('<testsuites tests="0"></testsuites>'), {
+    passed: 0,
+    failed: 0,
+    skipped: 0,
+  });
+});
+
+test('the line coverage is taken from the total of the coverage report', () => {
+  assert.equal(
+    lineCoverage({ total: { lines: { pct: 93.4 } }, 'src/a.ts': { lines: { pct: 50 } } }),
+    93.4,
+  );
+});
+
+test('a mutant that timed out is detected; one that was ignored or not built is left out', () => {
+  const report = {
+    files: {
+      'src/a.ts': {
+        mutants: [{ status: 'Killed' }, { status: 'Timeout' }, { status: 'Survived' }],
+      },
+      'src/b.ts': {
+        mutants: [{ status: 'NoCoverage' }, { status: 'Ignored' }, { status: 'CompileError' }],
+      },
+    },
+  };
+  assert.deepEqual(countMutants(report), { detected: 2, total: 4 });
+});
+
+test('the vulnerabilities are read by severity', () => {
+  const audit = {
+    metadata: {
+      vulnerabilities: { info: 0, low: 1, moderate: 5, high: 0, critical: 0, total: 6 },
+      dependencies: { prod: 60, dev: 700, total: 760 },
+    },
+  };
+  assert.deepEqual(countVulnerabilities(audit), {
+    packages: 760,
+    critical: 0,
+    high: 0,
+    moderate: 5,
+    low: 1,
+  });
+});
+
+test('the outcome of a step is written in the words of the summary', () => {
+  assert.equal(outcome('success'), 'passed');
+  assert.equal(outcome('failure'), 'failed');
+  assert.equal(outcome('skipped'), 'not run');
+  assert.equal(outcome(undefined), 'not run');
+});
+
+test('the rows are written as a table that GitHub shows on the page of a run', () => {
+  assert.equal(
+    table([['Component tests', '4 passed, 0 failed, 0 skipped']]),
+    '| Check | Result |\n| --- | --- |\n| Component tests | 4 passed, 0 failed, 0 skipped |',
+  );
+});
