@@ -185,7 +185,7 @@ The checks of this repository run in GitHub Actions; the file is [`.github/workf
 
 The four jobs before the last one run at the same time, after the build; the job All checks waits for every other job.
 
-Every job writes its results to the first page of the run: the numbers of the tests, the coverage of lines, the results of the three code style checks, the detected mutants, the licences and the vulnerabilities. The tables are written by the script [`scripts/write-summary.mjs`](scripts/write-summary.mjs), also when a job fails.
+The jobs Code style, Tests and coverage, End-to-end tests and accessibility, Mutation tests and Libraries write their results to the first page of the run: the numbers of the tests, the coverage of lines, the results of the three code style checks, the detected mutants, the licences and the vulnerabilities. The tables are written by the script [`scripts/write-summary.mjs`](scripts/write-summary.mjs), also when a job fails.
 
 Every run saves the built site and four sets of reports: the tests and the coverage, the end-to-end tests, the mutation tests, the licences and the vulnerabilities. Render publishes a new version only when all checks of the commit have passed.
 
