@@ -2,11 +2,25 @@ import type { Problem } from '../models/api';
 
 export const NETWORK_FAILURE = 0;
 
+const TOKEN_COOKIE = 'XSRF-TOKEN';
+const TOKEN_HEADER = 'X-XSRF-TOKEN';
+const TOKEN_REFUSED = 'auth.csrf';
+// The server gives the cookie with the token in its answer to any request; this address is open to everyone.
+const TOKEN_SOURCE = '/api/v1/languages';
+const READING_METHOD = 'GET';
+const NO_CONTENT = 204;
+
 export class ApiError extends Error {
   readonly status: number;
   readonly problem: Problem | null;
+  readonly retryAfterSeconds: number | null;
 
-  constructor(status: number, problem: Problem | null, cause?: unknown) {
+  constructor(
+    status: number,
+    problem: Problem | null,
+    cause?: unknown,
+    retryAfterSeconds: number | null = null,
+  ) {
     super(
       problem?.detail ??
         (status === NETWORK_FAILURE
@@ -17,6 +31,7 @@ export class ApiError extends Error {
     this.name = 'ApiError';
     this.status = status;
     this.problem = problem;
+    this.retryAfterSeconds = retryAfterSeconds;
   }
 }
 
@@ -39,22 +54,76 @@ async function readProblem(response: Response): Promise<Problem | null> {
   return isProblem(body) ? body : null;
 }
 
-export async function request<T>(path: string, init?: RequestInit): Promise<T> {
+function retryAfterOf(response: Response): number | null {
+  const seconds = response.headers.get('Retry-After');
+  return seconds?.match(/^\d+$/) ? Number(seconds) : null;
+}
+
+async function failureOf(response: Response): Promise<ApiError> {
+  return new ApiError(
+    response.status,
+    await readProblem(response),
+    undefined,
+    retryAfterOf(response),
+  );
+}
+
+// The token is read at the moment of every request: the server gives a new one after a sign-in and a sign-out.
+function tokenInTheBrowser(): string | null {
+  const start = `${TOKEN_COOKIE}=`;
+  const cookie = document.cookie.split('; ').find((pair) => pair.startsWith(start));
+  return cookie?.slice(start.length) || null;
+}
+
+async function answerTo(
+  path: string,
+  init: RequestInit | undefined,
+  token: string | null,
+): Promise<Response> {
   const headers = new Headers(init?.headers);
   if (!headers.has('Accept')) {
     headers.set('Accept', 'application/json');
   }
-  let response: Response;
+  if (token !== null) {
+    headers.set(TOKEN_HEADER, token);
+  }
   try {
-    response = await fetch(path, { ...init, headers });
+    return await fetch(path, { ...init, headers });
   } catch (cause) {
     throw new ApiError(NETWORK_FAILURE, null, cause);
   }
-  if (!response.ok) {
-    throw new ApiError(response.status, await readProblem(response));
-  }
-  if (response.status === 204) {
+}
+
+async function tokenFromTheServer(): Promise<string | null> {
+  await answerTo(TOKEN_SOURCE, undefined, null);
+  return tokenInTheBrowser();
+}
+
+async function bodyOf<T>(response: Response): Promise<T> {
+  if (response.status === NO_CONTENT) {
     return undefined as T;
   }
   return (await response.json()) as T;
+}
+
+export async function request<T>(path: string, init?: RequestInit): Promise<T> {
+  const changing = (init?.method ?? READING_METHOD).toUpperCase() !== READING_METHOD;
+  let response = await answerTo(
+    path,
+    init,
+    changing ? (tokenInTheBrowser() ?? (await tokenFromTheServer())) : null,
+  );
+  if (response.ok) {
+    return bodyOf<T>(response);
+  }
+  let failure = await failureOf(response);
+  if (changing && failure.problem?.code === TOKEN_REFUSED) {
+    // The server has not carried out a request it refused for the token, so sending it once more is safe.
+    response = await answerTo(path, init, await tokenFromTheServer());
+    if (response.ok) {
+      return bodyOf<T>(response);
+    }
+    failure = await failureOf(response);
+  }
+  throw failure;
 }

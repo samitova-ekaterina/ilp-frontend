@@ -61,3 +61,24 @@ it('gives every message its own identifier', () => {
   const [first, second] = useToasts.getState().toasts;
   expect(first.id).not.toBe(second.id);
 });
+
+it('keeps the refusal of the server together with its spare message', () => {
+  const { show } = useToasts.getState();
+  const refusal = { code: 'auth.too-many-attempts', waitSeconds: 58 };
+
+  show('errors.unexpected', refusal);
+
+  expect(useToasts.getState().toasts).toMatchObject([{ message: 'errors.unexpected', refusal }]);
+});
+
+it('shows a refusal with the same reason once and refusals with different reasons one after another', () => {
+  const { show } = useToasts.getState();
+
+  show('errors.unexpected', { code: 'auth.forbidden', waitSeconds: null });
+  show('errors.unexpected', { code: 'auth.forbidden', waitSeconds: null });
+  show('errors.unexpected', { code: 'auth.too-many-attempts', waitSeconds: 58 });
+  show('errors.unexpected');
+
+  const reasons = useToasts.getState().toasts.map((toast) => toast.refusal?.code);
+  expect(reasons).toEqual(['auth.forbidden', 'auth.too-many-attempts', undefined]);
+});

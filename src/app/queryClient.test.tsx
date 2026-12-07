@@ -150,6 +150,43 @@ it.each([
   },
 );
 
+it('keeps the reason of a refused action, so the person reads the text of that reason', async () => {
+  theServerAnswers(403, 'auth.forbidden');
+
+  await untilItFails(action());
+
+  expect(useToasts.getState().toasts).toMatchObject([
+    { message: 'errors.unexpected', refusal: { code: 'auth.forbidden', waitSeconds: null } },
+  ]);
+});
+
+it('keeps the time to wait when the server asks for a pause', async () => {
+  server.use(
+    http.all(PATH, () =>
+      HttpResponse.json(problem(429, 'auth.too-many-attempts'), {
+        status: 429,
+        headers: { 'Retry-After': '58' },
+      }),
+    ),
+  );
+
+  await untilItFails(action());
+
+  expect(useToasts.getState().toasts).toMatchObject([
+    { refusal: { code: 'auth.too-many-attempts', waitSeconds: 58 } },
+  ]);
+});
+
+it('shows the spare message without a reason when the server has not described the failure', async () => {
+  server.use(http.all(PATH, () => new HttpResponse('<html>Bad request</html>', { status: 400 })));
+
+  await untilItFails(action());
+
+  const [toast] = useToasts.getState().toasts;
+  expect(toast).toMatchObject({ message: 'errors.unexpected' });
+  expect(toast.refusal).toBeUndefined();
+});
+
 it('tells to try in a minute when the server fails during an action of a person', async () => {
   theServerAnswers(503, 'unavailable');
 

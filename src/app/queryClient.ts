@@ -1,7 +1,8 @@
 import { MutationCache, QueryCache, QueryClient } from '@tanstack/react-query';
 import { logError } from '../shared/services/logger';
-import { isApiError, NETWORK_FAILURE } from '../shared/services/request';
-import { type ToastMessage, useToasts } from '../shared/services/toasts';
+import { refusalOf } from '../shared/services/refusals';
+import { type ApiError, isApiError, NETWORK_FAILURE } from '../shared/services/request';
+import { useToasts } from '../shared/services/toasts';
 import { router, SIGN_IN_PATH } from './router';
 
 const UNAUTHORIZED = 401;
@@ -18,14 +19,15 @@ function isWorthAnotherAttempt(error: unknown): boolean {
   return isApiError(error) && (error.status === NETWORK_FAILURE || error.status >= SERVER_ERROR);
 }
 
-function messageFor(status: number, shownByThePage: boolean): ToastMessage | null {
-  if (status === NETWORK_FAILURE) {
-    return 'errors.network';
+function tell(error: ApiError, shownByThePage: boolean): void {
+  const { show } = useToasts.getState();
+  if (error.status === NETWORK_FAILURE) {
+    show('errors.network');
+  } else if (error.status >= SERVER_ERROR) {
+    show('errors.server');
+  } else if (!shownByThePage || !isShownInPlaceOfThePage(error)) {
+    show('errors.unexpected', refusalOf(error) ?? undefined);
   }
-  if (shownByThePage && (status === FORBIDDEN || status === NOT_FOUND)) {
-    return null;
-  }
-  return status >= SERVER_ERROR ? 'errors.server' : 'errors.unexpected';
 }
 
 function report(error: unknown, shownByThePage: boolean): void {
@@ -43,10 +45,7 @@ function report(error: unknown, shownByThePage: boolean): void {
     void router.navigate(SIGN_IN_PATH);
     return;
   }
-  const message = messageFor(error.status, shownByThePage);
-  if (message !== null) {
-    useToasts.getState().show(message);
-  }
+  tell(error, shownByThePage);
 }
 
 export const queryClient = new QueryClient({

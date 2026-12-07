@@ -24,6 +24,10 @@ beforeAll(async () => {
 afterEach(async () => {
   cleanup();
   server.resetHandlers();
+  // A cookie one test has put into the browser does not reach the next test.
+  for (const cookie of document.cookie.split('; ')) {
+    document.cookie = `${cookie.split('=')[0]}=; Max-Age=0; Path=/`;
+  }
   useToasts.setState({ toasts: [] });
   await i18n.changeLanguage('en');
   // A request no test has prepared an answer for fails the test, also a test that expects a failure of the network.

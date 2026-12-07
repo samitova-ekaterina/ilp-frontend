@@ -43,5 +43,15 @@
       "title": "This page failed to open",
       "text": "Reload the page."
     }
+  },
+  "refusals": {
+    "wait": "Try again {{when}}.",
+    "auth": {
+      "unauthenticated": "Your session has ended. Sign in to continue where you stopped.",
+      "invalid-credentials": "Incorrect e-mail or password.",
+      "too-many-attempts": "Too many attempts.",
+      "forbidden": "No access.",
+      "csrf": "It did not work."
+    }
   }
 }
