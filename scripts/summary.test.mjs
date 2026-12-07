@@ -1,5 +1,10 @@
 import assert from 'node:assert/strict';
+import { execFileSync } from 'node:child_process';
+import { mkdirSync, mkdtempSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { test } from 'node:test';
+import { fileURLToPath } from 'node:url';
 import {
   countMutants,
   countTests,
@@ -78,4 +83,21 @@ test('the rows are written as a table that GitHub shows on the page of a run', (
     table([['Component tests', '4 passed, 0 failed, 0 skipped']]),
     '| Check | Result |\n| --- | --- |\n| Component tests | 4 passed, 0 failed, 0 skipped |',
   );
+});
+
+test('a report of a failed npm audit leaves the row of the licences in the table', () => {
+  const folder = mkdtempSync(join(tmpdir(), 'summary-'));
+  mkdirSync(join(folder, 'reports/audit'), { recursive: true });
+  writeFileSync(
+    join(folder, 'reports/audit/audit.json'),
+    JSON.stringify({ error: { code: 'ENOAUDIT', summary: 'The registry did not answer.' } }),
+  );
+  const script = fileURLToPath(new URL('./write-summary.mjs', import.meta.url));
+  const written = execFileSync(process.execPath, [script, 'libraries'], {
+    cwd: folder,
+    env: { ...process.env, LICENCES: 'success' },
+    encoding: 'utf8',
+  });
+  assert.match(written, /\| Licences of the libraries \| passed \|/);
+  assert.match(written, /\| Known vulnerabilities \| report unreadable \|/);
 });

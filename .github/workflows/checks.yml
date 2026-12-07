@@ -22,18 +22,20 @@ jobs:
           node-version-file: .node-version
           cache: npm
       - name: Install the libraries
+        id: install
         run: npm ci
       - name: Check the code style
         id: eslint
         run: npm run lint
       # The three checks are independent, so each one runs even when another has failed.
+      # Without the installed libraries none of them can run, so they are not started then.
       - name: Check the style files
         id: stylelint
-        if: ${{ !cancelled() }}
+        if: ${{ !cancelled() && steps.install.outcome == 'success' }}
         run: npm run lint:styles
       - name: Check the code format
         id: prettier
-        if: ${{ !cancelled() }}
+        if: ${{ !cancelled() && steps.install.outcome == 'success' }}
         run: npm run format:check
       - name: Write the results to the summary of the run
         if: always()

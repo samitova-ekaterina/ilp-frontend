@@ -9,10 +9,19 @@ import {
 } from './summary.mjs';
 
 const NO_REPORT = 'no report';
+const UNREADABLE = 'report unreadable';
 
-// A job that failed early has no report; the summary says so instead of stopping with an error.
+// A job that failed early has no report, and a tool that failed can leave one without numbers.
+// The row says so, and the other rows of the table are still written.
 function read(file, toText) {
-  return existsSync(file) ? toText(readFileSync(file, 'utf8')) : NO_REPORT;
+  if (!existsSync(file)) {
+    return NO_REPORT;
+  }
+  try {
+    return toText(readFileSync(file, 'utf8'));
+  } catch {
+    return UNREADABLE;
+  }
 }
 
 function tests(file) {
