@@ -1,10 +1,11 @@
 import { CircleAlert, X } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
+import { refusalText } from '../services/refusals';
 import { useToasts } from '../services/toasts';
 import styles from './ToastList.module.css';
 
 export function ToastList() {
-  const { t } = useTranslation();
+  const { t, i18n } = useTranslation();
   const toasts = useToasts((state) => state.toasts);
   const dismiss = useToasts((state) => state.dismiss);
   return (
@@ -12,7 +13,9 @@ export function ToastList() {
       {toasts.map((toast) => (
         <div key={toast.id} role="alert" className={styles.toast}>
           <CircleAlert aria-hidden className={styles.icon} />
-          <p className={styles.message}>{t(toast.message)}</p>
+          <p className={styles.message}>
+            {toast.refusal ? refusalText(toast.refusal, t, i18n.language) : t(toast.message)}
+          </p>
           <button
             type="button"
             aria-label={t('toasts.close')}

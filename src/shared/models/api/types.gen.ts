@@ -4,9 +4,34 @@ export type ClientOptions = {
     baseUrl: `${string}://${string}` | (string & {});
 };
 
+export type CountryResponse = {
+    code: string;
+    consentAge: number;
+    name: string;
+};
+
 export type LanguageResponse = {
-    code?: string;
-    name?: string;
+    code: string;
+    name: string;
+};
+
+export type MeResponse = {
+    /**
+     * Null until the person has entered a name.
+     */
+    displayName: string | null;
+    email: string;
+    emailConfirmed: boolean;
+    interfaceLanguage: string;
+    roles: Array<string>;
+    statisticsConsentQuestionPending: boolean;
+    timeZone: string;
+};
+
+export type PolicyVersionResponse = {
+    effectiveFrom: string;
+    policyText: string;
+    versionNumber: string;
 };
 
 export type Problem = {
@@ -40,6 +65,50 @@ export type Problem = {
     title: string;
 };
 
+export type RegistrationRequest = {
+    acceptedPolicyVersion: string;
+    ageGroup: string;
+    birthMonth?: number;
+    birthYear?: number;
+    countryCode: string;
+    email: string;
+    interfaceLanguage: string;
+    password: string;
+    role: string;
+    statisticsConsent: boolean;
+    timeZone: string;
+};
+
+export type SignInRequest = {
+    email: string;
+    password: string;
+};
+
+export type FindAllCountriesData = {
+    body?: never;
+    path?: never;
+    query?: never;
+    url: '/api/v1/countries';
+};
+
+export type FindAllCountriesErrors = {
+    /**
+     * Any error. The body is the same for every status.
+     */
+    default: Problem;
+};
+
+export type FindAllCountriesError = FindAllCountriesErrors[keyof FindAllCountriesErrors];
+
+export type FindAllCountriesResponses = {
+    /**
+     * OK
+     */
+    200: Array<CountryResponse>;
+};
+
+export type FindAllCountriesResponse = FindAllCountriesResponses[keyof FindAllCountriesResponses];
+
 export type FindAllData = {
     body?: never;
     path?: never;
@@ -64,3 +133,166 @@ export type FindAllResponses = {
 };
 
 export type FindAllResponse = FindAllResponses[keyof FindAllResponses];
+
+export type FindCurrentData = {
+    body?: never;
+    path?: never;
+    query?: never;
+    url: '/api/v1/policy-versions/current';
+};
+
+export type FindCurrentErrors = {
+    /**
+     * Any error. The body is the same for every status.
+     */
+    default: Problem;
+};
+
+export type FindCurrentError = FindCurrentErrors[keyof FindCurrentErrors];
+
+export type FindCurrentResponses = {
+    /**
+     * OK
+     */
+    200: PolicyVersionResponse;
+};
+
+export type FindCurrentResponse = FindCurrentResponses[keyof FindCurrentResponses];
+
+export type SignInData = {
+    body: SignInRequest;
+    headers: {
+        /**
+         * The anti-forgery token: the value of the XSRF-TOKEN cookie that the server has given.
+         */
+        'X-XSRF-TOKEN': string;
+    };
+    path?: never;
+    query?: never;
+    url: '/api/v1/sessions';
+};
+
+export type SignInErrors = {
+    /**
+     * auth.csrf: The request has no valid anti-forgery token.
+     */
+    403: Problem;
+    /**
+     * Any error. The body is the same for every status.
+     */
+    default: Problem;
+};
+
+export type SignInError = SignInErrors[keyof SignInErrors];
+
+export type SignInResponses = {
+    /**
+     * Created
+     */
+    201: unknown;
+};
+
+export type SignOutData = {
+    body?: never;
+    headers: {
+        /**
+         * The anti-forgery token: the value of the XSRF-TOKEN cookie that the server has given.
+         */
+        'X-XSRF-TOKEN': string;
+    };
+    path?: never;
+    query?: never;
+    url: '/api/v1/sessions/current';
+};
+
+export type SignOutErrors = {
+    /**
+     * auth.unauthenticated: Sign in to continue.
+     */
+    401: Problem;
+    /**
+     * auth.forbidden: This action is not allowed for the account. auth.csrf: The request has no valid anti-forgery token.
+     */
+    403: Problem;
+    /**
+     * Any error. The body is the same for every status.
+     */
+    default: Problem;
+};
+
+export type SignOutError = SignOutErrors[keyof SignOutErrors];
+
+export type SignOutResponses = {
+    /**
+     * No Content
+     */
+    204: void;
+};
+
+export type SignOutResponse = SignOutResponses[keyof SignOutResponses];
+
+export type RegisterData = {
+    body: RegistrationRequest;
+    headers: {
+        /**
+         * The anti-forgery token: the value of the XSRF-TOKEN cookie that the server has given.
+         */
+        'X-XSRF-TOKEN': string;
+    };
+    path?: never;
+    query?: never;
+    url: '/api/v1/users';
+};
+
+export type RegisterErrors = {
+    /**
+     * auth.csrf: The request has no valid anti-forgery token.
+     */
+    403: Problem;
+    /**
+     * Any error. The body is the same for every status.
+     */
+    default: Problem;
+};
+
+export type RegisterError = RegisterErrors[keyof RegisterErrors];
+
+export type RegisterResponses = {
+    /**
+     * Created
+     */
+    201: unknown;
+};
+
+export type FindMeData = {
+    body?: never;
+    path?: never;
+    query?: never;
+    url: '/api/v1/users/me';
+};
+
+export type FindMeErrors = {
+    /**
+     * auth.unauthenticated: Sign in to continue.
+     */
+    401: Problem;
+    /**
+     * auth.forbidden: This action is not allowed for the account.
+     */
+    403: Problem;
+    /**
+     * Any error. The body is the same for every status.
+     */
+    default: Problem;
+};
+
+export type FindMeError = FindMeErrors[keyof FindMeErrors];
+
+export type FindMeResponses = {
+    /**
+     * OK
+     */
+    200: MeResponse;
+};
+
+export type FindMeResponse = FindMeResponses[keyof FindMeResponses];

@@ -2,6 +2,7 @@
   "productName": "ILP",
   "pageTitle": "{{page}} - ILP",
   "loading": "Loading...",
+  "starting": "The app is starting. This takes a few minutes.",
   "skipToContent": "Skip to content",
   "menu": {
     "label": "Sections",
@@ -42,6 +43,16 @@
     "page": {
       "title": "This page failed to open",
       "text": "Reload the page."
+    }
+  },
+  "refusals": {
+    "wait": "Try again {{when}}.",
+    "auth": {
+      "unauthenticated": "Your session has ended. Sign in to continue where you stopped.",
+      "invalid-credentials": "Incorrect e-mail or password.",
+      "too-many-attempts": "Too many attempts.",
+      "forbidden": "No access.",
+      "csrf": "It did not work."
     }
   }
 }

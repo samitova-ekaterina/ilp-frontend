@@ -1,6 +1,7 @@
 import { Check } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import type { Language } from '../models/language';
+import { chooseLanguage } from '../i18n/i18n';
 import { useLanguages } from '../services/languages';
 import styles from './LanguageSwitcher.module.css';
 import { LoadingPlaceholder } from './LoadingPlaceholder';
@@ -33,7 +34,7 @@ export function LanguageSwitcher() {
             lang={language.code}
             aria-pressed={chosen}
             className={styles.choice}
-            onClick={() => void i18n.changeLanguage(language.code)}
+            onClick={() => void chooseLanguage(language.code)}
           >
             {chosen ? <Check aria-hidden className={styles.icon} /> : null}
             {ownName(language)}

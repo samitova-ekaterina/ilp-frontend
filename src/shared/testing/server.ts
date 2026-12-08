@@ -1,14 +1,41 @@
 import { readFile } from 'node:fs/promises';
 import { http, HttpResponse } from 'msw';
 import { setupServer } from 'msw/node';
-import type { FindAllResponse, Problem } from '../models/api';
+import type { FindAllResponse, MeResponse, Problem } from '../models/api';
 
 export const LANGUAGES_PATH = '/api/v1/languages';
+export const ME_PATH = '/api/v1/users/me';
 
 export const languages: FindAllResponse = [
   { code: 'en', name: 'English' },
   { code: 'ru', name: 'Russian' },
 ];
+
+export const teacher: MeResponse = {
+  displayName: 'Anna Kowalska',
+  email: 'teacher@example.com',
+  emailConfirmed: true,
+  interfaceLanguage: 'en',
+  roles: ['teacher'],
+  statisticsConsentQuestionPending: false,
+  timeZone: 'Europe/Vilnius',
+};
+
+export const learner: MeResponse = {
+  displayName: null,
+  email: 'learner@example.com',
+  emailConfirmed: false,
+  interfaceLanguage: 'ru',
+  roles: ['learner'],
+  statisticsConsentQuestionPending: false,
+  timeZone: 'Europe/Vilnius',
+};
+
+export const teacherAndLearner: MeResponse = {
+  ...teacher,
+  email: 'both@example.com',
+  roles: ['teacher', 'learner'],
+};
 
 export function problem(status: number, code: string): Problem {
   return {
@@ -30,7 +57,19 @@ const interfaceTexts = http.get('/locales/:language/:file', async ({ params }) =
   }
 });
 
+export function signedInAs(person: MeResponse) {
+  return http.get(ME_PATH, () => HttpResponse.json(person));
+}
+
+export const nobodySignedIn = http.get(ME_PATH, () =>
+  HttpResponse.json(problem(401, 'auth.unauthenticated'), { status: 401 }),
+);
+
 export const server = setupServer(
   interfaceTexts,
-  http.get(LANGUAGES_PATH, () => HttpResponse.json(languages)),
+  // The real server gives the anti-forgery token with any answer; the prepared one gives it here.
+  http.get(LANGUAGES_PATH, () => {
+    document.cookie = 'XSRF-TOKEN=token-of-the-prepared-server; Path=/';
+    return HttpResponse.json(languages);
+  }),
 );

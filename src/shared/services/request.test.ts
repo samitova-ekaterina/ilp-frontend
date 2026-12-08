@@ -1,6 +1,6 @@
 import { http, HttpResponse } from 'msw';
 import { expect, it } from 'vitest';
-import { problem, server } from '../testing/server';
+import { LANGUAGES_PATH, languages, problem, server } from '../testing/server';
 import { ApiError, isApiError, NETWORK_FAILURE, request } from './request';
 
 const PATH = '/api/v1/things';
@@ -147,4 +147,285 @@ it('does not take an ordinary error for an error of a request', () => {
   const result = isApiError(error);
 
   expect(result).toBe(false);
+});
+
+const TOKEN_HEADER = 'X-XSRF-TOKEN';
+
+function theBrowserHolds(...cookies: string[]): void {
+  for (const cookie of cookies) {
+    document.cookie = `${cookie}; Path=/`;
+  }
+}
+
+// The address the token comes from: every request for it is counted, and the answer may bring a cookie.
+function theServerGivesTheToken(...tokens: string[]): { requests: number } {
+  const source = { requests: 0 };
+  server.use(
+    http.get(LANGUAGES_PATH, () => {
+      const token = tokens[source.requests];
+      source.requests += 1;
+      if (token !== undefined) {
+        theBrowserHolds(`XSRF-TOKEN=${token}`);
+      }
+      return HttpResponse.json(languages);
+    }),
+  );
+  return source;
+}
+
+// What the server has received at the address of the test: the token of every attempt, in their order.
+function theServerRemembersTheTokens(
+  answer: (attempt: number) => Response = () => HttpResponse.json({}),
+): (string | null)[] {
+  const tokens: (string | null)[] = [];
+  server.use(
+    http.all(PATH, ({ request: sent }) => {
+      tokens.push(sent.headers.get(TOKEN_HEADER));
+      return answer(tokens.length);
+    }),
+  );
+  return tokens;
+}
+
+function refusal(status: number, code: string): Response {
+  return HttpResponse.json(problem(status, code), { status });
+}
+
+it.each(['POST', 'PUT', 'PATCH', 'DELETE', 'post'])(
+  'sends the token of the cookie with a changing request %s',
+  async (method) => {
+    theBrowserHolds('XSRF-TOKEN=token-of-the-cookie');
+    const source = theServerGivesTheToken();
+    const tokens = theServerRemembersTheTokens();
+
+    await request(PATH, { method });
+
+    expect(tokens).toEqual(['token-of-the-cookie']);
+    expect(source.requests).toBe(0);
+  },
+);
+
+it.each([undefined, 'GET', 'get'])(
+  'sends no token with a reading request, the method is %s',
+  async (method) => {
+    theBrowserHolds('XSRF-TOKEN=token-of-the-cookie');
+    const source = theServerGivesTheToken();
+    const tokens = theServerRemembersTheTokens();
+
+    await request(PATH, { method });
+
+    expect(tokens).toEqual([null]);
+    expect(source.requests).toBe(0);
+  },
+);
+
+it('finds the token among the other cookies of the browser', async () => {
+  theBrowserHolds('MY-XSRF-TOKEN=of-another-cookie', 'XSRF-TOKEN=the-right-one', 'theme=dark');
+  const tokens = theServerRemembersTheTokens();
+
+  await request(PATH, { method: 'POST' });
+
+  expect(tokens).toEqual(['the-right-one']);
+});
+
+it('reads the token anew for every request, so a new token of the server is used at once', async () => {
+  const tokens = theServerRemembersTheTokens();
+  theBrowserHolds('XSRF-TOKEN=before-the-sign-in');
+  await request(PATH, { method: 'POST' });
+
+  theBrowserHolds('XSRF-TOKEN=after-the-sign-in');
+  await request(PATH, { method: 'POST' });
+
+  expect(tokens).toEqual(['before-the-sign-in', 'after-the-sign-in']);
+});
+
+it.each([
+  ['no token', []],
+  ['an empty token', ['XSRF-TOKEN=']],
+])('asks the server for the token first when the browser holds %s', async (_, cookies) => {
+  theBrowserHolds(...cookies);
+  const source = theServerGivesTheToken('token-of-the-server');
+  const tokens = theServerRemembersTheTokens();
+
+  await request(PATH, { method: 'POST' });
+
+  expect(source.requests).toBe(1);
+  expect(tokens).toEqual(['token-of-the-server']);
+});
+
+it('does not send a changing request when the server gives no token', async () => {
+  const source = theServerGivesTheToken();
+  const tokens = theServerRemembersTheTokens();
+
+  const error = await failureOf(request(PATH, { method: 'POST' }));
+
+  expect(source.requests).toBe(1);
+  expect(tokens).toEqual([]);
+  expect(error).toMatchObject({ message: 'The server gave no anti-forgery token.' });
+});
+
+it('reports the refusal of the request for the token and does not send the changing request', async () => {
+  server.use(http.get(LANGUAGES_PATH, () => refusal(500, 'common.internal-error')));
+  const tokens = theServerRemembersTheTokens();
+
+  const error = await failureOf(request(PATH, { method: 'POST' }));
+
+  expect(tokens).toEqual([]);
+  expect(error).toMatchObject({ status: 500, problem: { code: 'common.internal-error' } });
+});
+
+it('does not repeat a request when the server gives the refused token again', async () => {
+  theBrowserHolds('XSRF-TOKEN=refused');
+  const source = theServerGivesTheToken('refused');
+  const tokens = theServerRemembersTheTokens(() => refusal(403, 'auth.csrf'));
+
+  const error = await failureOf(request(PATH, { method: 'POST' }));
+
+  expect(source.requests).toBe(1);
+  expect(tokens).toEqual(['refused']);
+  expect(error).toMatchObject({ status: 403, problem: { code: 'auth.csrf' } });
+});
+
+it('does not repeat a request with a refused token when the server gives no new token', async () => {
+  theBrowserHolds('XSRF-TOKEN=refused');
+  server.use(
+    http.get(LANGUAGES_PATH, () => {
+      theBrowserHolds('XSRF-TOKEN=');
+      return HttpResponse.json(languages);
+    }),
+  );
+  const tokens = theServerRemembersTheTokens(() => refusal(403, 'auth.csrf'));
+
+  const error = await failureOf(request(PATH, { method: 'POST' }));
+
+  expect(tokens).toEqual(['refused']);
+  expect(error).toMatchObject({ message: 'The server gave no anti-forgery token.' });
+});
+
+it('reports a failure of the network when the token cannot be asked for', async () => {
+  server.use(http.get(LANGUAGES_PATH, () => HttpResponse.error()));
+  const tokens = theServerRemembersTheTokens();
+
+  const error = await failureOf(request(PATH, { method: 'POST' }));
+
+  expect(error).toMatchObject({ status: NETWORK_FAILURE });
+  expect(tokens).toEqual([]);
+});
+
+it('takes a new token and sends the request once more when the server refuses the token', async () => {
+  theBrowserHolds('XSRF-TOKEN=refused');
+  const source = theServerGivesTheToken('fresh');
+  const tokens = theServerRemembersTheTokens((attempt) =>
+    attempt === 1 ? refusal(403, 'auth.csrf') : HttpResponse.json({ name: 'done' }),
+  );
+
+  const body = await request<{ name: string }>(PATH, { method: 'POST' });
+
+  expect(body).toEqual({ name: 'done' });
+  expect(source.requests).toBe(1);
+  expect(tokens).toEqual(['refused', 'fresh']);
+});
+
+it('gives the answer without a body of the second attempt as it is', async () => {
+  theBrowserHolds('XSRF-TOKEN=refused');
+  theServerGivesTheToken('fresh');
+  theServerRemembersTheTokens((attempt) =>
+    attempt === 1 ? refusal(403, 'auth.csrf') : new HttpResponse(null, { status: 204 }),
+  );
+
+  const body = await request<void>(PATH, { method: 'DELETE' });
+
+  expect(body).toBeUndefined();
+});
+
+it('repeats a request with a refused token once only and then reports the refusal', async () => {
+  theBrowserHolds('XSRF-TOKEN=refused');
+  theServerGivesTheToken('fresh');
+  const tokens = theServerRemembersTheTokens(() => refusal(403, 'auth.csrf'));
+
+  const error = await failureOf(request(PATH, { method: 'POST' }));
+
+  expect(tokens).toEqual(['refused', 'fresh']);
+  expect(error).toMatchObject({ status: 403, problem: { code: 'auth.csrf' } });
+});
+
+it('reports the failure of the second attempt, not the refusal of the first one', async () => {
+  theBrowserHolds('XSRF-TOKEN=refused');
+  theServerGivesTheToken('fresh');
+  theServerRemembersTheTokens((attempt) =>
+    attempt === 1 ? refusal(403, 'auth.csrf') : refusal(409, 'conflict'),
+  );
+
+  const error = await failureOf(request(PATH, { method: 'POST' }));
+
+  expect(error).toMatchObject({ status: 409, problem: { code: 'conflict' } });
+});
+
+it.each([
+  ['another refusal of a changing request', 'POST', 'auth.forbidden'],
+  ['a refusal of a reading request', 'GET', 'auth.csrf'],
+])('does not repeat %s', async (_, method, code) => {
+  theBrowserHolds('XSRF-TOKEN=token-of-the-cookie');
+  const source = theServerGivesTheToken('fresh');
+  const tokens = theServerRemembersTheTokens(() => refusal(403, code));
+
+  await failureOf(request(PATH, { method }));
+
+  expect(tokens).toHaveLength(1);
+  expect(source.requests).toBe(0);
+});
+
+it('reports a failed changing request the server has not described by its status', async () => {
+  theBrowserHolds('XSRF-TOKEN=token-of-the-cookie');
+  const tokens = theServerRemembersTheTokens(
+    () => new HttpResponse('<html>Bad gateway</html>', { status: 502 }),
+  );
+
+  const error = await failureOf(request(PATH, { method: 'POST' }));
+
+  expect(isApiError(error)).toBe(true);
+  expect(error).toMatchObject({ status: 502, problem: null });
+  expect(tokens).toHaveLength(1);
+});
+
+it('keeps the number of seconds the server asks to wait', async () => {
+  server.use(
+    http.get(PATH, () =>
+      HttpResponse.json(problem(429, 'auth.too-many-attempts'), {
+        status: 429,
+        headers: { 'Retry-After': '58' },
+      }),
+    ),
+  );
+
+  const error = await failureOf(request(PATH));
+
+  expect(error).toMatchObject({ status: 429, retryAfterSeconds: 58 });
+});
+
+it.each([
+  ['no time to wait', undefined],
+  ['a date instead of seconds', 'Wed, 21 Oct 2026 07:28:00 GMT'],
+  ['seconds with something after them', '58 seconds'],
+  ['something before the seconds', 'in 58'],
+  ['nothing in the header', ''],
+])('keeps no time to wait when the failed answer names %s', async (_, header) => {
+  server.use(
+    http.get(PATH, () =>
+      HttpResponse.json(problem(429, 'auth.too-many-attempts'), {
+        status: 429,
+        headers: header === undefined ? {} : { 'Retry-After': header },
+      }),
+    ),
+  );
+
+  const error = await failureOf(request(PATH));
+
+  expect(error).toMatchObject({ status: 429, retryAfterSeconds: null });
+});
+
+it('keeps no time to wait in an error that is made without it', () => {
+  const error = new ApiError(500, null);
+
+  expect(error.retryAfterSeconds).toBeNull();
 });

@@ -31,20 +31,6 @@ it('keeps the list in the store of requests under the name "languages"', async (
   expect(requests.getQueryData(['languages'])).toEqual(result.current.data);
 });
 
-it.each([
-  ['its code', { name: 'English' }],
-  ['its name', { code: 'en' }],
-])('fails when the server sends a language without %s', async (_, language) => {
-  server.use(http.get(LANGUAGES_PATH, () => HttpResponse.json([language])));
-  const { result } = renderLanguages();
-
-  await waitFor(() => expect(result.current.isError).toBe(true));
-
-  expect(result.current.error).toMatchObject({
-    message: 'The server sent a language without its code or its name.',
-  });
-});
-
 it('reports a failure of the server as a state and does not break the page', async () => {
   server.use(
     http.get(LANGUAGES_PATH, () => HttpResponse.json(problem(404, 'not-found'), { status: 404 })),
