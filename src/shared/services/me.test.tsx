@@ -90,6 +90,40 @@ it('does not let an answer that was asked before the end of the session bring th
   expect(result.current.data).toBeNull();
 });
 
+it('tells nothing when a question that was withdrawn is answered 401 after the person has signed in again', async () => {
+  server.use(signedInAs(teacher));
+  const requests = newRequests();
+  renderMe(requests);
+  await waitFor(() => expect(requests.getQueryData(['me'])).toEqual(teacher));
+  let sendTheLateAnswer = () => {};
+  const untilThePersonHasSignedInAgain = new Promise<void>((resolve) => {
+    sendTheLateAnswer = resolve;
+  });
+  let asked = false;
+  let answered = false;
+  server.use(
+    http.get(ME_PATH, async () => {
+      asked = true;
+      await untilThePersonHasSignedInAgain;
+      answered = true;
+      return HttpResponse.json(problem(401, 'auth.unauthenticated'), { status: 401 });
+    }),
+  );
+  void requests.refetchQueries({ queryKey: ['me'] });
+  await waitFor(() => expect(asked).toBe(true));
+  forgetThePerson(requests);
+  useToasts.setState({ toasts: [] });
+  requests.setQueryData(['me'], teacher);
+
+  sendTheLateAnswer();
+  await waitFor(() => expect(answered).toBe(true));
+  // The late answer has left the server; a moment is given to the browser to read it.
+  await new Promise((resolve) => setTimeout(resolve, 50));
+
+  expect(useToasts.getState().toasts).toEqual([]);
+  expect(requests.getQueryData(['me'])).toEqual(teacher);
+});
+
 it('leaves the other requests that are on their way alone when it forgets the person', async () => {
   const requests = newRequests();
   requests.setQueryData(['me'], teacher);
@@ -97,7 +131,10 @@ it('leaves the other requests that are on their way alone when it forgets the pe
   const untilAnswered = new Promise<string>((resolve) => {
     sendTheAnswer = resolve;
   });
-  const other = requests.fetchQuery({ queryKey: ['other'], queryFn: () => untilAnswered });
+  const other = requests.fetchQuery({
+    queryKey: ['me', 'preferences'],
+    queryFn: () => untilAnswered,
+  });
 
   forgetThePerson(requests);
   sendTheAnswer('the answer');

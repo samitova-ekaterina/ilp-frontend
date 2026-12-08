@@ -19,16 +19,17 @@ function tellThatTheSessionHasEnded(client: QueryClient): void {
 export function forgetThePerson(client: QueryClient): void {
   tellThatTheSessionHasEnded(client);
   // An answer "who am I" still on its way was asked before the session ended and must not bring the person back.
-  void client.cancelQueries({ queryKey: ME_KEY });
+  void client.cancelQueries({ queryKey: ME_KEY, exact: true });
   client.setQueryData(ME_KEY, null);
 }
 
 // The answer "nobody has signed in" is a state of the application, not a failure of the request.
-async function fetchMe({ client }: QueryFunctionContext): Promise<MeResponse | null> {
+async function fetchMe({ client, signal }: QueryFunctionContext): Promise<MeResponse | null> {
   try {
     return await request<MeResponse>('/api/v1/users/me');
   } catch (error) {
-    if (isApiError(error) && error.status === UNAUTHORIZED) {
+    // The answer to a question that has been withdrawn says nothing about the session there is now.
+    if (!signal.aborted && isApiError(error) && error.status === UNAUTHORIZED) {
       tellThatTheSessionHasEnded(client);
       return null;
     }
