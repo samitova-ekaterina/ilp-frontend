@@ -61,6 +61,50 @@ it('tells a person that the session has ended when the server stops knowing the 
   ]);
 });
 
+it('does not let an answer that was asked before the end of the session bring the person back', async () => {
+  server.use(signedInAs(teacher));
+  const requests = newRequests();
+  const { result } = renderMe(requests);
+  await waitFor(() => expect(result.current.data).toEqual(teacher));
+  let sendTheLateAnswer = () => {};
+  const untilTheSessionHasEnded = new Promise<void>((resolve) => {
+    sendTheLateAnswer = resolve;
+  });
+  let asked = false;
+  server.use(
+    http.get(ME_PATH, async () => {
+      asked = true;
+      await untilTheSessionHasEnded;
+      return HttpResponse.json(teacher);
+    }),
+  );
+  const lateAnswer = requests.refetchQueries({ queryKey: ['me'] });
+  await waitFor(() => expect(asked).toBe(true));
+
+  forgetThePerson(requests);
+  sendTheLateAnswer();
+  await lateAnswer;
+
+  await waitFor(() => expect(requests.isFetching()).toBe(0));
+  expect(requests.getQueryData(['me'])).toBeNull();
+  expect(result.current.data).toBeNull();
+});
+
+it('leaves the other requests that are on their way alone when it forgets the person', async () => {
+  const requests = newRequests();
+  requests.setQueryData(['me'], teacher);
+  let sendTheAnswer: (answer: string) => void = () => {};
+  const untilAnswered = new Promise<string>((resolve) => {
+    sendTheAnswer = resolve;
+  });
+  const other = requests.fetchQuery({ queryKey: ['other'], queryFn: () => untilAnswered });
+
+  forgetThePerson(requests);
+  sendTheAnswer('the answer');
+
+  await expect(other).resolves.toBe('the answer');
+});
+
 it('forgets a person once: the message about the session is shown one time', () => {
   const requests = newRequests();
   requests.setQueryData(['me'], teacher);

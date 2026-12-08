@@ -79,7 +79,7 @@ The table lists what is in the repository now.
 | My level             | `/level`                                      | My level                           | A learner            |
 | Profile and settings | `/profile`                                    | Profile and settings               | A teacher, a learner |
 
-Any other address shows the message "Nothing found". Every page shows its heading; the content of a page arrives together with its feature. The Sign in page and the Profile and settings page also hold the choice of the interface language.
+Any other address shows the message "Nothing found" to a person who has signed in; a guest gets to the Sign in page from it, as from every closed page. Every page shows its heading; the content of a page arrives together with its feature. The Sign in page and the Profile and settings page also hold the choice of the interface language.
 
 ## Who has signed in and where a person gets to
 
@@ -103,16 +103,16 @@ The interface language is taken in this order: the language remembered on the de
 
 ## What a failed request leads to
 
-| Answer of the server             | What the person sees                                                                                                                                                                                                    |
-| -------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| 401, the person is not signed in | The Sign in page opens; a person whose session has ended reads a message about it and returns to the open page after the sign-in                                                                                        |
-| 403, no access                   | The heading "No access" in place of the page                                                                                                                                                                            |
-| 404, not found                   | The heading "Nothing found" in place of the page                                                                                                                                                                        |
-| 500 and above                    | A request for data is repeated twice, then the message "Try again in a minute" appears                                                                                                                                  |
-| No answer at all                 | A request for data is repeated twice, then the message "No connection" appears                                                                                                                                          |
-| The browser is offline           | The message "No connection" appears at once; the requests wait and go on by themselves when the connection is back, and the message disappears                                                                          |
-| Too many attempts, 429           | The text of the reason and the time to wait: "Too many attempts. Try again in 58 seconds."; a repeated refusal keeps one message with the latest time, and an answer without a reason gets the spare text with the time |
-| Any other refusal                | The text of its reason; a reason that has no text yet gets the message "It did not work"                                                                                                                                |
+| Answer of the server             | What the person sees                                                                                                                                                                                                                         |
+| -------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 401, the person is not signed in | The Sign in page opens; a person whose session has ended reads a message about it and returns to the open page after the sign-in                                                                                                             |
+| 403, no access                   | The heading "No access" in place of the page                                                                                                                                                                                                 |
+| 404, not found                   | The heading "Nothing found" in place of the page                                                                                                                                                                                             |
+| 500 and above                    | A request for data is repeated twice, then the message "Try again in a minute" appears                                                                                                                                                       |
+| No answer at all                 | A request for data is repeated twice, then the message "No connection" appears                                                                                                                                                               |
+| The browser is offline           | The message "No connection" appears at once; the requests wait and go on by themselves when the connection is back, and the message disappears                                                                                               |
+| Too many attempts, 429           | The text of the reason and the time to wait: "Too many attempts. Try again in 58 seconds."; a repeated refusal keeps one message with the latest time, and an answer without a reason gets the spare text with the time, also in one message |
+| Any other refusal                | The text of its reason; a reason that has no text yet gets the message "It did not work"                                                                                                                                                     |
 
 A message says what did not work and what the person can do; it does not say what the person sees without it, and it does not mention the server. Every refusal that an action can get from the server receives its own text together with that action. "It did not work" is the spare text for a refusal that has no text of its own yet.
 
@@ -129,7 +129,7 @@ The server gives the token in the cookie `XSRF-TOKEN` and expects it back in the
 - The token is read from the cookie at the moment of each request and is not kept: the server gives a new one after a sign-in and a sign-out.
 - If the browser holds no token yet, a reading request is sent first, and the server gives the token with its answer.
 - A changing request is never sent without the token. If the reading request fails or brings no token, the caller gets that failure and the changing request does not leave the browser.
-- If the server refuses the token (`auth.csrf`), a new one is taken and the request is sent once more. The server has not carried out the refused request, so the repetition changes nothing twice. A second refusal is reported as any other failure.
+- If the server refuses the token (`auth.csrf`), a new one is taken and the request is sent once more. The server has not carried out the refused request, so the repetition changes nothing twice. A second refusal is reported as any other failure, and so is the first one when the server gives the same token again: the request is not repeated with a token that was refused.
 
 ## The API description and the generated types
 

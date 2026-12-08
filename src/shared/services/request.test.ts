@@ -274,6 +274,18 @@ it('reports the refusal of the request for the token and does not send the chang
   expect(error).toMatchObject({ status: 500, problem: { code: 'common.internal-error' } });
 });
 
+it('does not repeat a request when the server gives the refused token again', async () => {
+  theBrowserHolds('XSRF-TOKEN=refused');
+  const source = theServerGivesTheToken('refused');
+  const tokens = theServerRemembersTheTokens(() => refusal(403, 'auth.csrf'));
+
+  const error = await failureOf(request(PATH, { method: 'POST' }));
+
+  expect(source.requests).toBe(1);
+  expect(tokens).toEqual(['refused']);
+  expect(error).toMatchObject({ status: 403, problem: { code: 'auth.csrf' } });
+});
+
 it('does not repeat a request with a refused token when the server gives no new token', async () => {
   theBrowserHolds('XSRF-TOKEN=refused');
   server.use(

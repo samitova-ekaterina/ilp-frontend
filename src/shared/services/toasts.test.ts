@@ -95,3 +95,12 @@ it('keeps one message of a repeated refusal and shows the time to wait of the la
     undefined,
   ]);
 });
+
+it('keeps one message of refusals without a reason and shows what the latest answer says', () => {
+  const { show } = useToasts.getState();
+
+  show('errors.unexpected', { code: null, waitSeconds: 90 });
+  show('errors.unexpected');
+
+  expect(useToasts.getState().toasts.map((toast) => toast.refusal)).toEqual([undefined]);
+});

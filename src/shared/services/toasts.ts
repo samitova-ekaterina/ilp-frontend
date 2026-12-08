@@ -22,7 +22,7 @@ export const useToasts = create<ToastState>()((set) => ({
   show: (message, refusal) =>
     set((state) => {
       const isTheSame = (toast: Toast) =>
-        toast.message === message && toast.refusal?.code === refusal?.code;
+        toast.message === message && (toast.refusal?.code ?? null) === (refusal?.code ?? null);
       // A repeated refusal keeps its one message, with the time to wait of the latest answer.
       return state.toasts.some(isTheSame)
         ? {

@@ -116,22 +116,22 @@ async function bodyOf<T>(response: Response): Promise<T> {
 
 export async function request<T>(path: string, init?: RequestInit): Promise<T> {
   const changing = (init?.method ?? READING_METHOD).toUpperCase() !== READING_METHOD;
-  let response = await answerTo(
-    path,
-    init,
-    changing ? (tokenInTheBrowser() ?? (await tokenFromTheServer())) : null,
-  );
+  const token = changing ? (tokenInTheBrowser() ?? (await tokenFromTheServer())) : null;
+  let response = await answerTo(path, init, token);
   if (response.ok) {
     return bodyOf<T>(response);
   }
   let failure = await failureOf(response);
   if (changing && failure.problem?.code === TOKEN_REFUSED) {
-    // The server has not carried out a request it refused for the token, so sending it once more is safe.
-    response = await answerTo(path, init, await tokenFromTheServer());
-    if (response.ok) {
-      return bodyOf<T>(response);
+    const newToken = await tokenFromTheServer();
+    // The server has not carried out the refused request, so it is sent once more, but only with another token.
+    if (newToken !== token) {
+      response = await answerTo(path, init, newToken);
+      if (response.ok) {
+        return bodyOf<T>(response);
+      }
+      failure = await failureOf(response);
     }
-    failure = await failureOf(response);
   }
   throw failure;
 }
