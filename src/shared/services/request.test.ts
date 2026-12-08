@@ -253,14 +253,41 @@ it.each([
   expect(tokens).toEqual(['token-of-the-server']);
 });
 
-it('sends the request without the token when the server gives none', async () => {
+it('does not send a changing request when the server gives no token', async () => {
   const source = theServerGivesTheToken();
   const tokens = theServerRemembersTheTokens();
 
-  await request(PATH, { method: 'POST' });
+  const error = await failureOf(request(PATH, { method: 'POST' }));
 
   expect(source.requests).toBe(1);
-  expect(tokens).toEqual([null]);
+  expect(tokens).toEqual([]);
+  expect(error).toMatchObject({ message: 'The server gave no anti-forgery token.' });
+});
+
+it('reports the refusal of the request for the token and does not send the changing request', async () => {
+  server.use(http.get(LANGUAGES_PATH, () => refusal(500, 'common.internal-error')));
+  const tokens = theServerRemembersTheTokens();
+
+  const error = await failureOf(request(PATH, { method: 'POST' }));
+
+  expect(tokens).toEqual([]);
+  expect(error).toMatchObject({ status: 500, problem: { code: 'common.internal-error' } });
+});
+
+it('does not repeat a request with a refused token when the server gives no new token', async () => {
+  theBrowserHolds('XSRF-TOKEN=refused');
+  server.use(
+    http.get(LANGUAGES_PATH, () => {
+      theBrowserHolds('XSRF-TOKEN=');
+      return HttpResponse.json(languages);
+    }),
+  );
+  const tokens = theServerRemembersTheTokens(() => refusal(403, 'auth.csrf'));
+
+  const error = await failureOf(request(PATH, { method: 'POST' }));
+
+  expect(tokens).toEqual(['refused']);
+  expect(error).toMatchObject({ message: 'The server gave no anti-forgery token.' });
 });
 
 it('reports a failure of the network when the token cannot be asked for', async () => {

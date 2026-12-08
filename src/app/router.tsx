@@ -1,14 +1,24 @@
 import type { ComponentType } from 'react';
-import { createBrowserRouter, redirect } from 'react-router';
+import { createBrowserRouter, redirect, type RouteObject } from 'react-router';
 import { SIGN_IN_PATH } from './access';
-import { AppLayout, type RouteHandle } from './AppLayout';
+import { AppLayout } from './AppLayout';
 import { NotFoundPage } from './NotFoundPage';
+import type { RouteHandle } from './openedRoute';
 import { RouteErrorPage } from './RouteErrorPage';
+import { roleOfPath } from './sections';
 import { StartPage } from './StartPlaceholder';
 
 // The code of a page is downloaded only when the page is opened.
 function page(load: () => Promise<{ default: ComponentType }>) {
   return async () => ({ Component: (await load()).default });
+}
+
+// The role of a section is written into each of its routes, so the access is checked by the chosen route.
+function withRoles(routes: RouteObject[]): RouteObject[] {
+  return routes.map((route) => {
+    const role = route.path === undefined ? null : roleOfPath(`/${route.path}`);
+    return role === null ? route : { ...route, handle: { role } satisfies RouteHandle };
+  });
 }
 
 export const router = createBrowserRouter([
@@ -21,7 +31,7 @@ export const router = createBrowserRouter([
       {
         // A failure of one page leaves the menu on the screen.
         ErrorBoundary: RouteErrorPage,
-        children: [
+        children: withRoles([
           { index: true, loader: () => redirect(SIGN_IN_PATH) },
           {
             path: 'sign-in',
@@ -78,7 +88,7 @@ export const router = createBrowserRouter([
           { path: 'level', lazy: page(() => import('../features/level/pages/MyLevelPage')) },
           { path: 'profile', lazy: page(() => import('../features/profile/pages/ProfilePage')) },
           { path: '*', Component: NotFoundPage },
-        ],
+        ]),
       },
     ],
   },

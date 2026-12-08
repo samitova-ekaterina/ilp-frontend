@@ -224,6 +224,18 @@ it('keeps the time to wait when the server asks for a pause', async () => {
   ]);
 });
 
+it('keeps the time to wait when the server asks for a pause and names no reason', async () => {
+  server.use(
+    http.all(PATH, () => new HttpResponse(null, { status: 429, headers: { 'Retry-After': '90' } })),
+  );
+
+  await untilItFails(action());
+
+  expect(useToasts.getState().toasts).toMatchObject([
+    { message: 'errors.unexpected', refusal: { code: null, waitSeconds: 90 } },
+  ]);
+});
+
 it('shows the spare message without a reason when the server has not described the failure', async () => {
   server.use(http.all(PATH, () => new HttpResponse('<html>Bad request</html>', { status: 400 })));
 

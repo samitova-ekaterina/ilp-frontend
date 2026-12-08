@@ -8,6 +8,7 @@
     "src/shared/services/me.ts",
     "src/shared/services/refusals.ts",
     "src/app/access.ts",
+    "src/app/openedRoute.ts",
     "src/app/queryClient.ts"
   ],
   "coverageAnalysis": "perTest",

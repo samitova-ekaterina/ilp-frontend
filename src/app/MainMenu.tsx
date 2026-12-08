@@ -1,15 +1,15 @@
 import { useEffect } from 'react';
 import { useTranslation } from 'react-i18next';
-import { NavLink, useLocation } from 'react-router';
+import { NavLink } from 'react-router';
 import { rolesOf, useMe } from '../shared/services/me';
 import styles from './MainMenu.module.css';
 import { useMenuRole } from './menuRole';
-import { MENU, roleOfPath } from './sections';
+import { useOpenedRoute } from './openedRoute';
+import { MENU } from './sections';
 
 export function MainMenu() {
   const { t } = useTranslation();
-  const { pathname } = useLocation();
-  const roleOfPage = roleOfPath(pathname);
+  const { role: roleOfPage } = useOpenedRoute();
   const rememberedRole = useMenuRole((state) => state.role);
   const remember = useMenuRole((state) => state.remember);
   const me = useMe();

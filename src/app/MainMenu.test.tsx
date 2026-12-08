@@ -15,11 +15,17 @@ import {
 import { MainMenu } from './MainMenu';
 import { useMenuRole } from './menuRole';
 
+// The routes of the test name the role of a page the way the list of routes of the application does.
+const ROUTES = [
+  { path: 'lessons/*', handle: { role: 'teacher' } },
+  { path: 'students/*', handle: { role: 'teacher' } },
+  { path: 'today/*', handle: { role: 'learner' } },
+  { path: '*' },
+].map((route) => ({ ...route, Component: MainMenu }));
+
 async function renderMenuAt(path: string, person: MeResponse = teacherAndLearner) {
   server.use(signedInAs(person));
-  const router = createMemoryRouter([{ path: '*', Component: MainMenu }], {
-    initialEntries: [path],
-  });
+  const router = createMemoryRouter(ROUTES, { initialEntries: [path] });
   render(withRequests(<RouterProvider router={router} />));
   await screen.findByRole('navigation');
   return router;

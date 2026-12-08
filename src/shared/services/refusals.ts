@@ -4,15 +4,17 @@ import type { ApiError } from './request';
 const SECONDS_IN_A_MINUTE = 60;
 const SPARE_TEXT = 'errors.unexpected';
 
+// The server may name no reason and still say how long to wait: the time is kept without the reason.
 export type Refusal = {
-  code: string;
+  code: string | null;
   waitSeconds: number | null;
 };
 
 export function refusalOf(error: ApiError): Refusal | null {
-  return error.problem === null
+  const code = error.problem?.code ?? null;
+  return code === null && error.retryAfterSeconds === null
     ? null
-    : { code: error.problem.code, waitSeconds: error.retryAfterSeconds };
+    : { code, waitSeconds: error.retryAfterSeconds };
 }
 
 // The browser builds the whole phrase, so every language gets its own word order and word forms.
@@ -24,6 +26,7 @@ export function waitPhrase(seconds: number, language: string): string {
 }
 
 export function refusalText(refusal: Refusal, t: TFunction, language: string): string {
+  // A refusal without a reason has no text of its own either, so it gets the spare text the same way.
   const reason = t([`refusals.${refusal.code}`, SPARE_TEXT]);
   return refusal.waitSeconds === null
     ? reason

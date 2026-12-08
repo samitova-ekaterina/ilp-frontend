@@ -112,6 +112,30 @@ it('returns a person who is signed in from the sign-in page to the remembered pa
   expect(address()).toBe('/library/upload?level=A2');
 });
 
+it('remembers the place inside the page a guest has opened', async () => {
+  await openAppAt('/library/upload?level=A2#content', GUEST);
+
+  await screen.findByRole('heading', { level: 1, name: 'Sign in' });
+  expect(address()).toBe('/sign-in?from=%2Flibrary%2Fupload%3Flevel%3DA2%23content');
+});
+
+it('opens the home page when the remembered address leads to another site', async () => {
+  await openAppAt(`/sign-in?from=${encodeURIComponent('/\t/example.com/level')}`, teacher);
+
+  expect(await screen.findByRole('heading', { level: 1, name: 'Lessons' })).toBeVisible();
+  expect(address()).toBe('/lessons');
+});
+
+it.each(['/Students', '/students/', '/STUDENTS/7', '/%73tudents'])(
+  'sends a learner from a page of a teacher to the home page, the address is spelled %s',
+  async (spelling) => {
+    await openAppAt(spelling, { ...learner, interfaceLanguage: 'en' });
+
+    expect(await screen.findByRole('heading', { level: 1, name: 'Daily queue' })).toBeVisible();
+    expect(address()).toBe('/today');
+  },
+);
+
 it('sends a teacher from a page of a learner to the lessons', async () => {
   await openAppAt('/today', teacher);
 
@@ -176,6 +200,20 @@ it('opens the sign-in page with a message when the session ends in the middle of
 
   expect(await screen.findByRole('heading', { level: 1, name: 'Sign in' })).toBeVisible();
   expect(address()).toBe('/sign-in?from=%2Flibrary%2Fupload%3Flevel%3DA2');
+  expect(screen.getByRole('alert')).toHaveTextContent(
+    'Your session has ended. Sign in to continue where you stopped.',
+  );
+});
+
+it('opens the sign-in page with a message when the server stops knowing the person', async () => {
+  await openAppAt('/library/upload', teacher);
+  await screen.findByRole('heading', { level: 1, name: 'Material upload' });
+  server.use(nobodySignedIn);
+
+  await act(() => queryClient.refetchQueries({ queryKey: ['me'] }));
+
+  expect(await screen.findByRole('heading', { level: 1, name: 'Sign in' })).toBeVisible();
+  expect(address()).toBe('/sign-in?from=%2Flibrary%2Fupload');
   expect(screen.getByRole('alert')).toHaveTextContent(
     'Your session has ended. Sign in to continue where you stopped.',
   );

@@ -94,9 +94,17 @@ async function answerTo(
   }
 }
 
-async function tokenFromTheServer(): Promise<string | null> {
-  await answerTo(TOKEN_SOURCE, undefined, null);
-  return tokenInTheBrowser();
+// A changing request is never sent without the token: the server would refuse it and hide the first failure.
+async function tokenFromTheServer(): Promise<string> {
+  const response = await answerTo(TOKEN_SOURCE, undefined, null);
+  if (!response.ok) {
+    throw await failureOf(response);
+  }
+  const token = tokenInTheBrowser();
+  if (token === null) {
+    throw new Error('The server gave no anti-forgery token.');
+  }
+  return token;
 }
 
 async function bodyOf<T>(response: Response): Promise<T> {

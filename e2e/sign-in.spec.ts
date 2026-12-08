@@ -62,4 +62,13 @@ test.describe('a learner', () => {
       page.getByRole('navigation', { name: 'Sections' }).getByRole('link', { name: 'Lessons' }),
     ).toHaveCount(0);
   });
+
+  test('a page of a teacher stays closed to a learner when its address is spelled in capitals', async ({
+    page,
+  }) => {
+    await page.goto('/Students/7');
+
+    await expect(page.getByRole('heading', { level: 1, name: 'Daily queue' })).toBeVisible();
+    await expect(page).toHaveURL(/\/today$/);
+  });
 });

@@ -67,5 +67,9 @@ export const nobodySignedIn = http.get(ME_PATH, () =>
 
 export const server = setupServer(
   interfaceTexts,
-  http.get(LANGUAGES_PATH, () => HttpResponse.json(languages)),
+  // The real server gives the anti-forgery token with any answer; the prepared one gives it here.
+  http.get(LANGUAGES_PATH, () => {
+    document.cookie = 'XSRF-TOKEN=token-of-the-prepared-server; Path=/';
+    return HttpResponse.json(languages);
+  }),
 );

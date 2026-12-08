@@ -28,6 +28,14 @@ it('finds no refusal in a failure the server has not described', () => {
   expect(refusal).toBeNull();
 });
 
+it('keeps the time to wait of a refusal the server has not described', () => {
+  const error = new ApiError(429, null, undefined, 90);
+
+  const refusal = refusalOf(error);
+
+  expect(refusal).toEqual({ code: null, waitSeconds: 90 });
+});
+
 it.each([
   [1, 'in 1 second'],
   [58, 'in 58 seconds'],
@@ -99,4 +107,10 @@ it('adds the time to wait to the text of a pause', async () => {
 
   expect(inEnglish).toBe('Too many attempts. Try again in 58 seconds.');
   expect(inRussian).toBe('Слишком много попыток. Попробуйте через 58 секунд.');
+});
+
+it('adds the time to wait to the spare text when the server names no reason', () => {
+  const text = refusalText({ code: null, waitSeconds: 90 }, i18n.t, 'en');
+
+  expect(text).toBe('It did not work. Try again in 2 minutes.');
 });

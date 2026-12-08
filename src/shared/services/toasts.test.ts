@@ -82,3 +82,16 @@ it('shows a refusal with the same reason once and refusals with different reason
   const reasons = useToasts.getState().toasts.map((toast) => toast.refusal?.code);
   expect(reasons).toEqual(['auth.forbidden', 'auth.too-many-attempts', undefined]);
 });
+
+it('keeps one message of a repeated refusal and shows the time to wait of the latest answer', () => {
+  const { show } = useToasts.getState();
+
+  show('errors.unexpected', { code: 'auth.too-many-attempts', waitSeconds: 12 });
+  show('errors.network');
+  show('errors.unexpected', { code: 'auth.too-many-attempts', waitSeconds: 90 });
+
+  expect(useToasts.getState().toasts.map((toast) => toast.refusal)).toEqual([
+    { code: 'auth.too-many-attempts', waitSeconds: 90 },
+    undefined,
+  ]);
+});

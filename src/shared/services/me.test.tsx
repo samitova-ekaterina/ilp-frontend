@@ -12,7 +12,8 @@ import {
   teacher,
   teacherAndLearner,
 } from '../testing/server';
-import { rolesOf, useMe } from './me';
+import { forgetThePerson, rolesOf, useMe } from './me';
+import { useToasts } from './toasts';
 
 function renderMe(requests = newRequests()) {
   return renderHook(() => useMe(), { wrapper: ({ children }) => withRequests(children, requests) });
@@ -34,6 +35,41 @@ it('takes the answer 401 for "nobody has signed in", not for a failure', async (
   await waitFor(() => expect(result.current.isSuccess).toBe(true));
 
   expect(result.current.data).toBeNull();
+});
+
+it('tells a guest nothing about a session', async () => {
+  server.use(nobodySignedIn);
+  const { result } = renderMe();
+
+  await waitFor(() => expect(result.current.isSuccess).toBe(true));
+
+  expect(useToasts.getState().toasts).toEqual([]);
+});
+
+it('tells a person that the session has ended when the server stops knowing the person', async () => {
+  server.use(signedInAs(teacher));
+  const requests = newRequests();
+  const { result } = renderMe(requests);
+  await waitFor(() => expect(result.current.data).toEqual(teacher));
+  server.use(nobodySignedIn);
+
+  await requests.refetchQueries({ queryKey: ['me'] });
+
+  await waitFor(() => expect(result.current.data).toBeNull());
+  expect(useToasts.getState().toasts).toMatchObject([
+    { message: 'errors.unexpected', refusal: { code: 'auth.unauthenticated', waitSeconds: null } },
+  ]);
+});
+
+it('forgets a person once: the message about the session is shown one time', () => {
+  const requests = newRequests();
+  requests.setQueryData(['me'], teacher);
+
+  forgetThePerson(requests);
+  forgetThePerson(requests);
+
+  expect(requests.getQueryData(['me'])).toBeNull();
+  expect(useToasts.getState().toasts).toHaveLength(1);
 });
 
 it('reports another refusal as a failure', async () => {

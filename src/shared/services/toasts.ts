@@ -20,13 +20,16 @@ type ToastState = {
 export const useToasts = create<ToastState>()((set) => ({
   toasts: [],
   show: (message, refusal) =>
-    set((state) =>
-      state.toasts.some(
-        (toast) => toast.message === message && toast.refusal?.code === refusal?.code,
-      )
-        ? state
-        : { toasts: [...state.toasts, { id: crypto.randomUUID(), message, refusal }] },
-    ),
+    set((state) => {
+      const isTheSame = (toast: Toast) =>
+        toast.message === message && toast.refusal?.code === refusal?.code;
+      // A repeated refusal keeps its one message, with the time to wait of the latest answer.
+      return state.toasts.some(isTheSame)
+        ? {
+            toasts: state.toasts.map((toast) => (isTheSame(toast) ? { ...toast, refusal } : toast)),
+          }
+        : { toasts: [...state.toasts, { id: crypto.randomUUID(), message, refusal }] };
+    }),
   hide: (message) =>
     set((state) => ({ toasts: state.toasts.filter((toast) => toast.message !== message) })),
   dismiss: (id) => set((state) => ({ toasts: state.toasts.filter((toast) => toast.id !== id) })),

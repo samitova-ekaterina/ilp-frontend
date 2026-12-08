@@ -1,7 +1,6 @@
 import type { MeResponse } from '../shared/models/api';
 import type { Role } from '../shared/models/role';
 import { rolesOf } from '../shared/services/me';
-import { roleOfPath } from './sections';
 
 export const SIGN_IN_PATH = '/sign-in';
 export const RETURN_PARAMETER = 'from';
@@ -12,7 +11,9 @@ const HOME_WITHOUT_A_ROLE = '/profile';
 export type OpenedPage = {
   pathname: string;
   search: string;
+  hash: string;
   forGuest: boolean;
+  role: Role | null;
 };
 
 export function homeOf(person: MeResponse): string {
@@ -20,14 +21,24 @@ export function homeOf(person: MeResponse): string {
   return role === undefined ? HOME_WITHOUT_A_ROLE : HOME[role];
 }
 
-// Only an address inside the application is taken: "//host" and "/\host" lead to another site.
+// The address is judged as the browser reads it: only an address inside the application is taken.
 function addressToReturnTo(search: string): string | null {
   const address = new URLSearchParams(search).get(RETURN_PARAMETER);
-  return address?.match(/^\/(?![/\\])/) ? address : null;
+  if (!address?.startsWith('/')) {
+    return null;
+  }
+  let url: URL;
+  try {
+    url = new URL(address, window.location.origin);
+  } catch {
+    return null;
+  }
+  const inside = `${url.pathname}${url.search}${url.hash}`;
+  return url.origin === window.location.origin && !inside.startsWith('//') ? inside : null;
 }
 
 function signInFrom(page: OpenedPage): string {
-  const address = `${page.pathname}${page.search}`;
+  const address = `${page.pathname}${page.search}${page.hash}`;
   return `${SIGN_IN_PATH}?${new URLSearchParams({ [RETURN_PARAMETER]: address })}`;
 }
 
@@ -39,6 +50,5 @@ export function redirectFor(person: MeResponse | null, page: OpenedPage): string
   if (page.forGuest) {
     return addressToReturnTo(page.search) ?? homeOf(person);
   }
-  const roleOfThePage = roleOfPath(page.pathname);
-  return roleOfThePage !== null && !rolesOf(person).includes(roleOfThePage) ? homeOf(person) : null;
+  return page.role !== null && !rolesOf(person).includes(page.role) ? homeOf(person) : null;
 }
