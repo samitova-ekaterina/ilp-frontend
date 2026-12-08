@@ -1,6 +1,6 @@
 import { renderHook, waitFor } from '@testing-library/react';
 import { http, HttpResponse } from 'msw';
-import { expect, it, vi } from 'vitest';
+import { expect, it, onTestFinished, vi } from 'vitest';
 import { newRequests, withRequests } from '../testing/render';
 import {
   learner,
@@ -113,13 +113,18 @@ it('tells nothing when a question that was withdrawn is answered 401 after the p
   useToasts.setState({ toasts: [] });
   requests.setQueryData(['me'], teacher);
   const readingOfAnAnswer = vi.spyOn(Response.prototype, 'json');
+  onTestFinished(() => readingOfAnAnswer.mockRestore());
+  // Only the reading of the answer "who am I" counts: another answer read at the same time is not waited for.
+  const readingOfTheLateAnswer = () =>
+    readingOfAnAnswer.mock.contexts.findIndex(
+      (answer) => answer instanceof Response && answer.url.endsWith(ME_PATH),
+    );
 
   sendTheLateAnswer();
   // The test goes on only when the late answer has been read to its end and all that follows the reading is done.
-  await waitFor(() => expect(readingOfAnAnswer).toHaveBeenCalledOnce());
-  await readingOfAnAnswer.mock.results[0].value;
+  await waitFor(() => expect(readingOfTheLateAnswer()).not.toBe(-1));
+  await readingOfAnAnswer.mock.results[readingOfTheLateAnswer()].value;
   await new Promise((resolve) => setTimeout(resolve, 0));
-  readingOfAnAnswer.mockRestore();
 
   expect(useToasts.getState().toasts).toEqual([]);
   expect(requests.getQueryData(['me'])).toEqual(teacher);
