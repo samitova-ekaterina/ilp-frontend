@@ -24,7 +24,10 @@ export function forgetThePerson(client: QueryClient): void {
 }
 
 // The answer "nobody has signed in" is a state of the application, not a failure of the request.
-async function fetchMe({ client, signal }: QueryFunctionContext): Promise<MeResponse | null> {
+export async function fetchMe({
+  client,
+  signal,
+}: QueryFunctionContext): Promise<MeResponse | null> {
   try {
     return await request<MeResponse>('/api/v1/users/me');
   } catch (error) {

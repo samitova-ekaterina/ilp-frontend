@@ -1,6 +1,6 @@
 import { renderHook, waitFor } from '@testing-library/react';
 import { http, HttpResponse } from 'msw';
-import { expect, it, onTestFinished, vi } from 'vitest';
+import { expect, it } from 'vitest';
 import { newRequests, withRequests } from '../testing/render';
 import {
   learner,
@@ -12,7 +12,7 @@ import {
   teacher,
   teacherAndLearner,
 } from '../testing/server';
-import { forgetThePerson, rolesOf, useMe } from './me';
+import { fetchMe, forgetThePerson, ME_KEY, rolesOf, useMe } from './me';
 import { useToasts } from './toasts';
 
 function renderMe(requests = newRequests()) {
@@ -91,10 +91,8 @@ it('does not let an answer that was asked before the end of the session bring th
 });
 
 it('tells nothing when a question that was withdrawn is answered 401 after the person has signed in again', async () => {
-  server.use(signedInAs(teacher));
   const requests = newRequests();
-  renderMe(requests);
-  await waitFor(() => expect(requests.getQueryData(['me'])).toEqual(teacher));
+  requests.setQueryData(ME_KEY, teacher);
   let sendTheLateAnswer = () => {};
   const untilThePersonHasSignedInAgain = new Promise<void>((resolve) => {
     sendTheLateAnswer = resolve;
@@ -107,27 +105,23 @@ it('tells nothing when a question that was withdrawn is answered 401 after the p
       return HttpResponse.json(problem(401, 'auth.unauthenticated'), { status: 401 });
     }),
   );
-  void requests.refetchQueries({ queryKey: ['me'] });
+  // The test keeps the question itself, so it knows the moment the question has dealt with its answer.
+  let theQuestion: Promise<unknown> = Promise.resolve();
+  const withdrawn = requests.fetchQuery({
+    queryKey: ME_KEY,
+    queryFn: (context) => (theQuestion = fetchMe(context)),
+  });
   await waitFor(() => expect(asked).toBe(true));
   forgetThePerson(requests);
+  await withdrawn;
   useToasts.setState({ toasts: [] });
-  requests.setQueryData(['me'], teacher);
-  const readingOfAnAnswer = vi.spyOn(Response.prototype, 'json');
-  onTestFinished(() => readingOfAnAnswer.mockRestore());
-  // Only the reading of the answer "who am I" counts: another answer read at the same time is not waited for.
-  const readingOfTheLateAnswer = () =>
-    readingOfAnAnswer.mock.contexts.findIndex(
-      (answer) => answer instanceof Response && answer.url.endsWith(ME_PATH),
-    );
+  requests.setQueryData(ME_KEY, teacher);
 
   sendTheLateAnswer();
-  // The test goes on only when the late answer has been read to its end and all that follows the reading is done.
-  await waitFor(() => expect(readingOfTheLateAnswer()).not.toBe(-1));
-  await readingOfAnAnswer.mock.results[readingOfTheLateAnswer()].value;
-  await new Promise((resolve) => setTimeout(resolve, 0));
+  await expect(theQuestion).rejects.toMatchObject({ status: 401 });
 
   expect(useToasts.getState().toasts).toEqual([]);
-  expect(requests.getQueryData(['me'])).toEqual(teacher);
+  expect(requests.getQueryData(ME_KEY)).toEqual(teacher);
 });
 
 it('leaves the other requests that are on their way alone when it forgets the person', async () => {
