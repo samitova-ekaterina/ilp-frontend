@@ -221,6 +221,8 @@ The jobs Code style, Tests and coverage, End-to-end tests and accessibility, Mut
 
 Every run saves the built site and four sets of reports: the tests and the coverage, the end-to-end tests, the mutation tests, the licences and the vulnerabilities. Render publishes a new version only when all checks of the commit have passed.
 
+The branches `develop` and `main` are protected by a ruleset described in [`.github/rulesets/green-pipeline.json`](.github/rulesets/green-pipeline.json): a change reaches them only through a pull request, the job All checks must be green, and the branch must hold the latest changes of the target branch. In the trial on 08.12.2026, [pull request #289](https://github.com/samitova-ekaterina/ilp-frontend/pull/289) with a test that fails on purpose was blocked, and GitHub refused to merge it. The command that applies the file and the details are in [the common document](https://github.com/samitova-ekaterina/ilp-backend/blob/develop/docs/pipeline.md#the-rule-for-develop-and-main).
+
 The pipelines of both repositories, the environments and the table of the CI/CD criterion are described in [the common document](https://github.com/samitova-ekaterina/ilp-backend/blob/develop/docs/pipeline.md).
 
 ## Status and plan
