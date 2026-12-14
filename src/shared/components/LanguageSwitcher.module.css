@@ -10,18 +10,18 @@
   gap: var(--space-8);
   min-height: var(--control-height);
   padding: 0 var(--space-12);
-  border: var(--line-width-control) solid var(--color-border);
-  border-radius: var(--radius);
+  border: var(--line-width) solid var(--color-border);
+  border-radius: var(--radius-control);
   background: var(--color-surface);
   color: var(--color-text-on-surface);
   font-family: var(--font-body);
-  font-size: var(--font-size-label);
+  font-size: var(--font-size-text);
   font-weight: var(--font-weight-regular);
   cursor: pointer;
 }
 
 .choice[aria-pressed='true'] {
-  border: var(--line-width-selected) solid var(--color-primary);
+  border: var(--line-width) solid var(--color-primary);
   background: var(--color-tint);
   font-weight: var(--font-weight-bold);
 }

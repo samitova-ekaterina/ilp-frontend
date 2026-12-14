@@ -18,11 +18,11 @@ test('a person goes from one section to another through the menu', async ({ page
 test('the menu of a learner stays when a learner opens the library', async ({ page }) => {
   await page.goto('/today');
   const menu = page.getByRole('navigation', { name: 'Sections' });
-  await expect(page.getByRole('heading', { level: 1, name: 'Daily queue' })).toBeVisible();
+  await expect(page.getByRole('heading', { level: 1, name: 'Today' })).toBeVisible();
 
   await menu.getByRole('link', { name: 'Library' }).click();
 
-  await expect(page.getByRole('heading', { level: 1, name: "Author's library" })).toBeVisible();
+  await expect(page.getByRole('heading', { level: 1, name: 'Library' })).toBeVisible();
   await expect(menu.getByRole('link', { name: 'Today' })).toBeVisible();
   await expect(menu.getByRole('link', { name: 'Lessons' })).toHaveCount(0);
 });

@@ -39,12 +39,12 @@ beforeEach(() => {
   useMenuRole.setState({ role: 'teacher' });
 });
 
-it('is a named list of sections under the name of the product', async () => {
+it('is a named list of sections without the name of the product', async () => {
   await renderMenuAt('/lessons');
 
   const menu = screen.getByRole('navigation', { name: 'Sections' });
 
-  expect(menu).toHaveTextContent('ILP');
+  expect(menu).not.toHaveTextContent('ILP');
   expect(screen.getAllByRole('listitem')).toHaveLength(4);
 });
 
@@ -54,8 +54,8 @@ it('shows the sections of a teacher on a page of a teacher', async () => {
   const links = screen.getAllByRole('link');
 
   expect(addresses()).toEqual(['/lessons', '/students', '/library', '/profile']);
-  expect(links[0]).toHaveTextContent('Lessons');
-  expect(links[3]).toHaveTextContent('Profile and settings');
+  expect(links[0]).toHaveAccessibleName('Lessons');
+  expect(links[3]).toHaveAccessibleName('Profile');
 });
 
 it('shows the sections of a learner on a page of a learner', async () => {
@@ -64,7 +64,7 @@ it('shows the sections of a learner on a page of a learner', async () => {
   const links = screen.getAllByRole('link');
 
   expect(addresses()).toEqual(['/today', '/library', '/level', '/profile']);
-  expect(links[2]).toHaveTextContent('My level');
+  expect(links[2]).toHaveAccessibleName('Level');
 });
 
 it('marks the section the open page belongs to', async () => {

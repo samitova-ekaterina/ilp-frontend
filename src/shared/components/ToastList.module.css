@@ -12,11 +12,11 @@
   align-items: center;
   gap: var(--space-12);
   padding: var(--space-8) var(--space-4) var(--space-8) var(--space-16);
-  border: var(--line-width-control) solid var(--color-border);
-  border-radius: var(--radius);
+  border: var(--line-width) solid var(--color-border);
+  border-radius: var(--radius-control);
   background: var(--color-surface);
   color: var(--color-text-on-surface);
-  font-size: var(--font-size-label);
+  font-size: var(--font-size-text);
 }
 
 .icon {
@@ -42,7 +42,7 @@
   height: var(--control-height);
   padding: 0;
   border: 0;
-  border-radius: var(--radius);
+  border-radius: var(--radius-control);
   background: transparent;
   color: inherit;
   cursor: pointer;
@@ -53,7 +53,7 @@
   height: var(--icon-size);
 }
 
-@media (min-width: 1024px) {
+@media (min-width: 768px) {
   .list {
     inset-inline: auto var(--space-32);
     width: var(--message-width);

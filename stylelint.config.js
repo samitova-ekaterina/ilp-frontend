@@ -9,11 +9,15 @@ const SET_BY_STYLE_VARIABLES = [
   'gap',
   '/^margin/',
   '/^padding/',
+  'box-shadow',
 ];
 
 export default {
   plugins: ['stylelint-declaration-strict-value'],
+  // The style values every file may use: a name that is not here fails the check.
+  referenceFiles: ['src/shared/styles/tokens.css'],
   rules: {
+    'no-unknown-custom-properties': true,
     'block-no-empty': true,
     'declaration-block-no-duplicate-properties': true,
     'no-duplicate-selectors': true,

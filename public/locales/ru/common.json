@@ -1,27 +1,16 @@
 {
-  "productName": "ILP",
   "pageTitle": "{{page}} - ILP",
   "loading": "Загрузка...",
   "starting": "Приложение запускается. Это займёт несколько минут.",
   "skipToContent": "Перейти к содержимому",
   "menu": {
     "label": "Разделы",
-    "short": {
-      "lessons": "Занятия",
-      "students": "Ученики",
-      "library": "Библиотека",
-      "today": "Сегодня",
-      "level": "Уровень",
-      "profile": "Профиль"
-    },
-    "full": {
-      "lessons": "Занятия",
-      "students": "Ученики",
-      "library": "Библиотека",
-      "today": "Сегодня",
-      "level": "Мой уровень",
-      "profile": "Профиль и настройки"
-    }
+    "lessons": "Занятия",
+    "students": "Ученики",
+    "library": "Полка",
+    "today": "Сегодня",
+    "level": "Уровень",
+    "profile": "Профиль"
   },
   "language": {
     "label": "Язык интерфейса"

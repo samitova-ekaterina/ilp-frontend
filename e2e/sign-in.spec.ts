@@ -56,7 +56,7 @@ test.describe('a learner', () => {
   test('a learner who opens a page of a teacher gets to the daily queue', async ({ page }) => {
     await page.goto('/students');
 
-    await expect(page.getByRole('heading', { level: 1, name: 'Daily queue' })).toBeVisible();
+    await expect(page.getByRole('heading', { level: 1, name: 'Today' })).toBeVisible();
     await expect(page).toHaveURL(/\/today$/);
     await expect(
       page.getByRole('navigation', { name: 'Sections' }).getByRole('link', { name: 'Lessons' }),
@@ -68,7 +68,7 @@ test.describe('a learner', () => {
   }) => {
     await page.goto('/Students/7');
 
-    await expect(page.getByRole('heading', { level: 1, name: 'Daily queue' })).toBeVisible();
+    await expect(page.getByRole('heading', { level: 1, name: 'Today' })).toBeVisible();
     await expect(page).toHaveURL(/\/today$/);
   });
 });
