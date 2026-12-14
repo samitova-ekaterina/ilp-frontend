@@ -1,0 +1,193 @@
+import type { Page } from '@playwright/test';
+import { readdirSync, readFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { expect, test } from './app.ts';
+import { problemsOn } from './axe.ts';
+import { SHOWCASE_MARK } from './showcase/mark.ts';
+
+const SHOWCASE = 'http://localhost:4174/';
+// The design gives a user 44 by 44 to press, more than WCAG 2.2 asks at level AA.
+const PLACE_TO_PRESS = 44;
+
+type Pressable = { name: string; width: number; height: number };
+
+async function openTheShowcase(page: Page, sample?: string) {
+  await page.goto(sample ? `${SHOWCASE}?sample=${sample}` : SHOWCASE);
+  await expect(page.locator(`[data-showcase="${SHOWCASE_MARK}"]`)).toBeVisible();
+}
+
+async function pressablesOn(page: Page): Promise<Pressable[]> {
+  return page.locator('button, a[href], [role="switch"]').evaluateAll((elements) =>
+    elements
+      .filter((element) => element.checkVisibility())
+      .map((element) => {
+        const { width, height } = element.getBoundingClientRect();
+        const name = element.getAttribute('aria-label') ?? element.textContent?.trim() ?? '';
+        return { name, width, height };
+      }),
+  );
+}
+
+function tooSmall(pressables: Pressable[]): string[] {
+  return pressables
+    .filter(({ width, height }) => width < PLACE_TO_PRESS || height < PLACE_TO_PRESS)
+    .map(({ name }) => name);
+}
+
+// A function of its own, so the reading of the build is tried on sample texts first.
+function carriesTheMark(text: string): boolean {
+  return text.includes(SHOWCASE_MARK);
+}
+
+test('every element a user presses on the showcase gives at least 44 by 44 px to press', async ({
+  page,
+}) => {
+  await openTheShowcase(page);
+  await page.getByRole('button', { name: 'Show an error' }).click();
+  await expect(page.getByRole('button', { name: 'Close the message' })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Русский' })).toBeVisible();
+
+  const pressables = await pressablesOn(page);
+
+  expect(pressables.length).toBeGreaterThan(15);
+  expect(tooSmall(pressables)).toEqual([]);
+});
+
+test('the check of the size finds a button too low and a button too narrow to press', async ({
+  page,
+}) => {
+  await openTheShowcase(page, 'small-buttons');
+
+  const pressables = await pressablesOn(page);
+
+  expect(tooSmall(pressables)).toEqual(['Too low', 'Too narrow']);
+});
+
+test('the cloud shows the name of an icon button under the pointer and hides on Esc', async ({
+  page,
+}) => {
+  await openTheShowcase(page);
+  const cloud = page.getByText('Sort by level', { exact: true });
+  await page.getByRole('button', { name: 'Sort by level' }).hover();
+  await expect(cloud).toBeVisible();
+
+  await page.keyboard.press('Escape');
+
+  await expect(cloud).toBeHidden();
+});
+
+test('the cloud shows the name of an icon button that has the focus of the keyboard', async ({
+  page,
+}) => {
+  await openTheShowcase(page);
+  await page.getByRole('button', { name: 'Show password' }).focus();
+
+  await page.keyboard.press('Tab');
+
+  await expect(page.getByRole('button', { name: 'Sort by level' })).toBeFocused();
+  await expect(page.getByText('Sort by level', { exact: true })).toBeVisible();
+});
+
+test('a cloud that adds to the name stays inside the screen and is read as the description', async ({
+  page,
+}) => {
+  await openTheShowcase(page);
+  const icon = page.getByRole('button', { name: 'Not parsed' });
+  const cloud = page.getByText('Not parsed. Parsing took too long.');
+
+  await icon.hover();
+
+  await expect(cloud).toBeVisible();
+  const place = (await cloud.boundingBox())!;
+  expect(place.x).toBeGreaterThanOrEqual(16);
+  expect(place.x + place.width).toBeLessThanOrEqual(page.viewportSize()!.width - 16);
+  await expect(icon).toHaveAccessibleDescription('Not parsed. Parsing took too long.');
+});
+
+test('the showcase has no accessibility errors, also with both messages and a cloud shown', async ({
+  page,
+}) => {
+  await openTheShowcase(page);
+  await expect(page.getByRole('button', { name: 'Русский' })).toBeVisible();
+  const atRest = await problemsOn(page);
+  await page.getByRole('button', { name: 'Show a message after an action' }).click();
+  await page.getByRole('button', { name: 'Show an error' }).click();
+  await page.getByRole('button', { name: 'Not parsed' }).hover();
+  await expect(page.getByText('Not parsed. Parsing took too long.')).toBeVisible();
+  await expect(page.getByText('Material deleted')).toBeVisible();
+
+  const withStates = await problemsOn(page);
+
+  expect(atRest).toEqual([]);
+  expect(withStates).toEqual([]);
+});
+
+// The content is scrolled first: a place that does not stick to the bottom would move away with it.
+async function theMainButtons(page: Page) {
+  await openTheShowcase(page);
+  const screen = page.getByTestId('screen');
+  const area = await screen.evaluate((element) => {
+    element.scrollTop = element.scrollHeight / 3;
+    const { top } = element.getBoundingClientRect();
+    return { top, width: element.clientWidth, bottom: top + element.clientHeight };
+  });
+  const first = (await page.getByRole('button', { name: 'Upload material' }).boundingBox())!;
+  const second = (await page.getByRole('button', { name: 'Invite a student' }).boundingBox())!;
+  return { area, first, second };
+}
+
+test.describe('a phone 360 px wide', () => {
+  test.use({ viewport: { width: 360, height: 740 } });
+
+  test('the place of the main button keeps two buttons 52 px high, one above the other, at the bottom of the screen', async ({
+    page,
+  }) => {
+    const { area, first, second } = await theMainButtons(page);
+
+    expect(first.height).toBeCloseTo(52, 0);
+    expect(second.height).toBeCloseTo(52, 0);
+    expect(first.width).toBeCloseTo(area.width - 2 * 16, 0);
+    expect(second.y - (first.y + first.height)).toBeCloseTo(10, 0);
+    expect(area.bottom - (second.y + second.height)).toBeCloseTo(14, 0);
+  });
+});
+
+test.describe('a computer', () => {
+  test.use({ viewport: { width: 1280, height: 800 } });
+
+  test('the place of the main button keeps the buttons 48 px high, as wide as their words, in a row', async ({
+    page,
+  }) => {
+    const { area, first, second } = await theMainButtons(page);
+
+    expect(first.height).toBeCloseTo(48, 0);
+    expect(second.height).toBeCloseTo(48, 0);
+    expect(first.width).toBeLessThan(area.width / 2);
+    expect(second.y).toBeCloseTo(first.y, 0);
+    expect(second.x - (first.x + first.width)).toBeCloseTo(12, 0);
+  });
+});
+
+test('finds the mark of the showcase in a text that carries it', () => {
+  expect(carriesTheMark(`<main data-showcase="${SHOWCASE_MARK}">`)).toBe(true);
+  expect(carriesTheMark('<main id="content">')).toBe(false);
+});
+
+test('no file of the built application carries the showcase', () => {
+  const files = readdirSync('dist', { recursive: true, withFileTypes: true })
+    .filter((entry) => entry.isFile())
+    .map((entry) => join(entry.parentPath, entry.name));
+
+  const withTheMark = files.filter((file) => carriesTheMark(readFileSync(file, 'latin1')));
+
+  expect(files.length).toBeGreaterThan(0);
+  expect(withTheMark).toEqual([]);
+});
+
+test('the application answers the address of the showcase with the page "Nothing found"', async ({
+  page,
+}) => {
+  await page.goto('/e2e/showcase/');
+
+  await expect(page.getByRole('heading', { level: 1, name: 'Nothing found' })).toBeVisible();
+});

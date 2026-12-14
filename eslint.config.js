@@ -96,7 +96,7 @@ export default tseslint.config(
   },
   {
     // An end-to-end test runs in Node.js and passes small pieces of code to the page in the browser.
-    files: ['e2e/**/*.ts', 'playwright.config.ts'],
+    files: ['e2e/**/*.{ts,tsx}', 'playwright.config.ts'],
     languageOptions: { globals: { ...globals.node, ...globals.browser } },
   },
   {

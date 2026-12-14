@@ -1,0 +1,96 @@
+.page {
+  display: grid;
+  gap: var(--space-16);
+  max-width: 60rem;
+  padding: var(--page-padding-block) var(--page-padding-inline);
+}
+
+.title {
+  margin: 0;
+  font-size: var(--font-size-page-title);
+  line-height: var(--line-height-title);
+}
+
+.card {
+  display: grid;
+  gap: var(--space-12);
+  padding: var(--space-20);
+  border: var(--line-width) solid var(--color-line);
+  border-radius: var(--radius-card);
+  background: var(--color-surface);
+}
+
+.heading {
+  margin: 0;
+  font-size: var(--font-size-card-title);
+  line-height: var(--line-height-title);
+}
+
+.row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-12);
+}
+
+.state {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: var(--control-height);
+  height: var(--control-height);
+  padding: 0;
+  border: 0;
+  border-radius: var(--radius-control);
+  background: transparent;
+  color: var(--color-error);
+  cursor: pointer;
+}
+
+.icon {
+  width: var(--icon-size);
+  height: var(--icon-size);
+}
+
+/* No menu in this small screen, so the place of the main button stands at its very bottom. */
+.frame {
+  --bottom-menu-height: 0px;
+
+  display: flex;
+  height: 26rem;
+  overflow: hidden;
+  border: var(--line-width) solid var(--color-line);
+  border-radius: var(--radius-card);
+  background: var(--color-ground);
+}
+
+/* Scrolls like the window of a page: without a padding of its own, as the place of the main button expects. */
+.screen {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  overflow-y: auto;
+}
+
+.content {
+  display: flex;
+  flex: 1 0 auto;
+  flex-direction: column;
+  padding: var(--page-padding-block) var(--page-padding-inline);
+}
+
+.line {
+  padding: var(--space-8) 0;
+}
+
+.tooLow {
+  height: var(--space-24);
+  padding: 0 var(--space-4);
+  font-size: var(--font-size-text);
+}
+
+.tooNarrow {
+  width: var(--space-24);
+  height: var(--control-height);
+  padding: 0;
+}
