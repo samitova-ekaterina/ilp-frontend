@@ -1,0 +1,144 @@
+import { render, screen } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import { expect, it } from 'vitest';
+import { shiftInsideTheScreen, Tooltip } from './Tooltip';
+
+function renderTheIconOfAState(describes = true) {
+  render(
+    <>
+      <Tooltip text="Not parsed. Parsing took too long." describes={describes}>
+        {(describedBy) => (
+          <button type="button" aria-label="Not parsed" aria-describedby={describedBy}>
+            ✕
+          </button>
+        )}
+      </Tooltip>
+      <button type="button">Next</button>
+    </>,
+  );
+  return {
+    icon: screen.getByRole('button', { name: 'Not parsed' }),
+    cloud: screen.getByText('Not parsed. Parsing took too long.'),
+  };
+}
+
+it('shows its text while the pointer is over the element', async () => {
+  const user = userEvent.setup();
+  const { icon, cloud } = renderTheIconOfAState();
+
+  await user.hover(icon);
+
+  expect(cloud).toBeVisible();
+});
+
+it('hides its text when the pointer leaves the element', async () => {
+  const user = userEvent.setup();
+  const { icon, cloud } = renderTheIconOfAState();
+  await user.hover(icon);
+
+  await user.unhover(icon);
+
+  expect(cloud).not.toBeVisible();
+});
+
+it('stays while the pointer moves from the element onto the cloud', async () => {
+  const user = userEvent.setup();
+  const { icon, cloud } = renderTheIconOfAState();
+
+  await user.hover(icon);
+  await user.hover(cloud);
+
+  expect(cloud).toBeVisible();
+});
+
+it('shows its text while the element has the focus of the keyboard', async () => {
+  const user = userEvent.setup();
+  const { cloud } = renderTheIconOfAState();
+
+  await user.tab();
+
+  expect(cloud).toBeVisible();
+});
+
+it('hides its text when the focus of the keyboard leaves the element', async () => {
+  const user = userEvent.setup();
+  const { cloud } = renderTheIconOfAState();
+  await user.tab();
+
+  await user.tab();
+
+  expect(screen.getByRole('button', { name: 'Next' })).toHaveFocus();
+  expect(cloud).not.toBeVisible();
+});
+
+it('does not stay after a click, when the pointer is gone and the focus is not of the keyboard', async () => {
+  const user = userEvent.setup();
+  const { icon, cloud } = renderTheIconOfAState();
+
+  await user.click(icon);
+  await user.unhover(icon);
+
+  expect(icon).toHaveFocus();
+  expect(cloud).not.toBeVisible();
+});
+
+it('hides on Esc while the pointer stays over the element and the focus is elsewhere', async () => {
+  const user = userEvent.setup();
+  const { icon, cloud } = renderTheIconOfAState();
+  await user.hover(icon);
+
+  await user.keyboard('{Escape}');
+
+  expect(icon).not.toHaveFocus();
+  expect(cloud).not.toBeVisible();
+});
+
+it('shows its text again after Esc when the pointer comes to the element again', async () => {
+  const user = userEvent.setup();
+  const { icon, cloud } = renderTheIconOfAState();
+  await user.hover(icon);
+  await user.keyboard('{Escape}');
+  await user.unhover(icon);
+
+  await user.hover(icon);
+
+  expect(cloud).toBeVisible();
+});
+
+it('shows its text again after Esc when the focus of the keyboard comes to the element again', async () => {
+  const user = userEvent.setup();
+  const { cloud } = renderTheIconOfAState();
+  await user.tab();
+  await user.keyboard('{Escape}');
+  await user.tab();
+
+  await user.tab({ shift: true });
+
+  expect(cloud).toBeVisible();
+});
+
+it('gives its text to a screen reader as the description of the element', () => {
+  const { icon, cloud } = renderTheIconOfAState();
+
+  expect(icon).toHaveAccessibleDescription('Not parsed. Parsing took too long.');
+  expect(cloud).not.toHaveAttribute('aria-hidden');
+});
+
+it('keeps its text from a screen reader when the text is the name of the element', () => {
+  const { icon, cloud } = renderTheIconOfAState(false);
+
+  expect(icon).not.toHaveAttribute('aria-describedby');
+  expect(cloud.closest('[role="tooltip"]')).toHaveAttribute('aria-hidden', 'true');
+});
+
+it.each([
+  ['fits where it stands', 100, 300, 0],
+  ['goes over the left edge', 4, 204, 12],
+  ['comes nearer than 16 to the left edge', 15, 215, 1],
+  ['stands right at 16 from the left edge', 16, 216, 0],
+  ['goes over the right edge', 170, 380, -36],
+  ['comes nearer than 16 to the right edge', 100, 345, -1],
+  ['stands right at 16 from the right edge', 100, 344, 0],
+])('moves a cloud that %s inside the screen 360 px wide', (_, left, right, shift) => {
+  expect(shiftInsideTheScreen(left, right, 360)).toBe(shift);
+});

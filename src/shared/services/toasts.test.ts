@@ -1,8 +1,16 @@
-import { expect, it } from 'vitest';
-import { useToasts } from './toasts';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { DONE_SHOWN_MS, useToasts } from './toasts';
 
 function messages(): string[] {
-  return useToasts.getState().toasts.map((toast) => toast.message);
+  return useToasts
+    .getState()
+    .toasts.map((toast) => (toast.kind === 'error' ? toast.message : toast.text));
+}
+
+function refusals() {
+  return useToasts
+    .getState()
+    .toasts.map((toast) => (toast.kind === 'error' ? toast.refusal : undefined));
 }
 
 it('shows a message', () => {
@@ -79,7 +87,7 @@ it('shows a refusal with the same reason once and refusals with different reason
   show('errors.unexpected', { code: 'auth.too-many-attempts', waitSeconds: 58 });
   show('errors.unexpected');
 
-  const reasons = useToasts.getState().toasts.map((toast) => toast.refusal?.code);
+  const reasons = refusals().map((refusal) => refusal?.code);
   expect(reasons).toEqual(['auth.forbidden', 'auth.too-many-attempts', undefined]);
 });
 
@@ -90,10 +98,7 @@ it('keeps one message of a repeated refusal and shows the time to wait of the la
   show('errors.network');
   show('errors.unexpected', { code: 'auth.too-many-attempts', waitSeconds: 90 });
 
-  expect(useToasts.getState().toasts.map((toast) => toast.refusal)).toEqual([
-    { code: 'auth.too-many-attempts', waitSeconds: 90 },
-    undefined,
-  ]);
+  expect(refusals()).toEqual([{ code: 'auth.too-many-attempts', waitSeconds: 90 }, undefined]);
 });
 
 it('keeps one message of refusals without a reason and shows what the latest answer says', () => {
@@ -102,5 +107,119 @@ it('keeps one message of refusals without a reason and shows what the latest ans
   show('errors.unexpected', { code: null, waitSeconds: 90 });
   show('errors.unexpected');
 
-  expect(useToasts.getState().toasts.map((toast) => toast.refusal)).toEqual([undefined]);
+  expect(refusals()).toEqual([undefined]);
+});
+
+it('leaves the messages about a done action when it hides an error by its text', () => {
+  const { show, showDone, hide } = useToasts.getState();
+  showDone('Link copied');
+  show('errors.network');
+
+  hide('errors.network');
+
+  expect(messages()).toEqual(['Link copied']);
+});
+
+describe('a message about a done action', () => {
+  beforeEach(() => {
+    vi.useFakeTimers();
+  });
+
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  it('shows the text it is given', () => {
+    const { showDone } = useToasts.getState();
+
+    showDone('Link copied');
+
+    expect(useToasts.getState().toasts).toMatchObject([{ kind: 'done', text: 'Link copied' }]);
+  });
+
+  it('leaves by itself after five seconds', () => {
+    const { showDone } = useToasts.getState();
+    showDone('Link copied');
+
+    vi.advanceTimersByTime(DONE_SHOWN_MS - 1);
+    const beforeTheTime = messages();
+    vi.advanceTimersByTime(1);
+
+    expect(DONE_SHOWN_MS).toBe(5000);
+    expect(beforeTheTime).toEqual(['Link copied']);
+    expect(messages()).toEqual([]);
+  });
+
+  it('shown again with the same text stays one message and counts its five seconds again', () => {
+    const { showDone } = useToasts.getState();
+    showDone('Link copied');
+    vi.advanceTimersByTime(3000);
+
+    showDone('Link copied');
+    const shownAgain = messages();
+    vi.advanceTimersByTime(DONE_SHOWN_MS - 1);
+    const beforeTheTime = messages();
+    vi.advanceTimersByTime(1);
+
+    expect(shownAgain).toEqual(['Link copied']);
+    expect(beforeTheTime).toEqual(['Link copied']);
+    expect(messages()).toEqual([]);
+  });
+
+  it('counts its time apart from a message with another text', () => {
+    const { showDone } = useToasts.getState();
+    showDone('Link copied');
+    vi.advanceTimersByTime(2000);
+    showDone('Student removed');
+
+    vi.advanceTimersByTime(DONE_SHOWN_MS - 2000);
+
+    expect(messages()).toEqual(['Student removed']);
+  });
+
+  it('leaves the errors on the screen when it goes', () => {
+    const { show, showDone } = useToasts.getState();
+    show('errors.server');
+    showDone('Link copied');
+
+    vi.advanceTimersByTime(DONE_SHOWN_MS);
+
+    expect(messages()).toEqual(['errors.server']);
+  });
+
+  it('keeps its count when the user closes an error', () => {
+    const { show, showDone, dismiss } = useToasts.getState();
+    showDone('Link copied');
+    show('errors.network');
+    const [, error] = useToasts.getState().toasts;
+
+    dismiss(error.id);
+    vi.advanceTimersByTime(DONE_SHOWN_MS);
+
+    expect(messages()).toEqual([]);
+  });
+
+  it('removed before its time leaves no count behind', () => {
+    const { showDone, dismiss } = useToasts.getState();
+    showDone('Link copied');
+    const [message] = useToasts.getState().toasts;
+
+    dismiss(message.id);
+
+    expect(messages()).toEqual([]);
+    expect(vi.getTimerCount()).toBe(0);
+  });
+
+  it('shown twice leaves no count behind when all messages are removed', () => {
+    const { show, showDone, clear } = useToasts.getState();
+    show('errors.network');
+    showDone('Link copied');
+    showDone('Student removed');
+    showDone('Link copied');
+
+    clear();
+
+    expect(messages()).toEqual([]);
+    expect(vi.getTimerCount()).toBe(0);
+  });
 });

@@ -195,7 +195,9 @@ it('tells that the page is loading, without the menu, until it is known who has 
 
   render(<App />);
 
-  expect(await screen.findByRole('status')).toHaveTextContent('Loading...');
+  expect(await within(await screen.findByRole('main')).findByRole('status')).toHaveTextContent(
+    'Loading...',
+  );
   expect(screen.queryByRole('navigation')).not.toBeInTheDocument();
   expect(screen.queryByRole('heading', { level: 1 })).not.toBeInTheDocument();
   expect(await screen.findByRole('heading', { level: 1, name: 'Lessons' })).toBeVisible();
@@ -252,12 +254,12 @@ it('opens the sign-in page with a message when the server stops knowing the pers
   );
 });
 
-it('shows the sign-in page without the menu and with the choice of the language', async () => {
+it('shows the sign-in page without the menu and with the choice of the other language', async () => {
   await openAppAt('/sign-in', GUEST);
 
-  const languages = await screen.findByRole('group', { name: 'Interface language' });
+  const russian = await screen.findByRole('button', { name: 'Русский' });
 
-  expect(within(languages).getAllByRole('button')).toHaveLength(2);
+  expect(russian).toHaveAttribute('lang', 'ru');
   expect(screen.queryByRole('navigation')).not.toBeInTheDocument();
 });
 
@@ -278,7 +280,7 @@ it('opens the section a person has chosen in the menu', async () => {
 it('says that nothing is found at an unknown address and keeps the menu', async () => {
   await openAppAt('/no-such-page');
 
-  const message = await screen.findByRole('alert');
+  const message = await within(await screen.findByRole('main')).findByRole('alert');
 
   expect(message).toHaveTextContent(/^Nothing found$/);
   expect(screen.getByRole('navigation', { name: 'Sections' })).toBeVisible();
@@ -314,7 +316,7 @@ it('keeps the sign-in page and shows the spare message when the list of language
 
   expect(await screen.findByText('It did not work.')).toBeVisible();
   expect(screen.getByRole('heading', { level: 1, name: 'Sign in' })).toBeVisible();
-  expect(screen.queryByRole('group', { name: 'Interface language' })).not.toBeInTheDocument();
+  expect(screen.queryByRole('button', { name: 'Русский' })).not.toBeInTheDocument();
 });
 
 it('shows a message a person can close', async () => {

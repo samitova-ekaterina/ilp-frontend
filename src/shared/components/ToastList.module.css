@@ -1,36 +1,56 @@
+/* The list lets the pointer through where there is no message: it stands over the top of the page. */
 .list {
   position: fixed;
   z-index: 1;
-  inset-block-start: var(--space-16);
+  inset-block-start: var(--space-10);
   inset-inline: var(--space-16);
+  display: grid;
+  gap: var(--space-8);
+  pointer-events: none;
+}
+
+.region {
   display: grid;
   gap: var(--space-8);
 }
 
 .toast {
+  margin: 0;
+  border-radius: var(--radius-control);
+  background: var(--color-message);
+  box-shadow: var(--shadow-message);
+  color: var(--color-text-on-message);
+  font-size: var(--font-size-text);
+  font-weight: var(--font-weight-medium);
+  pointer-events: auto;
+}
+
+/* The ring of focus is light on the dark message and stays inside it. */
+.toast :focus-visible {
+  outline-color: var(--color-text-on-message);
+  outline-offset: 0;
+}
+
+.done {
   display: flex;
   align-items: center;
-  gap: var(--space-12);
-  padding: var(--space-8) var(--space-4) var(--space-8) var(--space-16);
-  border: var(--line-width) solid var(--color-border);
-  border-radius: var(--radius-control);
-  background: var(--color-surface);
-  color: var(--color-text-on-surface);
-  font-size: var(--font-size-text);
+  min-height: var(--control-height);
+  padding: var(--space-12) var(--space-16);
+  line-height: var(--line-height-title);
 }
 
-.icon {
-  flex-shrink: 0;
-  width: var(--icon-size);
-  height: var(--icon-size);
-  color: var(--color-error);
+.error {
+  display: flex;
+  align-items: center;
+  gap: var(--space-10);
+  padding: var(--space-4) var(--space-4) var(--space-4) var(--space-16);
+  line-height: var(--line-height-note);
 }
 
-.message {
+.text {
   flex-grow: 1;
   min-width: 0;
-  margin: 0;
-  font-weight: var(--font-weight-bold);
+  padding: var(--space-8) 0;
 }
 
 .close {
@@ -51,10 +71,12 @@
 .closeIcon {
   width: var(--icon-size);
   height: var(--icon-size);
+  stroke-width: var(--icon-stroke-mark);
 }
 
 @media (min-width: 768px) {
   .list {
+    inset-block-start: var(--space-16);
     inset-inline: auto var(--space-32);
     width: var(--message-width);
   }

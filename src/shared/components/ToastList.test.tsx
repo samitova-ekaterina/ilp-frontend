@@ -1,31 +1,37 @@
-import { act, render, screen } from '@testing-library/react';
+import { act, render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import i18n from 'i18next';
-import { expect, it } from 'vitest';
-import { useToasts } from '../services/toasts';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { DONE_SHOWN_MS, useToasts } from '../services/toasts';
 import { ToastList } from './ToastList';
 
-it('shows no message until something has failed', () => {
+function regions() {
+  return { errors: screen.getByRole('alert'), done: screen.getByRole('status') };
+}
+
+it('keeps an empty region for errors and one for done actions on the page before any message', () => {
   render(<ToastList />);
 
   const list = screen.getByRole('region', { name: 'Messages' });
 
-  expect(list).toBeEmptyDOMElement();
+  expect(within(list).getByRole('alert')).toBeEmptyDOMElement();
+  expect(within(list).getByRole('status')).toBeEmptyDOMElement();
 });
 
 it.each([
   ['errors.network', 'No connection. Check your internet connection.'],
   ['errors.server', 'It did not work. Try again in a minute.'],
   ['errors.unexpected', 'It did not work.'],
-] as const)('shows the text of the message %s', (message, text) => {
+] as const)('shows the text of the message %s in the region of errors', (message, text) => {
   render(<ToastList />);
 
   act(() => useToasts.getState().show(message));
 
-  expect(screen.getByRole('alert')).toHaveTextContent(text);
+  expect(regions().errors).toHaveTextContent(text);
+  expect(regions().done).toBeEmptyDOMElement();
 });
 
-it('removes the message a person has closed and leaves the other one', async () => {
+it('removes the error a user has closed and leaves the other one', async () => {
   const user = userEvent.setup();
   render(<ToastList />);
   act(() => {
@@ -36,9 +42,8 @@ it('removes the message a person has closed and leaves the other one', async () 
 
   await user.click(closeFirst);
 
-  const alerts = screen.getAllByRole('alert');
-  expect(alerts).toHaveLength(1);
-  expect(alerts[0]).toHaveTextContent('It did not work. Try again in a minute.');
+  expect(regions().errors).toHaveTextContent(/^It did not work\. Try again in a minute\.$/);
+  expect(screen.getAllByRole('button', { name: 'Close the message' })).toHaveLength(1);
 });
 
 it('shows a refusal of the server in the words of its reason, with the time to wait', () => {
@@ -50,9 +55,7 @@ it('shows a refusal of the server in the words of its reason, with the time to w
       .show('errors.unexpected', { code: 'auth.too-many-attempts', waitSeconds: 58 }),
   );
 
-  expect(screen.getByRole('alert')).toHaveTextContent(
-    'Too many attempts. Try again in 58 seconds.',
-  );
+  expect(regions().errors).toHaveTextContent('Too many attempts. Try again in 58 seconds.');
 });
 
 it('says the time to wait in the language of the interface', async () => {
@@ -65,7 +68,34 @@ it('says the time to wait in the language of the interface', async () => {
 
   await act(() => i18n.changeLanguage('ru'));
 
-  expect(screen.getByRole('alert')).toHaveTextContent(
-    'Слишком много попыток. Попробуйте через 15 минут.',
-  );
+  expect(regions().errors).toHaveTextContent('Слишком много попыток. Попробуйте через 15 минут.');
+});
+
+it('shows a message about a done action in its own region, without a button to close it', () => {
+  render(<ToastList />);
+
+  act(() => useToasts.getState().showDone('Link copied'));
+
+  expect(regions().done).toHaveTextContent(/^Link copied$/);
+  expect(regions().errors).toBeEmptyDOMElement();
+  expect(screen.queryByRole('button')).not.toBeInTheDocument();
+});
+
+describe('with the clock of the test', () => {
+  beforeEach(() => {
+    vi.useFakeTimers();
+  });
+
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  it('takes a message about a done action off the screen after five seconds', () => {
+    render(<ToastList />);
+    act(() => useToasts.getState().showDone('Link copied'));
+
+    act(() => vi.advanceTimersByTime(DONE_SHOWN_MS));
+
+    expect(regions().done).toBeEmptyDOMElement();
+  });
 });

@@ -1,6 +1,6 @@
 .placeholder {
   display: grid;
-  gap: var(--space-8);
+  gap: var(--space-6);
   width: 100%;
   max-width: var(--status-width);
 }
@@ -13,33 +13,47 @@
 .track {
   overflow: hidden;
   height: var(--status-bar-height);
-  border: var(--line-width) solid var(--color-border);
   border-radius: var(--radius-full);
-  background: var(--color-surface);
+  background: var(--color-line);
 }
 
 .runner {
-  width: 35%;
+  width: 30%;
   height: 100%;
   border-radius: var(--radius-full);
   background: var(--color-primary);
   animation: run 1.4s ease-in-out infinite alternate;
 }
 
+/* The runner, 30 % of the track, goes to its other end: 70 % of the track is 70 / 30 of the runner. */
 @keyframes run {
   from {
     transform: translateX(0);
   }
 
   to {
-    transform: translateX(186%);
+    transform: translateX(calc(100% * 70 / 30));
   }
 }
 
-/* Without motion the bar stands in the middle, as on the design sheet. */
+/* Without motion the whole bar stands and slowly pulses: it still tells that the wait goes on. */
 @media (prefers-reduced-motion: reduce) {
   .runner {
-    transform: translateX(93%);
+    width: 100%;
     animation: none;
+  }
+
+  .track {
+    animation: pulse 2s ease-in-out infinite alternate;
+  }
+}
+
+@keyframes pulse {
+  from {
+    opacity: 1;
+  }
+
+  to {
+    opacity: 0.4;
   }
 }

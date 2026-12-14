@@ -1,4 +1,3 @@
-import styles from './ErrorMessage.module.css';
 import { PageHeading } from './PageHeading';
 
 type ErrorMessageProps = {
@@ -6,9 +5,10 @@ type ErrorMessageProps = {
   text?: string;
 };
 
+// Without a card of its own: the design puts the heading and the advice straight on the ground of the screen.
 export function ErrorMessage({ title, text }: ErrorMessageProps) {
   return (
-    <div role="alert" className={styles.message}>
+    <div role="alert">
       <PageHeading>{title}</PageHeading>
       {text ? <p>{text}</p> : null}
     </div>

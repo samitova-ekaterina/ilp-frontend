@@ -27,6 +27,7 @@
   --color-text-on-disabled: #475569;
   --color-message: #0f172a;
   --color-text-on-message: #ffffff;
+  --color-text-on-error: #ffffff;
   --color-backdrop: #0f172a73;
 
   --shadow-card: 0 2px 8px #0f172a0d;
@@ -75,6 +76,7 @@
   --icon-size: 1.25rem;
   --icon-size-menu: 1.375rem;
   --icon-stroke-menu: 1.9;
+  --icon-stroke-mark: 2.5;
   --control-height: 2.75rem;
   --field-height: 3.25rem;
   --button-height: 3rem;
@@ -83,4 +85,18 @@
   --message-width: 24rem;
   --status-width: 11.25rem;
   --status-bar-height: 0.5rem;
+  --tooltip-width: 15.625rem;
+  --page-padding-block: var(--space-24);
+  --page-padding-inline: var(--space-16);
+  /* The part of a phone screen the bottom menu takes: the place of the main button stands above it. */
+  --bottom-menu-height: calc(
+    var(--space-6) + var(--button-height-large) + var(--space-10) + var(--line-width)
+  );
+}
+
+@media (min-width: 768px) {
+  :root {
+    --page-padding-block: var(--space-32);
+    --page-padding-inline: var(--space-40);
+  }
 }

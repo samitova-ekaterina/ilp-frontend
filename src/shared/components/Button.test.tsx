@@ -3,28 +3,67 @@ import userEvent from '@testing-library/user-event';
 import { expect, it, vi } from 'vitest';
 import { Button } from './Button';
 
-it('does its action when a person presses it', async () => {
+it.each(['main', 'secondary', 'accent', 'danger'] as const)(
+  'does its action when a user presses a button of the kind %s',
+  async (variant) => {
+    const user = userEvent.setup();
+    const action = vi.fn();
+    render(
+      <Button variant={variant} onClick={action}>
+        Save
+      </Button>,
+    );
+
+    await user.click(screen.getByRole('button', { name: 'Save' }));
+
+    expect(action).toHaveBeenCalledOnce();
+  },
+);
+
+it('does not send a form it stands in', async () => {
+  const user = userEvent.setup();
+  const send = vi.fn((event: SubmitEvent) => event.preventDefault());
+  render(
+    <form onSubmit={(event) => send(event.nativeEvent as SubmitEvent)}>
+      <Button variant="secondary" onClick={() => {}}>
+        Cancel
+      </Button>
+    </form>,
+  );
+
+  await user.click(screen.getByRole('button', { name: 'Cancel' }));
+
+  expect(screen.getByRole('button', { name: 'Cancel' })).toHaveAttribute('type', 'button');
+  expect(send).not.toHaveBeenCalled();
+});
+
+it('sends the form it stands in when it is the button of the form', async () => {
+  const user = userEvent.setup();
+  const send = vi.fn((event: SubmitEvent) => event.preventDefault());
+  render(
+    <form onSubmit={(event) => send(event.nativeEvent as SubmitEvent)}>
+      <Button variant="main" type="submit">
+        Sign in
+      </Button>
+    </form>,
+  );
+
+  await user.click(screen.getByRole('button', { name: 'Sign in' }));
+
+  expect(send).toHaveBeenCalledOnce();
+});
+
+it('does nothing when it cannot be pressed', async () => {
   const user = userEvent.setup();
   const action = vi.fn();
   render(
-    <Button variant="main" onClick={action}>
-      Save
+    <Button variant="main" disabled onClick={action}>
+      Uploading…
     </Button>,
   );
 
-  await user.click(screen.getByRole('button', { name: 'Save' }));
+  await user.click(screen.getByRole('button', { name: 'Uploading…' }));
 
-  expect(action).toHaveBeenCalledOnce();
-});
-
-it('does not send a form it stands in', () => {
-  render(
-    <Button variant="second" onClick={() => {}}>
-      Cancel
-    </Button>,
-  );
-
-  const button = screen.getByRole('button', { name: 'Cancel' });
-
-  expect(button).toHaveAttribute('type', 'button');
+  expect(screen.getByRole('button', { name: 'Uploading…' })).toBeDisabled();
+  expect(action).not.toHaveBeenCalled();
 });

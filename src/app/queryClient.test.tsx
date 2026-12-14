@@ -57,7 +57,9 @@ function action(): Promise<unknown> {
 }
 
 function messages(): string[] {
-  return useToasts.getState().toasts.map((toast) => toast.message);
+  return useToasts
+    .getState()
+    .toasts.map((toast) => (toast.kind === 'error' ? toast.message : toast.text));
 }
 
 function theSignedInPerson(): unknown {
@@ -241,9 +243,9 @@ it('shows the spare message without a reason when the server has not described t
 
   await untilItFails(action());
 
-  const [toast] = useToasts.getState().toasts;
-  expect(toast).toMatchObject({ message: 'errors.unexpected' });
-  expect(toast.refusal).toBeUndefined();
+  expect(useToasts.getState().toasts).toEqual([
+    { id: expect.any(String), kind: 'error', message: 'errors.unexpected', refusal: undefined },
+  ]);
 });
 
 it('tells to try in a minute when the server fails during an action of a person', async () => {

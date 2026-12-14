@@ -1,0 +1,24 @@
+/* On a phone the place covers the padding of the page, so the content scrolls under it unseen. */
+.actions {
+  position: sticky;
+  inset-block-end: var(--bottom-menu-height);
+  display: grid;
+  grid-auto-rows: minmax(var(--button-height-large), auto);
+  gap: var(--space-10);
+  margin: auto calc(-1 * var(--page-padding-inline)) calc(-1 * var(--page-padding-block));
+  padding: var(--space-10) var(--page-padding-inline) var(--space-14);
+  background: var(--color-ground);
+}
+
+@media (min-width: 768px) {
+  .actions {
+    position: static;
+    display: flex;
+    flex-wrap: wrap;
+    align-items: flex-start;
+    gap: var(--space-12);
+    margin: var(--space-24) 0 0;
+    padding: 0;
+    background: transparent;
+  }
+}

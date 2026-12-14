@@ -5,9 +5,10 @@ import { chooseLanguage } from '../i18n/i18n';
 import { useLanguages } from '../services/languages';
 import styles from './LanguageSwitcher.module.css';
 import { LoadingPlaceholder } from './LoadingPlaceholder';
+import { TextButton } from './TextButton';
 
 function ownName(language: Language): string {
-  // A language is listed under its own name, so a person finds it whatever the current language is.
+  // A language is named in itself, so a user finds it whatever language the screen is in.
   const name =
     new Intl.DisplayNames([language.code], { type: 'language' }).of(language.code) ?? language.name;
   return name.charAt(0).toLocaleUpperCase(language.code) + name.slice(1);
@@ -20,8 +21,18 @@ export function LanguageSwitcher() {
   if (languages.isPending) {
     return <LoadingPlaceholder shape="control" />;
   }
-  if (languages.isError) {
+  if (languages.isError || languages.data.length < 2) {
     return null;
+  }
+  const others = languages.data.filter((language) => language.code !== i18n.resolvedLanguage);
+  // With two languages the screen offers the other one; a list of choices waits for a third.
+  if (languages.data.length === 2 && others.length === 1) {
+    const [other] = others;
+    return (
+      <TextButton lang={other.code} onClick={() => void chooseLanguage(other.code)}>
+        {ownName(other)}
+      </TextButton>
+    );
   }
   return (
     <div role="group" aria-label={t('language.label')} className={styles.group}>
