@@ -6,10 +6,11 @@ import { problemsOn } from './axe.ts';
 import { SHOWCASE_MARK } from './showcase/mark.ts';
 
 const SHOWCASE = 'http://localhost:4174/';
-// The design gives a user 44 by 44 to press, more than WCAG 2.2 asks at level AA.
-const PLACE_TO_PRESS = 44;
+// The design gives a user 48 by 48 to press and 8 between separate places, more than WCAG 2.2 asks at level AA.
+const PLACE_TO_PRESS = 48;
+const GAP_BETWEEN = 8;
 
-type Pressable = { name: string; width: number; height: number };
+type Pressable = { name: string; left: number; top: number; right: number; bottom: number };
 
 async function openTheShowcase(page: Page, sample?: string) {
   await page.goto(sample ? `${SHOWCASE}?sample=${sample}` : SHOWCASE);
@@ -21,17 +22,35 @@ async function pressablesOn(page: Page): Promise<Pressable[]> {
     elements
       .filter((element) => element.checkVisibility())
       .map((element) => {
-        const { width, height } = element.getBoundingClientRect();
+        const { left, top, right, bottom } = element.getBoundingClientRect();
         const name = element.getAttribute('aria-label') ?? element.textContent?.trim() ?? '';
-        return { name, width, height };
+        return { name, left, top, right, bottom };
       }),
   );
 }
 
 function tooSmall(pressables: Pressable[]): string[] {
   return pressables
-    .filter(({ width, height }) => width < PLACE_TO_PRESS || height < PLACE_TO_PRESS)
+    .filter(
+      ({ left, top, right, bottom }) =>
+        right - left < PLACE_TO_PRESS || bottom - top < PLACE_TO_PRESS,
+    )
     .map(({ name }) => name);
+}
+
+// The shortest distance between the edges of two places; half a pixel is left for rounding.
+function tooClose(pressables: Pressable[]): string[] {
+  const pairs: string[] = [];
+  pressables.forEach((one, index) => {
+    for (const other of pressables.slice(index + 1)) {
+      const across = Math.max(0, other.left - one.right, one.left - other.right);
+      const down = Math.max(0, other.top - one.bottom, one.top - other.bottom);
+      if (Math.hypot(across, down) < GAP_BETWEEN - 0.5) {
+        pairs.push(`${one.name} / ${other.name}`);
+      }
+    }
+  });
+  return pairs;
 }
 
 // A function of its own, so the reading of the build is tried on sample texts first.
@@ -39,18 +58,20 @@ function carriesTheMark(text: string): boolean {
   return text.includes(SHOWCASE_MARK);
 }
 
-test('every element a user presses on the showcase gives at least 44 by 44 px to press', async ({
+test('every element a user presses on the showcase gives at least 48 by 48 px to press, 8 px apart', async ({
   page,
 }) => {
   await openTheShowcase(page);
   await page.getByRole('button', { name: 'Show an error' }).click();
   await expect(page.getByRole('button', { name: 'Close the message' })).toBeVisible();
   await expect(page.getByRole('button', { name: 'Русский' })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Polski' })).toBeVisible();
 
   const pressables = await pressablesOn(page);
 
   expect(pressables.length).toBeGreaterThan(15);
   expect(tooSmall(pressables)).toEqual([]);
+  expect(tooClose(pressables)).toEqual([]);
 });
 
 test('the check of the size finds a button too low and a button too narrow to press', async ({
@@ -61,6 +82,15 @@ test('the check of the size finds a button too low and a button too narrow to pr
   const pressables = await pressablesOn(page);
 
   expect(tooSmall(pressables)).toEqual(['Too low', 'Too narrow']);
+});
+
+test('the check of the gaps finds two buttons closer than 8 px', async ({ page }) => {
+  await openTheShowcase(page, 'close-buttons');
+
+  const pressables = await pressablesOn(page);
+
+  expect(tooSmall(pressables)).toEqual([]);
+  expect(tooClose(pressables)).toEqual(['First / Second']);
 });
 
 test('the cloud shows the name of an icon button under the pointer and hides on Esc', async ({
@@ -155,7 +185,7 @@ test('the open drop-down list follows the design where the browser lets a page s
     background: 'rgb(239, 246, 255)',
     color: 'rgb(35, 72, 122)',
     weight: '600',
-    height: 44,
+    height: 48,
   });
 });
 

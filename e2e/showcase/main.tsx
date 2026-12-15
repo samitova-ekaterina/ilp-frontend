@@ -2,7 +2,7 @@ import '@fontsource-variable/inter';
 import { zodResolver } from '@hookform/resolvers/zod';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { ArrowDownUp, CircleX, Trash2 } from 'lucide-react';
-import { StrictMode } from 'react';
+import { StrictMode, type JSX } from 'react';
 import { createRoot } from 'react-dom/client';
 import { useForm } from 'react-hook-form';
 import { MemoryRouter } from 'react-router';
@@ -38,6 +38,14 @@ const LANGUAGES: Language[] = [
 ];
 const queryClient = new QueryClient();
 queryClient.setQueryData(['languages'], LANGUAGES);
+// From three languages on the choice is a list; these languages are given only here, so no name repeats the other one.
+const LIST_OF_LANGUAGES: Language[] = [
+  { code: 'en', name: 'English' },
+  { code: 'lt', name: 'Lithuanian' },
+  { code: 'pl', name: 'Polish' },
+];
+const listClient = new QueryClient();
+listClient.setQueryData(['languages'], LIST_OF_LANGUAGES);
 
 // A trial form, as a screen will write it: the rules in Zod, the fields given to React Hook Form.
 const fieldRules = z.object({
@@ -108,7 +116,7 @@ function Showcase() {
           <Button variant="danger" onClick={nothing}>
             Delete
           </Button>
-          <Button variant="accent" size="compact" onClick={nothing}>
+          <Button variant="accent" onClick={nothing}>
             Parse again
           </Button>
         </div>
@@ -179,6 +187,15 @@ function Showcase() {
         <LanguageSwitcher />
       </section>
 
+      <section aria-labelledby="language-list" className={styles.card}>
+        <h2 id="language-list" className={styles.heading}>
+          Language: a list of choices
+        </h2>
+        <QueryClientProvider client={listClient}>
+          <LanguageSwitcher />
+        </QueryClientProvider>
+      </section>
+
       <section aria-labelledby="fields" className={styles.card}>
         <h2 id="fields" className={styles.heading}>
           Fields
@@ -231,13 +248,38 @@ function TooSmall() {
   );
 }
 
+// Two buttons big enough but too close to each other: the test of the gaps has to find them.
+function TooClose() {
+  return (
+    <main data-showcase={SHOWCASE_MARK} className={styles.page}>
+      <h1 className={styles.title}>Buttons that are too close</h1>
+      <div className={styles.tooClose}>
+        <button type="button" className={styles.closeSample}>
+          First
+        </button>
+        <button type="button" className={styles.closeSample}>
+          Second
+        </button>
+      </div>
+    </main>
+  );
+}
+
+const SAMPLES: Record<string, () => JSX.Element> = {
+  'small-buttons': TooSmall,
+  'close-buttons': TooClose,
+};
+
 const root = document.getElementById('root')!;
 const sample = new URLSearchParams(window.location.search).get('sample');
+const Page = (sample && SAMPLES[sample]) || Showcase;
 void startI18n().finally(() =>
   createRoot(root).render(
     <StrictMode>
       <QueryClientProvider client={queryClient}>
-        <MemoryRouter>{sample === 'small-buttons' ? <TooSmall /> : <Showcase />}</MemoryRouter>
+        <MemoryRouter>
+          <Page />
+        </MemoryRouter>
       </QueryClientProvider>
     </StrictMode>,
   ),

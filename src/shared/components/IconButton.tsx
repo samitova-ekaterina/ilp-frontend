@@ -9,6 +9,8 @@ type IconButtonProps = {
   // Only for a button whose name stays the same when it is on or off: then a screen reader says the state.
   pressed?: boolean;
   disabled?: boolean;
+  // Without the square where the place around it already shows the button: the header, a field, a message, arrows.
+  bare?: boolean;
 };
 
 export function IconButton({
@@ -17,6 +19,7 @@ export function IconButton({
   onClick,
   pressed,
   disabled = false,
+  bare = false,
 }: IconButtonProps) {
   return (
     <Tooltip text={label}>
@@ -27,7 +30,7 @@ export function IconButton({
           aria-label={label}
           aria-pressed={pressed}
           aria-disabled={disabled || undefined}
-          className={styles.button}
+          className={bare ? `${styles.button} ${styles.bare}` : styles.button}
           onClick={disabled ? undefined : onClick}
         >
           <Icon aria-hidden className={styles.icon} />

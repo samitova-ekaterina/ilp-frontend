@@ -41,31 +41,38 @@
 
 .error {
   display: flex;
-  align-items: center;
-  gap: var(--space-10);
-  padding: var(--space-4) var(--space-4) var(--space-4) var(--space-16);
+  padding-inline-start: var(--space-16);
   line-height: var(--line-height-note);
 }
 
 .text {
   flex-grow: 1;
+  align-self: center;
   min-width: 0;
-  padding: var(--space-8) 0;
+  padding: var(--space-12) var(--space-12) var(--space-12) 0;
 }
 
+/* The whole right part of the message closes it, from top to bottom. */
 .close {
   display: flex;
   flex-shrink: 0;
   align-items: center;
   justify-content: center;
   width: var(--control-height);
-  height: var(--control-height);
+  min-height: var(--control-height);
   padding: 0;
   border: 0;
-  border-radius: var(--radius-control);
+  border-inline-start: var(--line-width) solid var(--color-line-on-message);
+  border-start-end-radius: var(--radius-control);
+  border-end-end-radius: var(--radius-control);
   background: transparent;
   color: inherit;
   cursor: pointer;
+}
+
+/* The close part reaches the edge of the message, so its ring of focus goes inside it. */
+.close:focus-visible {
+  outline-offset: calc(-1 * var(--line-width-focus));
 }
 
 .closeIcon {

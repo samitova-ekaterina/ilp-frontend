@@ -27,6 +27,7 @@
   --color-text-on-disabled: #475569;
   --color-message: #0f172a;
   --color-text-on-message: #ffffff;
+  --color-line-on-message: #334155;
   --color-text-on-error: #ffffff;
   --color-backdrop: #0f172a73;
 
@@ -80,7 +81,7 @@
   --icon-stroke-mark: 2.5;
   --icon-stroke-check: 2.4;
   --icon-size-chosen: 1.125rem;
-  --control-height: 2.75rem;
+  --control-height: 3rem;
   --field-height: 3.25rem;
   --button-height: 3rem;
   --button-height-large: 3.25rem;

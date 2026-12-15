@@ -2,6 +2,7 @@
   display: inline-flex;
   align-items: center;
   justify-content: center;
+  min-height: var(--button-height);
   padding: 0 var(--space-20);
   border: var(--line-width) solid transparent;
   border-radius: var(--radius-control);
@@ -10,14 +11,6 @@
   line-height: var(--line-height-title);
   text-align: center;
   cursor: pointer;
-}
-
-.regular {
-  min-height: var(--button-height);
-}
-
-.compact {
-  min-height: var(--control-height);
 }
 
 .main {

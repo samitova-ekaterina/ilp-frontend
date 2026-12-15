@@ -22,6 +22,7 @@ export function PasswordField(props: PasswordFieldProps) {
           label={t(shown ? 'password.hide' : 'password.show')}
           icon={shown ? EyeOff : Eye}
           onClick={() => setShown(!shown)}
+          bare
         />
       }
     />

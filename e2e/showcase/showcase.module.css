@@ -100,3 +100,15 @@
   height: var(--control-height);
   padding: 0;
 }
+
+/* Two places to press 4 px apart: closer than the 8 the design asks. */
+.tooClose {
+  display: flex;
+  gap: var(--space-4);
+}
+
+.closeSample {
+  min-width: var(--control-height);
+  min-height: var(--control-height);
+  font-size: var(--font-size-text);
+}
