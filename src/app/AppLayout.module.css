@@ -48,4 +48,9 @@
   .shell {
     flex-direction: row;
   }
+
+  /* The messages at the top stand over the content, to the right of the side menu. */
+  .shell:has(> nav) {
+    --side-menu-width: var(--menu-width);
+  }
 }

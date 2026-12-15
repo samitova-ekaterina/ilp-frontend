@@ -196,7 +196,7 @@ it('tells that the page is loading, without the menu, until it is known who has 
   render(<App />);
 
   expect(await within(await screen.findByRole('main')).findByRole('status')).toHaveTextContent(
-    'Loading...',
+    'Loading…',
   );
   expect(screen.queryByRole('navigation')).not.toBeInTheDocument();
   expect(screen.queryByRole('heading', { level: 1 })).not.toBeInTheDocument();

@@ -81,7 +81,7 @@ it('tells that the list is loading until the server answers', async () => {
 
   renderWithRequests(<LanguageSwitcher />);
 
-  expect(screen.getByRole('status')).toHaveTextContent('Loading...');
+  expect(screen.getByRole('status')).toHaveTextContent('Loading…');
   expect(await screen.findByRole('button', { name: 'Русский' })).toBeVisible();
   expect(screen.queryByRole('status')).not.toBeInTheDocument();
 });

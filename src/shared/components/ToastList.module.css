@@ -80,10 +80,14 @@
   stroke-width: var(--icon-stroke-mark);
 }
 
+/* On a computer the messages stand at the top of the content, over the row Back; AppLayout gives the width of the side menu. */
 @media (min-width: 768px) {
   .list {
-    inset-block-start: var(--space-16);
-    inset-inline: auto var(--space-32);
-    width: var(--message-width);
+    inset-block-start: var(--space-20);
+    inset-inline: calc(var(--side-menu-width, 0px) + var(--page-padding-inline)) auto;
+    width: min(
+      var(--message-width),
+      100% - var(--side-menu-width, 0px) - 2 * var(--page-padding-inline)
+    );
   }
 }

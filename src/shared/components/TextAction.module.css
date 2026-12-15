@@ -2,6 +2,8 @@
   display: inline-flex;
   align-items: center;
   gap: var(--space-4);
+  /* A short word still gives a place 48 by 48 to press. */
+  min-width: var(--control-height);
   min-height: var(--control-height);
   padding: 0;
   border: 0;

@@ -249,19 +249,29 @@ test('the question window puts the focus on Cancel, keeps it inside, closes on E
   await expect(opener).toBeFocused();
 });
 
-test('the buttons of the question window give 48 by 48 px to press, 8 px apart', async ({
-  page,
-}) => {
-  await openTheShowcase(page);
-  await page.getByRole('button', { name: 'Ask before deleting' }).click();
-  await expect(page.getByRole('dialog', { name: 'Delete material?' })).toBeVisible();
+const QUESTION_WINDOWS = [
+  { opener: 'Ask before deleting', question: 'Delete material?', places: ['Cancel', 'Delete'] },
+  // The link in the content stands over the buttons, so the gap between them is measured as well.
+  {
+    opener: 'Ask about the rights',
+    question: 'Do you have the rights to this material?',
+    places: ['Terms', 'Cancel', 'Yes, upload'],
+  },
+];
 
-  const pressables = await pressablesOn(page, 'dialog[open]');
+for (const { opener, question, places } of QUESTION_WINDOWS) {
+  test(`the window "${question}" gives 48 by 48 px to press, 8 px apart`, async ({ page }) => {
+    await openTheShowcase(page);
+    await page.getByRole('button', { name: opener }).click();
+    await expect(page.getByRole('dialog', { name: question })).toBeVisible();
 
-  expect(pressables.map(({ name }) => name)).toEqual(['Cancel', 'Delete']);
-  expect(tooSmall(pressables)).toEqual([]);
-  expect(tooClose(pressables)).toEqual([]);
-});
+    const pressables = await pressablesOn(page, 'dialog[open]');
+
+    expect(pressables.map(({ name }) => name)).toEqual(places);
+    expect(tooSmall(pressables)).toEqual([]);
+    expect(tooClose(pressables)).toEqual([]);
+  });
+}
 
 test('the showcase has no accessibility errors with a switch on and the question window open', async ({
   page,

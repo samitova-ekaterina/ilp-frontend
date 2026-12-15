@@ -1,12 +1,29 @@
 import type { Page } from '@playwright/test';
 import { expect, GUEST, test } from './app.ts';
 
+// On a computer the design puts a message 20 px from the top, at the padding of the page from the edge of the content, 480 px wide.
+const MESSAGE_TOP = 20;
+const PAGE_PADDING = 40;
+const MESSAGE_WIDTH = 480;
+
 async function placesOnThePage(page: Page) {
   await page.goto('/lessons');
   await expect(page.getByRole('heading', { level: 1, name: 'Lessons' })).toBeVisible();
   const menu = await page.getByRole('navigation', { name: 'Sections' }).boundingBox();
   const content = await page.getByRole('main').boundingBox();
   return { menu: menu!, content: content! };
+}
+
+// A refusal of the list of languages makes the page show a message: no page of the application shows another one yet.
+async function theMessageOn(page: Page, path: string, heading: string) {
+  await page.route('**/api/v1/languages', (route) =>
+    route.fulfill({ status: 400, json: { code: 'bad-request', requestId: 'prepared-request' } }),
+  );
+  await page.goto(path);
+  await expect(page.getByRole('heading', { level: 1, name: heading })).toBeVisible();
+  const message = page.getByRole('alert').filter({ hasText: 'It did not work.' });
+  await expect(message).toBeVisible();
+  return (await message.boundingBox())!;
 }
 
 // The height the page keeps under the place of the main button of a screen for the menu at the bottom.
@@ -62,5 +79,39 @@ test.describe('a window 768 px wide, as wide as the boundary', () => {
 
     expect(menu.x + menu.width).toBeLessThanOrEqual(content.x);
     expect(menu.y).toBe(content.y);
+  });
+
+  test('keeps a message inside the content, narrower than 480 px', async ({ page }) => {
+    const message = await theMessageOn(page, '/profile', 'Profile');
+    const content = (await page.getByRole('main').boundingBox())!;
+
+    expect(message.x).toBeCloseTo(content.x + PAGE_PADDING, 0);
+    expect(message.x + message.width).toBeCloseTo(content.x + content.width - PAGE_PADDING, 0);
+    expect(message.width).toBeLessThan(MESSAGE_WIDTH);
+  });
+});
+
+test.describe('a computer 1280 px wide', () => {
+  test.use({ viewport: { width: 1280, height: 800 } });
+
+  test('shows a message at the top of the content, to the right of the menu', async ({ page }) => {
+    const message = await theMessageOn(page, '/profile', 'Profile');
+    const menu = (await page.getByRole('navigation', { name: 'Sections' }).boundingBox())!;
+
+    expect(message.x).toBeCloseTo(menu.x + menu.width + PAGE_PADDING, 0);
+    expect(message.y).toBeCloseTo(MESSAGE_TOP, 0);
+    expect(message.width).toBeCloseTo(MESSAGE_WIDTH, 0);
+  });
+
+  test.describe('a guest', () => {
+    test.use({ person: GUEST });
+
+    test('shows a message at the top of a page without the menu', async ({ page }) => {
+      const message = await theMessageOn(page, '/sign-in', 'Sign in');
+
+      expect(message.x).toBeCloseTo(PAGE_PADDING, 0);
+      expect(message.y).toBeCloseTo(MESSAGE_TOP, 0);
+      expect(message.width).toBeCloseTo(MESSAGE_WIDTH, 0);
+    });
   });
 });

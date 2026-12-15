@@ -8,7 +8,7 @@ it('tells in words that a page is loading', () => {
 
   const status = screen.getByRole('status');
 
-  expect(status).toHaveTextContent('Loading...');
+  expect(status).toHaveTextContent('Loading…');
 });
 
 it('keeps the words for a screen reader when it stands in place of a small element', () => {
@@ -16,7 +16,7 @@ it('keeps the words for a screen reader when it stands in place of a small eleme
 
   const status = screen.getByRole('status');
 
-  expect(status).toHaveTextContent('Loading...');
+  expect(status).toHaveTextContent('Loading…');
 });
 
 it('tells in other words that the application is starting when it is asked to', () => {

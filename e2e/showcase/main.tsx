@@ -190,6 +190,8 @@ function Showcase() {
           Text button, Back, icon buttons
         </h2>
         <div className={styles.row}>
+          {/* A word shorter than 48 px: the place to press stays 48 wide. */}
+          <TextButton onClick={nothing}>Edit</TextButton>
           <TextLink to="/forgot-password">Forgot password?</TextLink>
           <BackLink to="/" />
           <TextButton onClick={nothing}>I teach</TextButton>

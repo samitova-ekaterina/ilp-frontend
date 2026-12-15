@@ -39,7 +39,7 @@
   margin-top: var(--space-16);
 }
 
-/* A link of one line in the content already stands in a place 48 px high. */
+/* A link of one line in the content already stands in a place 48 px high, so 8 px keep it apart from the buttons. */
 .content + .buttons {
-  margin-top: var(--space-4);
+  margin-top: var(--space-8);
 }

@@ -35,7 +35,7 @@ it('tells that the page is loading while a person is taken from the sign-in page
 
   render(withRequests(<RouterProvider router={router} />, requests));
 
-  expect(within(screen.getByRole('main')).getByRole('status')).toHaveTextContent('Loading...');
+  expect(within(screen.getByRole('main')).getByRole('status')).toHaveTextContent('Loading…');
   expect(screen.queryByRole('heading', { level: 1 })).not.toBeInTheDocument();
   showTheHomePage();
   expect(await screen.findByRole('heading', { level: 1, name: 'Lessons' })).toBeVisible();

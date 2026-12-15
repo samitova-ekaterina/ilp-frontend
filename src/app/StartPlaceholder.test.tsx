@@ -15,7 +15,7 @@ it('says that the page is loading while the wait is short', () => {
 
   act(() => vi.advanceTimersByTime(9_999));
 
-  expect(screen.getByRole('status')).toHaveTextContent(/^Loading\.\.\.$/);
+  expect(screen.getByRole('status')).toHaveTextContent(/^Loading…$/);
 });
 
 it('says that the application is starting when the wait has lasted ten seconds', () => {
@@ -31,5 +31,5 @@ it('says that the application is starting when the wait has lasted ten seconds',
 it('shows the same words before the frame of the page exists', () => {
   render(<StartPage />);
 
-  expect(screen.getByRole('status')).toHaveTextContent('Loading...');
+  expect(screen.getByRole('status')).toHaveTextContent('Loading…');
 });

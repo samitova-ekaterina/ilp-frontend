@@ -63,8 +63,9 @@ export function AppLayout() {
             {page}
           </main>
         </div>
+        {/* Inside the frame: the messages take from it the width of the side menu. */}
+        <ToastList />
       </div>
-      <ToastList />
     </>
   );
 }
