@@ -293,6 +293,57 @@ test('a cloud with no room under its element opens above it, 16 px from every ed
   expect(box.x + box.width).toBeLessThanOrEqual(width - 16);
 });
 
+test('an open cloud moves above or under its element as the page scrolls and the window changes, 16 px from every edge', async ({
+  page,
+}) => {
+  const { width } = page.viewportSize()!;
+  // A low window: on the computer the element stands 463 px from the top of the page and comes no lower on the screen.
+  await page.setViewportSize({ width, height: 400 });
+  await openTheShowcase(page);
+  const icon = page.getByRole('button', { name: 'Not parsed' });
+  const cloud = page.getByText('Not parsed. Parsing took too long.');
+  await page.getByRole('button', { name: 'Show a message after an action' }).focus();
+  await page.keyboard.press('Shift+Tab');
+  await expect(icon).toBeFocused();
+  await expect(cloud).toBeVisible();
+
+  const bringTheBottomOfTheIconTo = async (bottom: number) => {
+    const place = (await icon.boundingBox())!;
+    await page.evaluate((by) => window.scrollBy(0, by), place.y + place.height - bottom);
+  };
+  // The cloud moves when the browser tells the page of the scroll, so the check repeats until it holds.
+  const expectTheCloud = async (where: 'under' | 'above', height: number) => {
+    await expect(async () => {
+      const place = (await icon.boundingBox())!;
+      const box = (await cloud.boundingBox())!;
+      if (where === 'under') {
+        expect(box.y).toBeGreaterThanOrEqual(place.y + place.height + 4 - 0.5);
+      } else {
+        expect(box.y + box.height).toBeLessThanOrEqual(place.y - 4 + 0.5);
+      }
+      expect(box.y).toBeGreaterThanOrEqual(16 - 0.5);
+      expect(box.y + box.height).toBeLessThanOrEqual(height - 16 + 0.5);
+      expect(box.x).toBeGreaterThanOrEqual(16 - 0.5);
+      expect(box.x + box.width).toBeLessThanOrEqual(width - 16 + 0.5);
+    }).toPass();
+    await expect(icon).toBeFocused();
+  };
+
+  await bringTheBottomOfTheIconTo(300);
+  await expectTheCloud('under', 400);
+
+  await bringTheBottomOfTheIconTo(397);
+  await expectTheCloud('above', 400);
+
+  await bringTheBottomOfTheIconTo(68);
+  await expectTheCloud('under', 400);
+
+  await bringTheBottomOfTheIconTo(300);
+  await expectTheCloud('under', 400);
+  await page.setViewportSize({ width, height: 303 });
+  await expectTheCloud('above', 303);
+});
+
 test('the showcase has no accessibility errors, also with both messages and a cloud shown', async ({
   page,
 }) => {
@@ -471,9 +522,15 @@ test('a long name, address or name of a file breaks inside its card, window or m
     const found: string[] = [];
     const within = (inner: DOMRect, outer: DOMRect) =>
       inner.left >= outer.left - 0.5 && inner.right <= outer.right + 0.5;
+    // A text can stand out of its box while the box stays in place and the card hides the rest; widths are whole pixels, 1 px is rounding.
+    const textOut = (element: Element) =>
+      element instanceof HTMLElement && element.scrollWidth > element.clientWidth + 1;
     const card = document.querySelector('section[aria-label="Account"]')!;
     for (const element of card.querySelectorAll('*')) {
-      if (!within(element.getBoundingClientRect(), card.getBoundingClientRect())) {
+      if (
+        !within(element.getBoundingClientRect(), card.getBoundingClientRect()) ||
+        textOut(element)
+      ) {
         found.push(`the settings: ${element.textContent}`);
       }
     }
@@ -481,9 +538,14 @@ test('a long name, address or name of a file breaks inside its card, window or m
     if (window.scrollWidth > window.clientWidth) {
       found.push('the window scrolls sideways');
     }
+    for (const element of window.querySelectorAll('*')) {
+      if (textOut(element)) {
+        found.push(`the window: ${element.textContent}`);
+      }
+    }
     const screen = new DOMRect(0, 0, document.documentElement.clientWidth, 1);
     for (const element of document.querySelectorAll('h1, [role="status"] p')) {
-      if (!within(element.getBoundingClientRect(), screen)) {
+      if (!within(element.getBoundingClientRect(), screen) || textOut(element)) {
         found.push(`the screen: ${element.textContent}`);
       }
     }

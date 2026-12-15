@@ -58,20 +58,30 @@ export function Tooltip({ text, describes = false, children }: TooltipProps) {
     if (!open || element === null) {
       return;
     }
-    element.style.setProperty('--tooltip-shift', '0px');
-    element.removeAttribute('data-above');
-    const under = element.getBoundingClientRect();
-    const screen = document.documentElement;
-    const above = opensAbove(
-      under.height,
-      under.bottom,
-      element.parentElement!.getBoundingClientRect().top,
-      screen.clientHeight,
-    );
-    element.toggleAttribute('data-above', above);
-    const { left, right } = element.getBoundingClientRect();
-    const shift = shiftInsideTheScreen(left, right, screen.clientWidth);
-    element.style.setProperty('--tooltip-shift', `${shift}px`);
+    const place = () => {
+      element.style.setProperty('--tooltip-shift', '0px');
+      element.removeAttribute('data-above');
+      const under = element.getBoundingClientRect();
+      const screen = document.documentElement;
+      const above = opensAbove(
+        under.height,
+        under.bottom,
+        element.parentElement!.getBoundingClientRect().top,
+        screen.clientHeight,
+      );
+      element.toggleAttribute('data-above', above);
+      const { left, right } = element.getBoundingClientRect();
+      const shift = shiftInsideTheScreen(left, right, screen.clientWidth);
+      element.style.setProperty('--tooltip-shift', `${shift}px`);
+    };
+    place();
+    // While the cloud is open, a scroll of the page or of any block around it and a change of the window move its element.
+    window.addEventListener('scroll', place, { capture: true, passive: true });
+    window.addEventListener('resize', place);
+    return () => {
+      window.removeEventListener('scroll', place, { capture: true });
+      window.removeEventListener('resize', place);
+    };
   }, [open, text]);
 
   return (

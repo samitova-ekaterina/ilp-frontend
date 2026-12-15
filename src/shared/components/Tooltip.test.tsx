@@ -1,10 +1,14 @@
-import { render, screen } from '@testing-library/react';
+import { fireEvent, render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { expect, it } from 'vitest';
+import { afterEach, expect, it, vi } from 'vitest';
 import { opensAbove, shiftInsideTheScreen, Tooltip } from './Tooltip';
 
+afterEach(() => {
+  vi.restoreAllMocks();
+});
+
 function renderTheIconOfAState(describes = true) {
-  render(
+  const { container } = render(
     <>
       <Tooltip text="Not parsed. Parsing took too long." describes={describes}>
         {(describedBy) => (
@@ -17,9 +21,37 @@ function renderTheIconOfAState(describes = true) {
     </>,
   );
   return {
+    block: container,
     icon: screen.getByRole('button', { name: 'Not parsed' }),
     cloud: screen.getByText('Not parsed. Parsing took too long.'),
   };
+}
+
+// jsdom lays nothing out: the stand-in puts the element 48 px high at the given top and the cloud 64 px high under it.
+function placeOnAScreen(screenHeight: number) {
+  const where = { top: 400, screenHeight };
+  vi.spyOn(document.documentElement, 'clientHeight', 'get').mockImplementation(
+    () => where.screenHeight,
+  );
+  vi.spyOn(document.documentElement, 'clientWidth', 'get').mockReturnValue(360);
+  vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockImplementation(function (
+    this: HTMLElement,
+  ) {
+    const isCloud = this.getAttribute('role') === 'tooltip';
+    const top = isCloud ? where.top + 48 : where.top;
+    const height = isCloud ? 64 : 48;
+    return {
+      x: 100,
+      y: top,
+      left: 100,
+      top,
+      right: 300,
+      bottom: top + height,
+      width: 200,
+      height,
+    } as DOMRect;
+  });
+  return where;
 }
 
 it('shows its text while the pointer is over the element', async () => {
@@ -129,6 +161,52 @@ it('keeps its text from a screen reader when the text is the name of the element
 
   expect(icon).not.toHaveAttribute('aria-describedby');
   expect(cloud.closest('[role="tooltip"]')).toHaveAttribute('aria-hidden', 'true');
+});
+
+it('moves an open cloud above its element when a scroll leaves no room under it, and back when the room returns', async () => {
+  const where = placeOnAScreen(600);
+  const user = userEvent.setup();
+  const { block, icon, cloud } = renderTheIconOfAState();
+  await user.hover(icon);
+  const place = cloud.closest('[role="tooltip"]')!;
+  expect(place).not.toHaveAttribute('data-above');
+
+  where.top = 500;
+  fireEvent.scroll(block);
+
+  expect(place).toHaveAttribute('data-above');
+
+  where.top = 100;
+  fireEvent.scroll(window);
+
+  expect(place).not.toHaveAttribute('data-above');
+});
+
+it('moves an open cloud above its element when the window becomes too low for it under the element', async () => {
+  const where = placeOnAScreen(600);
+  const user = userEvent.setup();
+  const { icon, cloud } = renderTheIconOfAState();
+  await user.hover(icon);
+
+  where.screenHeight = 503;
+  fireEvent(window, new Event('resize'));
+
+  expect(cloud.closest('[role="tooltip"]')).toHaveAttribute('data-above');
+});
+
+it('leaves a closed cloud as it is when the page scrolls and the window changes', async () => {
+  const where = placeOnAScreen(600);
+  const user = userEvent.setup();
+  const { icon, cloud } = renderTheIconOfAState();
+  await user.hover(icon);
+  await user.unhover(icon);
+
+  where.top = 500;
+  where.screenHeight = 503;
+  fireEvent.scroll(window);
+  fireEvent(window, new Event('resize'));
+
+  expect(cloud.closest('[role="tooltip"]')).not.toHaveAttribute('data-above');
 });
 
 it.each([

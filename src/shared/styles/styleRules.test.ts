@@ -20,7 +20,11 @@ it('fails a style value with a name the style values do not have', async () => {
 it('fails a shadow written as a value', async () => {
   const rules = await rulesBrokenBy('.sample {\n  box-shadow: 0 2px 8px currentcolor;\n}\n');
 
-  expect(rules).toEqual(['scale-unlimited/declaration-strict-value']);
+  expect([...rules].sort()).toEqual([
+    'declaration-property-unit-disallowed-list',
+    'declaration-property-unit-disallowed-list',
+    'scale-unlimited/declaration-strict-value',
+  ]);
 });
 
 it('passes a space and a shadow taken from the style values', async () => {
@@ -44,11 +48,21 @@ it.each([
     'font: 700 16px/1.5 Arial',
     ['declaration-property-unit-disallowed-list', 'scale-unlimited/declaration-strict-value'],
   ],
-  ['color: oklch(40% 0.1 90)', ['function-disallowed-list']],
+  [
+    'color: oklch(40% 0.1 90)',
+    ['declaration-property-value-disallowed-list', 'function-disallowed-list'],
+  ],
   [
     'padding: min(19px, 30px)',
-    ['declaration-property-unit-disallowed-list', 'declaration-property-unit-disallowed-list'],
+    [
+      'declaration-property-unit-disallowed-list',
+      'declaration-property-unit-disallowed-list',
+      'declaration-property-value-disallowed-list',
+    ],
   ],
+  ['box-shadow: 0 0 calc(8px) var(--color-primary)', ['declaration-property-unit-disallowed-list']],
+  ['font-weight: calc(700)', ['declaration-property-value-disallowed-list']],
+  ['line-height: calc(24 / 16)', ['declaration-property-value-disallowed-list']],
 ])('fails %s, a value written past the style values', async (declaration, broken) => {
   const rules = await rulesBrokenBy(`.sample {\n  ${declaration};\n}\n`);
 
