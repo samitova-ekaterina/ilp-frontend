@@ -112,3 +112,8 @@
   min-height: var(--control-height);
   font-size: var(--font-size-text);
 }
+
+/* A button that hides the outline of the keyboard focus: the check of the outline has to find it. */
+.hidesOutline:focus-visible {
+  outline: none;
+}

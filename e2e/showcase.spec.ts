@@ -9,6 +9,8 @@ const SHOWCASE = 'http://localhost:4174/';
 // The design gives a user 48 by 48 to press and 8 between separate places, more than WCAG 2.2 asks at level AA.
 const PLACE_TO_PRESS = 48;
 const GAP_BETWEEN = 8;
+// The design draws the outline of the keyboard focus solid and 3 px wide.
+const FOCUS_OUTLINE = 3;
 
 type Pressable = { name: string; left: number; top: number; right: number; bottom: number };
 
@@ -68,6 +70,61 @@ function tooClose(pressables: Pressable[]): string[] {
   return pairs;
 }
 
+// A key from the element in the focus until the focus leaves the page or comes back; Enter on the named stops on the way.
+async function walkWithKey(page: Page, key: 'Tab' | 'Shift+Tab', pressEnterOn: string[] = []) {
+  await page.evaluate(() => {
+    for (const element of document.querySelectorAll('[data-walked]')) {
+      element.removeAttribute('data-walked');
+    }
+  });
+  const stops: string[] = [];
+  const withoutOutline: string[] = [];
+  for (let step = 0; step < 100; step += 1) {
+    const stop = await page.evaluate((width) => {
+      const element = document.activeElement;
+      if (!element || element === document.body || element.hasAttribute('data-walked')) {
+        return null;
+      }
+      // Firefox and WebKit put the focus on the open window itself between its last and first place: not a place to press.
+      if (element.matches('dialog')) {
+        return { window: true, name: '', outlined: true };
+      }
+      element.setAttribute('data-walked', '');
+      // An input has no outline of its own: the frame of its field draws it, one or two steps above.
+      const field = element.matches('input, select, textarea');
+      const holders = field
+        ? [element, element.parentElement, element.parentElement?.parentElement]
+        : [element];
+      const outlined = holders.some((holder) => {
+        if (!holder) {
+          return false;
+        }
+        const style = getComputedStyle(holder);
+        return style.outlineStyle === 'solid' && parseFloat(style.outlineWidth) >= width;
+      });
+      const label = field ? (element as HTMLInputElement).labels?.[0]?.textContent : null;
+      const name = element.getAttribute('aria-label') ?? label ?? element.textContent ?? '';
+      return { window: false, name: name.trim(), outlined };
+    }, FOCUS_OUTLINE);
+    if (!stop) {
+      break;
+    }
+    if (stop.window) {
+      await page.keyboard.press(key);
+      continue;
+    }
+    stops.push(stop.name);
+    if (!stop.outlined) {
+      withoutOutline.push(stop.name);
+    }
+    if (pressEnterOn.includes(stop.name)) {
+      await page.keyboard.press('Enter');
+    }
+    await page.keyboard.press(key);
+  }
+  return { stops, withoutOutline };
+}
+
 // A function of its own, so the reading of the build is tried on sample texts first.
 function carriesTheMark(text: string): boolean {
   return text.includes(SHOWCASE_MARK);
@@ -106,6 +163,30 @@ test('the check of the gaps finds two buttons closer than 8 px', async ({ page }
 
   expect(tooSmall(pressables)).toEqual([]);
   expect(tooClose(pressables)).toEqual(['First / Second']);
+});
+
+test('every element a user reaches with the keyboard shows the focus outline, the close button of an error too', async ({
+  page,
+}) => {
+  await openTheShowcase(page);
+  await page.keyboard.press('Tab');
+
+  const { stops, withoutOutline } = await walkWithKey(page, 'Tab', ['Show an error']);
+
+  // The close button of the error is the last place of the page: the walk got to the end.
+  expect(stops.length).toBeGreaterThan(20);
+  expect(stops).toContain('Close the message');
+  expect(withoutOutline).toEqual([]);
+});
+
+test('the check of the outline finds a button that hides it', async ({ page }) => {
+  await openTheShowcase(page, 'hidden-outline');
+  await page.keyboard.press('Tab');
+
+  const { stops, withoutOutline } = await walkWithKey(page, 'Tab');
+
+  expect(stops).toEqual(['Shows the outline', 'Hides the outline']);
+  expect(withoutOutline).toEqual(['Hides the outline']);
 });
 
 test('the cloud shows the name of an icon button under the pointer and hides on Esc', async ({
@@ -270,6 +351,27 @@ for (const { opener, question, places } of QUESTION_WINDOWS) {
     expect(pressables.map(({ name }) => name)).toEqual(places);
     expect(tooSmall(pressables)).toEqual([]);
     expect(tooClose(pressables)).toEqual([]);
+  });
+
+  test(`the window "${question}" shows the focus outline on every place to press`, async ({
+    page,
+  }) => {
+    await openTheShowcase(page);
+    await page.getByRole('button', { name: opener }).focus();
+    await page.keyboard.press('Enter');
+    await expect(page.getByRole('dialog', { name: question })).toBeVisible();
+
+    // From Cancel both ways: Chromium lets the focus out of the window after its last place.
+    const forward = await walkWithKey(page, 'Tab');
+    await page.keyboard.press('Shift+Tab');
+    const backward = await walkWithKey(page, 'Shift+Tab');
+    const stops = [...new Set([...forward.stops, ...backward.stops])];
+    const buttons = await page.getByRole('dialog').getByRole('button').allTextContents();
+
+    // WebKit, as Safari, takes Tab past a link, so the link Terms is not a stop there.
+    expect(places).toEqual(expect.arrayContaining(stops));
+    expect(stops).toEqual(expect.arrayContaining(buttons));
+    expect([...forward.withoutOutline, ...backward.withoutOutline]).toEqual([]);
   });
 }
 

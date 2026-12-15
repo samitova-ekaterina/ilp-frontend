@@ -351,9 +351,27 @@ function TooClose() {
   );
 }
 
+// One button keeps the outline of the keyboard focus and one hides it: the check of the outline has to find the second.
+function HiddenOutline() {
+  return (
+    <main data-showcase={SHOWCASE_MARK} className={styles.page}>
+      <h1 className={styles.title}>A button that hides the focus outline</h1>
+      <div className={styles.row}>
+        <button type="button" className={styles.closeSample}>
+          Shows the outline
+        </button>
+        <button type="button" className={`${styles.closeSample} ${styles.hidesOutline}`}>
+          Hides the outline
+        </button>
+      </div>
+    </main>
+  );
+}
+
 const SAMPLES: Record<string, () => JSX.Element> = {
   'small-buttons': TooSmall,
   'close-buttons': TooClose,
+  'hidden-outline': HiddenOutline,
 };
 
 const root = document.getElementById('root')!;
