@@ -14,6 +14,16 @@ export function shiftInsideTheScreen(left: number, right: number, screenWidth: n
   return 0;
 }
 
+// Under the element, unless there the cloud comes nearer than the edge to the bottom of the screen and above it has room.
+export function opensAbove(
+  cloudHeight: number,
+  bottomUnder: number,
+  topOfElement: number,
+  screenHeight: number,
+): boolean {
+  return bottomUnder > screenHeight - SCREEN_EDGE && topOfElement - cloudHeight >= SCREEN_EDGE;
+}
+
 type TooltipProps = {
   text: string;
   // The text adds to the name of the element; a text equal to the name is not read twice.
@@ -49,8 +59,18 @@ export function Tooltip({ text, describes = false, children }: TooltipProps) {
       return;
     }
     element.style.setProperty('--tooltip-shift', '0px');
+    element.removeAttribute('data-above');
+    const under = element.getBoundingClientRect();
+    const screen = document.documentElement;
+    const above = opensAbove(
+      under.height,
+      under.bottom,
+      element.parentElement!.getBoundingClientRect().top,
+      screen.clientHeight,
+    );
+    element.toggleAttribute('data-above', above);
     const { left, right } = element.getBoundingClientRect();
-    const shift = shiftInsideTheScreen(left, right, document.documentElement.clientWidth);
+    const shift = shiftInsideTheScreen(left, right, screen.clientWidth);
     element.style.setProperty('--tooltip-shift', `${shift}px`);
   }, [open, text]);
 

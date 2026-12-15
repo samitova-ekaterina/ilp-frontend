@@ -30,3 +30,35 @@ it('passes a space and a shadow taken from the style values', async () => {
 
   expect(rules).toEqual([]);
 });
+
+it.each([
+  [
+    'row-gap: 5px',
+    ['declaration-property-unit-disallowed-list', 'scale-unlimited/declaration-strict-value'],
+  ],
+  [
+    'border-top-left-radius: 9px',
+    ['declaration-property-unit-disallowed-list', 'scale-unlimited/declaration-strict-value'],
+  ],
+  [
+    'font: 700 16px/1.5 Arial',
+    ['declaration-property-unit-disallowed-list', 'scale-unlimited/declaration-strict-value'],
+  ],
+  ['color: oklch(40% 0.1 90)', ['function-disallowed-list']],
+  [
+    'padding: min(19px, 30px)',
+    ['declaration-property-unit-disallowed-list', 'declaration-property-unit-disallowed-list'],
+  ],
+])('fails %s, a value written past the style values', async (declaration, broken) => {
+  const rules = await rulesBrokenBy(`.sample {\n  ${declaration};\n}\n`);
+
+  expect([...rules].sort()).toEqual(broken);
+});
+
+it('passes a style value that calc() multiplies by a number', async () => {
+  const rules = await rulesBrokenBy(
+    '.sample {\n  margin: calc(-1 * var(--page-padding-inline));\n}\n',
+  );
+
+  expect(rules).toEqual([]);
+});

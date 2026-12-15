@@ -113,6 +113,16 @@
   font-size: var(--font-size-text);
 }
 
+/* Two separate places to press of one width, one under the other: touching, and in the next sample overlapping by 12 px. */
+.stacked {
+  display: grid;
+  width: 15rem;
+}
+
+.overlapping > :last-child {
+  margin-top: calc(-1 * var(--space-12));
+}
+
 /* A button that hides the outline of the keyboard focus: the check of the outline has to find it. */
 .hidesOutline:focus-visible {
   outline: none;

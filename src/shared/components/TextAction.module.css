@@ -16,6 +16,12 @@
   cursor: pointer;
 }
 
+/* The whole row is the place to press; the word stays at its start. */
+.wide {
+  display: flex;
+  width: 100%;
+}
+
 .action:hover {
   color: var(--color-primary-hover);
 }

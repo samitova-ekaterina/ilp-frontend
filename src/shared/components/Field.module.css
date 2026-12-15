@@ -64,8 +64,10 @@
   padding: 0 var(--space-14);
 }
 
+/* The input and the button inside the field are two places to press, so 8 px stand between them, as the design asks. */
 .end {
   display: flex;
+  margin-left: var(--space-8);
   margin-right: var(--space-4);
 }
 

@@ -12,7 +12,15 @@ const GAP_BETWEEN = 8;
 // The design draws the outline of the keyboard focus solid and 3 px wide.
 const FOCUS_OUTLINE = 3;
 
-type Pressable = { name: string; left: number; top: number; right: number; bottom: number };
+type Pressable = {
+  name: string;
+  left: number;
+  top: number;
+  right: number;
+  bottom: number;
+  // The number of the list of settings the element is a row of, or null.
+  list: number | null;
+};
 
 // The sizes are measured in the font of the design: before it loads, the words have another width.
 async function openTheShowcase(page: Page, sample?: string) {
@@ -24,16 +32,33 @@ async function openTheShowcase(page: Page, sample?: string) {
 async function pressablesOn(page: Page, within = 'body'): Promise<Pressable[]> {
   return page
     .locator(within)
-    .locator('button, a[href], [role="switch"]')
-    .evaluateAll((elements) =>
-      elements
+    .locator('button, a[href], [role="switch"], input, select, textarea')
+    .evaluateAll((elements) => {
+      const lists: Element[] = [];
+      return elements
         .filter((element) => element.checkVisibility())
         .map((element) => {
           const { left, top, right, bottom } = element.getBoundingClientRect();
-          const name = element.getAttribute('aria-label') ?? element.textContent?.trim() ?? '';
-          return { name, left, top, right, bottom };
-        }),
-    );
+          const label = element.matches('input, select, textarea')
+            ? (element as HTMLInputElement).labels?.[0]?.textContent
+            : null;
+          const name = element.getAttribute('aria-label') ?? label ?? element.textContent ?? '';
+          // A list of settings is a named section, and its rows are the elements right in it.
+          const parent = element.parentElement;
+          const inList = parent !== null && parent.matches('section[aria-label]');
+          if (inList && !lists.includes(parent)) {
+            lists.push(parent);
+          }
+          return {
+            name: name.trim(),
+            left,
+            top,
+            right,
+            bottom,
+            list: inList ? lists.indexOf(parent) : null,
+          };
+        });
+    });
 }
 
 function tooSmall(pressables: Pressable[]): string[] {
@@ -45,10 +70,14 @@ function tooSmall(pressables: Pressable[]): string[] {
     .map(({ name }) => name);
 }
 
-// Rows of one list stand one under another with a line between them, as in the design.
+// Rows of one list of settings touch one under another with a line between them, as in the design.
 function rowsOfOneList(one: Pressable, other: Pressable, down: number): boolean {
   return (
-    Math.abs(one.left - other.left) < 0.5 && Math.abs(one.right - other.right) < 0.5 && down < 0.5
+    one.list !== null &&
+    one.list === other.list &&
+    Math.abs(one.left - other.left) < 0.5 &&
+    Math.abs(one.right - other.right) < 0.5 &&
+    Math.abs(down) < 0.5
   );
 }
 
@@ -57,12 +86,14 @@ function tooClose(pressables: Pressable[]): string[] {
   const pairs: string[] = [];
   pressables.forEach((one, index) => {
     for (const other of pressables.slice(index + 1)) {
-      const across = Math.max(0, other.left - one.right, one.left - other.right);
-      const down = Math.max(0, other.top - one.bottom, one.top - other.bottom);
-      if (rowsOfOneList(one, other, down)) {
+      // Negative both across and down: the two places lie one over the other.
+      const across = Math.max(other.left - one.right, one.left - other.right);
+      const down = Math.max(other.top - one.bottom, one.top - other.bottom);
+      const overlap = across < -0.5 && down < -0.5;
+      if (!overlap && rowsOfOneList(one, other, down)) {
         continue;
       }
-      if (Math.hypot(across, down) < GAP_BETWEEN - 0.5) {
+      if (overlap || Math.hypot(Math.max(0, across), Math.max(0, down)) < GAP_BETWEEN - 0.5) {
         pairs.push(`${one.name} / ${other.name}`);
       }
     }
@@ -142,6 +173,9 @@ test('every element a user presses on the showcase gives at least 48 by 48 px to
   const pressables = await pressablesOn(page);
 
   expect(pressables.length).toBeGreaterThan(15);
+  expect(pressables.map(({ name }) => name)).toEqual(
+    expect.arrayContaining(['E-mail', 'Password', 'New password', 'Study language']),
+  );
   expect(tooSmall(pressables)).toEqual([]);
   expect(tooClose(pressables)).toEqual([]);
 });
@@ -156,13 +190,15 @@ test('the check of the size finds a button too low and a button too narrow to pr
   expect(tooSmall(pressables)).toEqual(['Too low', 'Too narrow']);
 });
 
-test('the check of the gaps finds two buttons closer than 8 px', async ({ page }) => {
+test('the check of the gaps finds buttons 4 px apart, touching and overlapping', async ({
+  page,
+}) => {
   await openTheShowcase(page, 'close-buttons');
 
   const pressables = await pressablesOn(page);
 
   expect(tooSmall(pressables)).toEqual([]);
-  expect(tooClose(pressables)).toEqual(['First / Second']);
+  expect(tooClose(pressables)).toEqual(['First / Second', 'Third / Fourth', 'Fifth / Sixth']);
 });
 
 test('every element a user reaches with the keyboard shows the focus outline, the close button of an error too', async ({
@@ -228,6 +264,33 @@ test('a cloud that adds to the name stays inside the screen and is read as the d
   expect(place.x).toBeGreaterThanOrEqual(16);
   expect(place.x + place.width).toBeLessThanOrEqual(page.viewportSize()!.width - 16);
   await expect(icon).toHaveAccessibleDescription('Not parsed. Parsing took too long.');
+});
+
+test('a cloud with no room under its element opens above it, 16 px from every edge of the screen', async ({
+  page,
+}) => {
+  const { width } = page.viewportSize()!;
+  // A low window: the element can be brought to its bottom on both sizes of the screen.
+  const height = 400;
+  await page.setViewportSize({ width, height });
+  await openTheShowcase(page);
+  const icon = page.getByRole('button', { name: 'Not parsed' });
+  const before = (await icon.boundingBox())!;
+  await page.evaluate((by) => window.scrollBy(0, by), before.y + before.height - (height - 3));
+  const place = (await icon.boundingBox())!;
+  // WebKit scrolls by whole pixels, so the icon stands about 3 px above the bottom: no room under it all the same.
+  expect(height - (place.y + place.height)).toBeGreaterThanOrEqual(0);
+  expect(height - (place.y + place.height)).toBeLessThan(16);
+
+  await page.mouse.move(place.x + place.width / 2, place.y + place.height / 2);
+
+  const cloud = page.getByText('Not parsed. Parsing took too long.');
+  await expect(cloud).toBeVisible();
+  const box = (await cloud.boundingBox())!;
+  expect(box.y + box.height).toBeLessThanOrEqual(place.y - 4 + 0.5);
+  expect(box.y).toBeGreaterThanOrEqual(16);
+  expect(box.x).toBeGreaterThanOrEqual(16);
+  expect(box.x + box.width).toBeLessThanOrEqual(width - 16);
 });
 
 test('the showcase has no accessibility errors, also with both messages and a cloud shown', async ({
@@ -374,6 +437,64 @@ for (const { opener, question, places } of QUESTION_WINDOWS) {
     expect([...forward.withoutOutline, ...backward.withoutOutline]).toEqual([]);
   });
 }
+
+test('the link Terms in the window about the rights is a row as wide as the window, 48 px high', async ({
+  page,
+}) => {
+  await openTheShowcase(page);
+  await page.getByRole('button', { name: 'Ask about the rights' }).click();
+  const link = page.getByRole('dialog').getByRole('link', { name: 'Terms' });
+
+  const row = (await link.boundingBox())!;
+  const content = (await link.locator('..').boundingBox())!;
+  // A press near the right edge of the row is a press on the link, not on the window.
+  const pressed = await page.evaluate(
+    ({ x, y }) => document.elementFromPoint(x, y)?.closest('a')?.textContent ?? null,
+    { x: row.x + row.width - 8, y: row.y + row.height / 2 },
+  );
+
+  expect(row.width).toBeCloseTo(content.width, 0);
+  expect(row.height).toBeGreaterThanOrEqual(PLACE_TO_PRESS);
+  expect(pressed).toBe('Terms');
+});
+
+test('a long name, address or name of a file breaks inside its card, window or message', async ({
+  page,
+}) => {
+  await openTheShowcase(page, 'long-texts');
+  await page.getByRole('button', { name: 'Show a long message' }).click();
+  await expect(page.getByRole('status')).toContainText('deleted');
+  await page.getByRole('button', { name: 'Ask about the rights' }).click();
+  await expect(page.getByRole('dialog')).toBeVisible();
+
+  const outside = await page.evaluate(() => {
+    const found: string[] = [];
+    const within = (inner: DOMRect, outer: DOMRect) =>
+      inner.left >= outer.left - 0.5 && inner.right <= outer.right + 0.5;
+    const card = document.querySelector('section[aria-label="Account"]')!;
+    for (const element of card.querySelectorAll('*')) {
+      if (!within(element.getBoundingClientRect(), card.getBoundingClientRect())) {
+        found.push(`the settings: ${element.textContent}`);
+      }
+    }
+    const window = document.querySelector('dialog[open]')!;
+    if (window.scrollWidth > window.clientWidth) {
+      found.push('the window scrolls sideways');
+    }
+    const screen = new DOMRect(0, 0, document.documentElement.clientWidth, 1);
+    for (const element of document.querySelectorAll('h1, [role="status"] p')) {
+      if (!within(element.getBoundingClientRect(), screen)) {
+        found.push(`the screen: ${element.textContent}`);
+      }
+    }
+    if (document.documentElement.scrollWidth > document.documentElement.clientWidth) {
+      found.push('the page scrolls sideways');
+    }
+    return found;
+  });
+
+  expect(outside).toEqual([]);
+});
 
 test('the showcase has no accessibility errors with a switch on and the question window open', async ({
   page,

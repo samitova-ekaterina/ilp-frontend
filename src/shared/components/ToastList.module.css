@@ -22,6 +22,8 @@
   color: var(--color-text-on-message);
   font-size: var(--font-size-text);
   font-weight: var(--font-weight-medium);
+  /* A long word in a message, as the name of a file, breaks anywhere: the message keeps the width of the list. */
+  overflow-wrap: anywhere;
   pointer-events: auto;
 }
 

@@ -38,7 +38,7 @@
   color: var(--color-text-weak-on-surface);
 }
 
-/* A long value, as an e-mail address, breaks anywhere instead of pushing the row wider. */
+/* A long value, as an e-mail address or a name, breaks anywhere instead of pushing the row or its arrow out of the card. */
 .long {
   min-width: 0;
   overflow-wrap: anywhere;

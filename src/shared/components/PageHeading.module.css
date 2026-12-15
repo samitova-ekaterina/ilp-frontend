@@ -4,5 +4,6 @@
   font-size: var(--font-size-page-title);
   font-weight: var(--font-weight-bold);
   line-height: var(--line-height-title);
-  overflow-wrap: break-word;
+  /* A long name, as of a material, breaks anywhere, also where the heading stands in a row or a grid. */
+  overflow-wrap: anywhere;
 }

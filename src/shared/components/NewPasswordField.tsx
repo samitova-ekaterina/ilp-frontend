@@ -1,4 +1,3 @@
-import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { type PasswordRuleState, passwordRuleState } from '../services/passwordRule';
 import type { FieldNote } from './FieldFrame';
@@ -11,19 +10,18 @@ const RULE_LINE: Record<PasswordRuleState, { kind: FieldNote['kind']; key: strin
   fits: { kind: 'correct', key: 'password.rule.min' },
 };
 
-export function NewPasswordField({ onChange, ...props }: Omit<PasswordFieldProps, 'note'>) {
+// The form holds the value, so the line follows also a reset and a value the code puts in: with React Hook Form, through Controller.
+type NewPasswordFieldProps = Omit<PasswordFieldProps, 'note' | 'value'> & { value: string };
+
+export function NewPasswordField({ value, ...props }: NewPasswordFieldProps) {
   const { t } = useTranslation();
-  const [state, setState] = useState<PasswordRuleState>('empty');
-  const line = RULE_LINE[state];
+  const line = RULE_LINE[passwordRuleState(value)];
   return (
     <PasswordField
       autoComplete="new-password"
       {...props}
+      value={value}
       note={line && { kind: line.kind, text: t(line.key) }}
-      onChange={(event) => {
-        setState(passwordRuleState(event.target.value));
-        onChange?.(event);
-      }}
     />
   );
 }

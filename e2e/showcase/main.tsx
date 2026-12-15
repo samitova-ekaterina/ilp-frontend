@@ -4,7 +4,7 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { ArrowDownUp, CircleX, Trash2 } from 'lucide-react';
 import { StrictMode, useState, type JSX } from 'react';
 import { createRoot } from 'react-dom/client';
-import { useForm } from 'react-hook-form';
+import { Controller, useForm } from 'react-hook-form';
 import { MemoryRouter } from 'react-router';
 import { z } from 'zod';
 import { BackLink } from '../../src/shared/components/BackLink';
@@ -14,6 +14,7 @@ import { LanguageSwitcher } from '../../src/shared/components/LanguageSwitcher';
 import { LoadingPlaceholder } from '../../src/shared/components/LoadingPlaceholder';
 import { MainActions } from '../../src/shared/components/MainActions';
 import { NewPasswordField } from '../../src/shared/components/NewPasswordField';
+import { PageHeading } from '../../src/shared/components/PageHeading';
 import { PasswordField } from '../../src/shared/components/PasswordField';
 import { QuestionDialog } from '../../src/shared/components/QuestionDialog';
 import { Select } from '../../src/shared/components/Select';
@@ -72,6 +73,7 @@ const STUDY_LANGUAGES = [
 function Fields() {
   const {
     register,
+    control,
     handleSubmit,
     formState: { errors },
   } = useForm<z.infer<typeof fieldRules>>({
@@ -88,7 +90,11 @@ function Fields() {
         {...register('email')}
       />
       <PasswordField label="Password" error={errors.password?.message} {...register('password')} />
-      <NewPasswordField label="New password" {...register('newPassword')} />
+      <Controller
+        name="newPassword"
+        control={control}
+        render={({ field }) => <NewPasswordField label="New password" {...field} />}
+      />
       <Select label="Study language" options={STUDY_LANGUAGES} {...register('language')} />
       <div className={styles.row}>
         <Button variant="main" type="submit">
@@ -148,7 +154,9 @@ function Questions() {
         onConfirm={close}
         onCancel={close}
       >
-        <TextLink to="/terms">Terms</TextLink>
+        <TextLink to="/terms" wide>
+          Terms
+        </TextLink>
       </QuestionDialog>
     </>
   );
@@ -334,7 +342,7 @@ function TooSmall() {
   );
 }
 
-// Two buttons big enough but too close to each other: the test of the gaps has to find them.
+// Buttons big enough but too close: 4 px apart, touching and overlapping; the test of the gaps has to find all three pairs.
 function TooClose() {
   return (
     <main data-showcase={SHOWCASE_MARK} className={styles.page}>
@@ -347,6 +355,63 @@ function TooClose() {
           Second
         </button>
       </div>
+      <div className={styles.stacked}>
+        <button type="button" className={styles.closeSample}>
+          Third
+        </button>
+        <button type="button" className={styles.closeSample}>
+          Fourth
+        </button>
+      </div>
+      <div className={`${styles.stacked} ${styles.overlapping}`}>
+        <button type="button" className={styles.closeSample}>
+          Fifth
+        </button>
+        <button type="button" className={styles.closeSample}>
+          Sixth
+        </button>
+      </div>
+    </main>
+  );
+}
+
+const LONG_NAME = 'AleksandraAleksandraAleksandra';
+const LONG_FILE = 'English_grammar_present_perfect_and_past_simple_worksheet.pdf';
+
+// Values longer than their place, as a user can give them: each has to break inside its card, window or message.
+function LongTexts() {
+  const [asked, setAsked] = useState(false);
+  return (
+    <main data-showcase={SHOWCASE_MARK} className={styles.page}>
+      <PageHeading>{LONG_FILE}</PageHeading>
+      <SettingsList label="Account">
+        <SettingsLink to="/profile/name" label="Name" value={LONG_NAME} />
+        <SettingsInfo label="E-mail" value={`${LONG_NAME}@example.com`} />
+      </SettingsList>
+      <div className={styles.row}>
+        <Button variant="secondary" onClick={() => setAsked(true)}>
+          Ask about the rights
+        </Button>
+        <Button
+          variant="secondary"
+          onClick={() => useToasts.getState().showDone(`${LONG_FILE} deleted`)}
+        >
+          Show a long message
+        </Button>
+      </div>
+      <QuestionDialog
+        open={asked}
+        question="Do you have the rights to this material?"
+        subject={LONG_FILE}
+        action="Yes, upload"
+        onConfirm={() => setAsked(false)}
+        onCancel={() => setAsked(false)}
+      >
+        <TextLink to="/terms" wide>
+          Terms
+        </TextLink>
+      </QuestionDialog>
+      <ToastList />
     </main>
   );
 }
@@ -371,6 +436,7 @@ function HiddenOutline() {
 const SAMPLES: Record<string, () => JSX.Element> = {
   'small-buttons': TooSmall,
   'close-buttons': TooClose,
+  'long-texts': LongTexts,
   'hidden-outline': HiddenOutline,
 };
 

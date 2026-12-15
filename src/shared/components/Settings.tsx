@@ -28,7 +28,7 @@ export function SettingsLink({ to, label, value }: SettingsLinkProps) {
     <Link to={to} className={styles.row}>
       {/* The space keeps the name and the value two words for a screen reader. */}
       <span>{label}</span>{' '}
-      <span className={styles.value}>
+      <span className={`${styles.value} ${styles.long}`}>
         {value}
         <ChevronRight aria-hidden className={styles.chevron} />
       </span>

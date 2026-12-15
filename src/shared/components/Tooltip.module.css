@@ -14,6 +14,12 @@
   translate: var(--tooltip-shift, 0px);
 }
 
+/* Tooltip.tsx sets it where the screen has no room under the element; the space under the cloud is its own then. */
+.cloud[data-above] {
+  inset-block: auto 100%;
+  padding-block: 0 var(--space-4);
+}
+
 .bubble {
   display: block;
   width: max-content;

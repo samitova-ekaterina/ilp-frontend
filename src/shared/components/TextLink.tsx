@@ -4,12 +4,14 @@ import styles from './TextAction.module.css';
 
 type TextLinkProps = {
   to: To;
+  // A link the width of its row, as Terms in the window about the rights.
+  wide?: boolean;
   children: ReactNode;
 };
 
-export function TextLink({ to, children }: TextLinkProps) {
+export function TextLink({ to, wide = false, children }: TextLinkProps) {
   return (
-    <Link to={to} className={styles.action}>
+    <Link to={to} className={wide ? `${styles.action} ${styles.wide}` : styles.action}>
       {children}
     </Link>
   );

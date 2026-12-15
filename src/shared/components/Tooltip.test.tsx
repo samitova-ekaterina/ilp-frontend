@@ -1,7 +1,7 @@
 import { render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { expect, it } from 'vitest';
-import { shiftInsideTheScreen, Tooltip } from './Tooltip';
+import { opensAbove, shiftInsideTheScreen, Tooltip } from './Tooltip';
 
 function renderTheIconOfAState(describes = true) {
   render(
@@ -142,3 +142,25 @@ it.each([
 ])('moves a cloud that %s inside the screen 360 px wide', (_, left, right, shift) => {
   expect(shiftInsideTheScreen(left, right, 360)).toBe(shift);
 });
+
+it.each([
+  ['has room under the element', 60, 500, 440, 740, false],
+  ['stands right at 16 from the bottom under the element', 60, 724, 664, 740, false],
+  [
+    'comes nearer than 16 to the bottom under the element and has room above',
+    60,
+    725,
+    665,
+    740,
+    true,
+  ],
+  ['goes over the bottom and has room above', 60, 800, 740, 740, true],
+  ['has room neither under nor above the element', 60, 120, 70, 100, false],
+  ['stands right at 16 from the top above the element', 60, 725, 76, 740, true],
+  ['comes nearer than 16 to the top above the element', 60, 725, 75, 740, false],
+])(
+  'tells whether a cloud that %s opens above it',
+  (_, height, bottomUnder, topOfElement, screenHeight, above) => {
+    expect(opensAbove(height, bottomUnder, topOfElement, screenHeight)).toBe(above);
+  },
+);
