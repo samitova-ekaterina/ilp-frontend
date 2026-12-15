@@ -1,0 +1,45 @@
+.dialog {
+  width: calc(100% - 2 * var(--space-20));
+  max-width: var(--dialog-width);
+  padding: var(--space-20);
+  border: var(--line-width) solid var(--color-line);
+  border-radius: var(--radius-card);
+  background: var(--color-surface);
+  color: var(--color-text-on-surface);
+  box-shadow: var(--shadow-dialog);
+}
+
+.dialog::backdrop {
+  background: var(--color-backdrop);
+}
+
+.question {
+  margin: 0 0 var(--space-6);
+  font-size: var(--font-size-dialog-title);
+  font-weight: var(--font-weight-bold);
+  line-height: var(--line-height-dialog-title);
+}
+
+.subject {
+  margin: 0;
+  font-weight: var(--font-weight-semibold);
+  line-height: var(--line-height-title);
+}
+
+.consequence {
+  margin: var(--space-6) 0 0;
+  color: var(--color-text-weak-on-surface);
+  line-height: var(--line-height-title);
+}
+
+.buttons {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: var(--space-12);
+  margin-top: var(--space-16);
+}
+
+/* A link of one line in the content already stands in a place 48 px high. */
+.content + .buttons {
+  margin-top: var(--space-4);
+}

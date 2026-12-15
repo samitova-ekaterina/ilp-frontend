@@ -34,7 +34,6 @@
 .done {
   display: flex;
   align-items: center;
-  min-height: var(--control-height);
   padding: var(--space-12) var(--space-16);
   line-height: var(--line-height-title);
 }
@@ -42,7 +41,7 @@
 .error {
   display: flex;
   padding-inline-start: var(--space-16);
-  line-height: var(--line-height-note);
+  line-height: var(--line-height-message);
 }
 
 .text {
@@ -58,7 +57,7 @@
   flex-shrink: 0;
   align-items: center;
   justify-content: center;
-  width: var(--control-height);
+  width: var(--message-close-width);
   min-height: var(--control-height);
   padding: 0;
   border: 0;

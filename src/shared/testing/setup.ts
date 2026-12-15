@@ -9,6 +9,19 @@ import { server } from './server';
 // A slow machine gets time to draw a page; a fast one does not wait: the tests go on as soon as the page is there.
 configure({ asyncUtilTimeout: 2000 });
 
+// jsdom has no showModal and close of a window; the stand-in sets and takes away the open attribute, as a browser does.
+if (!('showModal' in HTMLDialogElement.prototype)) {
+  Object.assign(HTMLDialogElement.prototype, {
+    showModal(this: HTMLDialogElement) {
+      this.setAttribute('open', '');
+    },
+    close(this: HTMLDialogElement) {
+      this.removeAttribute('open');
+      this.dispatchEvent(new Event('close'));
+    },
+  });
+}
+
 let unpreparedRequests: string[] = [];
 
 beforeAll(async () => {

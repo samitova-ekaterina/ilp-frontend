@@ -2,7 +2,7 @@ import '@fontsource-variable/inter';
 import { zodResolver } from '@hookform/resolvers/zod';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { ArrowDownUp, CircleX, Trash2 } from 'lucide-react';
-import { StrictMode, type JSX } from 'react';
+import { StrictMode, useState, type JSX } from 'react';
 import { createRoot } from 'react-dom/client';
 import { useForm } from 'react-hook-form';
 import { MemoryRouter } from 'react-router';
@@ -15,7 +15,15 @@ import { LoadingPlaceholder } from '../../src/shared/components/LoadingPlacehold
 import { MainActions } from '../../src/shared/components/MainActions';
 import { NewPasswordField } from '../../src/shared/components/NewPasswordField';
 import { PasswordField } from '../../src/shared/components/PasswordField';
+import { QuestionDialog } from '../../src/shared/components/QuestionDialog';
 import { Select } from '../../src/shared/components/Select';
+import {
+  SettingsAction,
+  SettingsInfo,
+  SettingsLink,
+  SettingsList,
+} from '../../src/shared/components/Settings';
+import { SwitchRow } from '../../src/shared/components/SwitchRow';
 import { TextButton } from '../../src/shared/components/TextButton';
 import { TextField } from '../../src/shared/components/TextField';
 import { TextLink } from '../../src/shared/components/TextLink';
@@ -88,6 +96,61 @@ function Fields() {
         </Button>
       </div>
     </form>
+  );
+}
+
+function Settings() {
+  const [statistics, setStatistics] = useState(false);
+  return (
+    <SettingsList label="Account">
+      <SettingsLink to="/profile/name" label="Name" value="Liza" />
+      <SettingsInfo label="E-mail" value="liza@example.com" />
+      <SwitchRow label="Statistics" on={statistics} onChange={setStatistics} />
+      <SettingsLink to="/profile/language" label="Language" value="English" />
+      <SettingsAction onClick={nothing}>Start teaching</SettingsAction>
+    </SettingsList>
+  );
+}
+
+function SwitchCard() {
+  const [first, setFirst] = useState(true);
+  return <SwitchRow label="Lesson work first" on={first} onChange={setFirst} card />;
+}
+
+function Questions() {
+  const [asked, setAsked] = useState<'delete' | 'rights' | null>(null);
+  const close = () => setAsked(null);
+  return (
+    <>
+      <div className={styles.row}>
+        <Button variant="secondary" onClick={() => setAsked('delete')}>
+          Ask before deleting
+        </Button>
+        <Button variant="secondary" onClick={() => setAsked('rights')}>
+          Ask about the rights
+        </Button>
+      </div>
+      <QuestionDialog
+        open={asked === 'delete'}
+        question="Delete material?"
+        subject="Clothes worksheet"
+        consequence="It cannot be restored."
+        action="Delete"
+        variant="danger"
+        onConfirm={close}
+        onCancel={close}
+      />
+      <QuestionDialog
+        open={asked === 'rights'}
+        question="Do you have the rights to this material?"
+        subject="Clothes worksheet.pdf"
+        action="Yes, upload"
+        onConfirm={close}
+        onCancel={close}
+      >
+        <TextLink to="/terms">Terms</TextLink>
+      </QuestionDialog>
+    </>
   );
 }
 
@@ -201,6 +264,27 @@ function Showcase() {
           Fields
         </h2>
         <Fields />
+      </section>
+
+      <section aria-labelledby="settings" className={styles.card}>
+        <h2 id="settings" className={styles.heading}>
+          Settings
+        </h2>
+        <Settings />
+      </section>
+
+      <section aria-labelledby="switch-card" className={styles.card}>
+        <h2 id="switch-card" className={styles.heading}>
+          Switch: a card of its own
+        </h2>
+        <SwitchCard />
+      </section>
+
+      <section aria-labelledby="questions" className={styles.card}>
+        <h2 id="questions" className={styles.heading}>
+          Question before an action
+        </h2>
+        <Questions />
       </section>
 
       <section aria-labelledby="main-button" className={styles.card}>

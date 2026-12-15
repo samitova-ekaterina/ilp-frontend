@@ -41,7 +41,7 @@
 }
 
 .accent:hover {
-  background: var(--color-tint);
+  background: var(--color-surface-muted);
 }
 
 .danger {

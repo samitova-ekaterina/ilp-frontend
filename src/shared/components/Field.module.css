@@ -44,8 +44,10 @@
   }
 }
 
+/* Width 0: an input keeps no width of its own, which would make the field wider than a narrow screen. */
 .control {
   flex: 1 1 auto;
+  width: 0;
   min-width: 0;
   height: var(--button-height);
   border: 0;

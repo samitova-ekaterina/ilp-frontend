@@ -4,6 +4,7 @@
   "starting": "The app is starting. This takes a few minutes.",
   "skipToContent": "Skip to content",
   "back": "Back",
+  "cancel": "Cancel",
   "password": {
     "show": "Show password",
     "hide": "Hide password",

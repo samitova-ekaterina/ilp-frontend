@@ -12,21 +12,26 @@ const GAP_BETWEEN = 8;
 
 type Pressable = { name: string; left: number; top: number; right: number; bottom: number };
 
+// The sizes are measured in the font of the design: before it loads, the words have another width.
 async function openTheShowcase(page: Page, sample?: string) {
   await page.goto(sample ? `${SHOWCASE}?sample=${sample}` : SHOWCASE);
   await expect(page.locator(`[data-showcase="${SHOWCASE_MARK}"]`)).toBeVisible();
+  await page.evaluate(() => document.fonts.ready);
 }
 
-async function pressablesOn(page: Page): Promise<Pressable[]> {
-  return page.locator('button, a[href], [role="switch"]').evaluateAll((elements) =>
-    elements
-      .filter((element) => element.checkVisibility())
-      .map((element) => {
-        const { left, top, right, bottom } = element.getBoundingClientRect();
-        const name = element.getAttribute('aria-label') ?? element.textContent?.trim() ?? '';
-        return { name, left, top, right, bottom };
-      }),
-  );
+async function pressablesOn(page: Page, within = 'body'): Promise<Pressable[]> {
+  return page
+    .locator(within)
+    .locator('button, a[href], [role="switch"]')
+    .evaluateAll((elements) =>
+      elements
+        .filter((element) => element.checkVisibility())
+        .map((element) => {
+          const { left, top, right, bottom } = element.getBoundingClientRect();
+          const name = element.getAttribute('aria-label') ?? element.textContent?.trim() ?? '';
+          return { name, left, top, right, bottom };
+        }),
+    );
 }
 
 function tooSmall(pressables: Pressable[]): string[] {
@@ -38,6 +43,13 @@ function tooSmall(pressables: Pressable[]): string[] {
     .map(({ name }) => name);
 }
 
+// Rows of one list stand one under another with a line between them, as in the design.
+function rowsOfOneList(one: Pressable, other: Pressable, down: number): boolean {
+  return (
+    Math.abs(one.left - other.left) < 0.5 && Math.abs(one.right - other.right) < 0.5 && down < 0.5
+  );
+}
+
 // The shortest distance between the edges of two places; half a pixel is left for rounding.
 function tooClose(pressables: Pressable[]): string[] {
   const pairs: string[] = [];
@@ -45,6 +57,9 @@ function tooClose(pressables: Pressable[]): string[] {
     for (const other of pressables.slice(index + 1)) {
       const across = Math.max(0, other.left - one.right, one.left - other.right);
       const down = Math.max(0, other.top - one.bottom, one.top - other.bottom);
+      if (rowsOfOneList(one, other, down)) {
+        continue;
+      }
       if (Math.hypot(across, down) < GAP_BETWEEN - 0.5) {
         pairs.push(`${one.name} / ${other.name}`);
       }
@@ -201,6 +216,66 @@ test('the fields have no accessibility errors, also with errors and a rule under
   expect(await problemsOn(page)).toEqual([]);
 });
 
+// The element with the focus stands outside the open window; the body of the page or no focus at all does not count.
+async function focusOutsideTheWindow(page: Page): Promise<boolean> {
+  return page.evaluate(() => {
+    const focused = document.activeElement;
+    const window = document.querySelector('dialog[open]');
+    return focused !== null && focused !== document.body && !window?.contains(focused);
+  });
+}
+
+test('the question window puts the focus on Cancel, keeps it inside, closes on Esc and gives it back', async ({
+  page,
+}) => {
+  await openTheShowcase(page);
+  const opener = page.getByRole('button', { name: 'Ask before deleting' });
+  // From the keyboard: WebKit puts no focus on a button pressed with the mouse, so a window has none to give back.
+  await opener.focus();
+  await page.keyboard.press('Enter');
+  const dialog = page.getByRole('dialog', { name: 'Delete material?' });
+  await expect(dialog).toBeVisible();
+  await expect(dialog.getByRole('button', { name: 'Cancel' })).toBeFocused();
+
+  await page.keyboard.press('Tab');
+  await expect(dialog.getByRole('button', { name: 'Delete' })).toBeFocused();
+  for (const key of ['Tab', 'Tab', 'Shift+Tab', 'Shift+Tab', 'Shift+Tab']) {
+    await page.keyboard.press(key);
+    expect(await focusOutsideTheWindow(page), key).toBe(false);
+  }
+
+  await page.keyboard.press('Escape');
+  await expect(dialog).toBeHidden();
+  await expect(opener).toBeFocused();
+});
+
+test('the buttons of the question window give 48 by 48 px to press, 8 px apart', async ({
+  page,
+}) => {
+  await openTheShowcase(page);
+  await page.getByRole('button', { name: 'Ask before deleting' }).click();
+  await expect(page.getByRole('dialog', { name: 'Delete material?' })).toBeVisible();
+
+  const pressables = await pressablesOn(page, 'dialog[open]');
+
+  expect(pressables.map(({ name }) => name)).toEqual(['Cancel', 'Delete']);
+  expect(tooSmall(pressables)).toEqual([]);
+  expect(tooClose(pressables)).toEqual([]);
+});
+
+test('the showcase has no accessibility errors with a switch on and the question window open', async ({
+  page,
+}) => {
+  await openTheShowcase(page);
+  const statistics = page.getByRole('switch', { name: 'Statistics' });
+  await statistics.click();
+  await expect(statistics).toHaveAttribute('aria-checked', 'true');
+  await page.getByRole('button', { name: 'Ask before deleting' }).click();
+  await expect(page.getByRole('dialog', { name: 'Delete material?' })).toBeVisible();
+
+  expect(await problemsOn(page)).toEqual([]);
+});
+
 // The content is scrolled first: a place that does not stick to the bottom would move away with it.
 async function theMainButtons(page: Page) {
   await openTheShowcase(page);
@@ -217,6 +292,15 @@ async function theMainButtons(page: Page) {
 
 test.describe('a phone 360 px wide', () => {
   test.use({ viewport: { width: 360, height: 740 } });
+
+  test('the showcase does not scroll sideways', async ({ page }) => {
+    await openTheShowcase(page);
+
+    const beyond = await page.evaluate(
+      () => document.documentElement.scrollWidth - document.documentElement.clientWidth,
+    );
+    expect(beyond).toBe(0);
+  });
 
   test('the place of the main button keeps two buttons 52 px high, one above the other, at the bottom of the screen', async ({
     page,
