@@ -1,0 +1,104 @@
+.field {
+  display: grid;
+  gap: var(--space-6);
+}
+
+.label {
+  font-weight: var(--font-weight-semibold);
+  line-height: var(--line-height-title);
+}
+
+.box {
+  position: relative;
+  display: flex;
+  align-items: center;
+  height: var(--field-height);
+  border: var(--line-width) solid var(--color-border);
+  border-radius: var(--radius-control);
+  background: var(--color-surface);
+}
+
+/* The frame of the field shows the focus of its input or list; the button inside shows its own. */
+.box:has(.control:focus) {
+  border: var(--line-width-field) solid var(--color-primary);
+  outline: var(--line-width-focus) solid var(--color-text-on-ground);
+  outline-offset: var(--focus-offset);
+}
+
+/* After the focus, so that a field with an error keeps its red frame while the user types. */
+.box.boxError,
+.box.boxError:has(.control:focus) {
+  border: var(--line-width-field) solid var(--color-error);
+}
+
+/* While a list is open, its focus is inside the open list, and the field still shows that the user fills it. */
+@supports selector(:open) {
+  .box:has(.control:open) {
+    border: var(--line-width-field) solid var(--color-primary);
+    outline: var(--line-width-focus) solid var(--color-text-on-ground);
+    outline-offset: var(--focus-offset);
+  }
+
+  .box.boxError:has(.control:open) {
+    border: var(--line-width-field) solid var(--color-error);
+  }
+}
+
+.control {
+  flex: 1 1 auto;
+  min-width: 0;
+  height: var(--button-height);
+  border: 0;
+  background: transparent;
+  color: var(--color-text-on-surface);
+  font: inherit;
+}
+
+.control:focus-visible {
+  outline: none;
+}
+
+.input {
+  padding: 0 var(--space-14);
+}
+
+.end {
+  display: flex;
+  margin-right: var(--space-4);
+}
+
+.note {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--space-6);
+  line-height: var(--line-height-note);
+}
+
+.noteError {
+  color: var(--color-error);
+}
+
+.noteCorrect {
+  color: var(--color-correct);
+}
+
+/* The icon stands in the middle of the first line, also when the text takes two lines. */
+.noteIcon {
+  display: flex;
+  flex-shrink: 0;
+  align-items: center;
+  height: calc(var(--font-size-text) * var(--line-height-note));
+}
+
+.noteIcon svg {
+  width: var(--icon-size);
+  height: var(--icon-size);
+}
+
+.noteError svg {
+  stroke-width: var(--icon-stroke-mark);
+}
+
+.noteCorrect svg {
+  stroke-width: var(--icon-stroke-check);
+}

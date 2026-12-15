@@ -33,6 +33,12 @@
   gap: var(--space-12);
 }
 
+.fields {
+  display: grid;
+  gap: var(--space-16);
+  max-width: 25rem;
+}
+
 .state {
   display: inline-flex;
   align-items: center;

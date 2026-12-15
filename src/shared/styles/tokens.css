@@ -68,6 +68,7 @@
   --radius-card: 1rem;
   --radius-control: 0.75rem;
   --radius-tooltip: 0.625rem;
+  --radius-option: 0.5rem;
   --radius-full: 999px;
   --line-width: 1px;
   --line-width-field: 2px;
@@ -77,6 +78,8 @@
   --icon-size-menu: 1.375rem;
   --icon-stroke-menu: 1.9;
   --icon-stroke-mark: 2.5;
+  --icon-stroke-check: 2.4;
+  --icon-size-chosen: 1.125rem;
   --control-height: 2.75rem;
   --field-height: 3.25rem;
   --button-height: 3rem;

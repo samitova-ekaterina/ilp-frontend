@@ -26,12 +26,9 @@ it('shows its name in a cloud under the pointer and does not read the name twice
 });
 
 it('tells whether a button that stays on or off is on', () => {
-  render(<IconButton label="Show password" icon={ArrowDownUp} onClick={() => {}} pressed />);
+  render(<IconButton label="Mute" icon={ArrowDownUp} onClick={() => {}} pressed />);
 
-  expect(screen.getByRole('button', { name: 'Show password' })).toHaveAttribute(
-    'aria-pressed',
-    'true',
-  );
+  expect(screen.getByRole('button', { name: 'Mute' })).toHaveAttribute('aria-pressed', 'true');
 });
 
 it('does nothing when it cannot be pressed and still shows its name to the keyboard', async () => {

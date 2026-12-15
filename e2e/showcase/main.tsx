@@ -1,16 +1,23 @@
 import '@fontsource-variable/inter';
+import { zodResolver } from '@hookform/resolvers/zod';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { ArrowDownUp, CircleX, Eye, Trash2 } from 'lucide-react';
+import { ArrowDownUp, CircleX, Trash2 } from 'lucide-react';
 import { StrictMode } from 'react';
 import { createRoot } from 'react-dom/client';
+import { useForm } from 'react-hook-form';
 import { MemoryRouter } from 'react-router';
+import { z } from 'zod';
 import { BackLink } from '../../src/shared/components/BackLink';
 import { Button } from '../../src/shared/components/Button';
 import { IconButton } from '../../src/shared/components/IconButton';
 import { LanguageSwitcher } from '../../src/shared/components/LanguageSwitcher';
 import { LoadingPlaceholder } from '../../src/shared/components/LoadingPlaceholder';
 import { MainActions } from '../../src/shared/components/MainActions';
+import { NewPasswordField } from '../../src/shared/components/NewPasswordField';
+import { PasswordField } from '../../src/shared/components/PasswordField';
+import { Select } from '../../src/shared/components/Select';
 import { TextButton } from '../../src/shared/components/TextButton';
+import { TextField } from '../../src/shared/components/TextField';
 import { TextLink } from '../../src/shared/components/TextLink';
 import { ToastList } from '../../src/shared/components/ToastList';
 import { Tooltip } from '../../src/shared/components/Tooltip';
@@ -31,6 +38,50 @@ const LANGUAGES: Language[] = [
 ];
 const queryClient = new QueryClient();
 queryClient.setQueryData(['languages'], LANGUAGES);
+
+// A trial form, as a screen will write it: the rules in Zod, the fields given to React Hook Form.
+const fieldRules = z.object({
+  email: z.email({ error: 'Enter an e-mail address.' }),
+  password: z.string().min(1, { error: 'Enter the password.' }),
+  newPassword: z.string(),
+  language: z.string(),
+});
+
+const STUDY_LANGUAGES = [
+  { value: 'en', label: 'English' },
+  { value: 'pl', label: 'Polski', lang: 'pl' },
+  { value: 'lt', label: 'Lietuvių', lang: 'lt' },
+];
+
+function Fields() {
+  const {
+    register,
+    handleSubmit,
+    formState: { errors },
+  } = useForm<z.infer<typeof fieldRules>>({
+    resolver: zodResolver(fieldRules),
+    defaultValues: { email: '', password: '', newPassword: '', language: 'en' },
+  });
+  return (
+    <form noValidate onSubmit={handleSubmit(nothing)} className={styles.fields}>
+      <TextField
+        label="E-mail"
+        type="email"
+        autoComplete="email"
+        error={errors.email?.message}
+        {...register('email')}
+      />
+      <PasswordField label="Password" error={errors.password?.message} {...register('password')} />
+      <NewPasswordField label="New password" {...register('newPassword')} />
+      <Select label="Study language" options={STUDY_LANGUAGES} {...register('language')} />
+      <div className={styles.row}>
+        <Button variant="main" type="submit">
+          Check the fields
+        </Button>
+      </div>
+    </form>
+  );
+}
 
 function Showcase() {
   return (
@@ -71,7 +122,6 @@ function Showcase() {
           <TextLink to="/forgot-password">Forgot password?</TextLink>
           <BackLink to="/" />
           <TextButton onClick={nothing}>I teach</TextButton>
-          <IconButton label="Show password" icon={Eye} pressed={false} onClick={nothing} />
           <IconButton label="Sort by level" icon={ArrowDownUp} onClick={nothing} />
           <IconButton label="Delete material" icon={Trash2} disabled onClick={nothing} />
         </div>
@@ -127,6 +177,13 @@ function Showcase() {
           Language: the other one
         </h2>
         <LanguageSwitcher />
+      </section>
+
+      <section aria-labelledby="fields" className={styles.card}>
+        <h2 id="fields" className={styles.heading}>
+          Fields
+        </h2>
+        <Fields />
       </section>
 
       <section aria-labelledby="main-button" className={styles.card}>

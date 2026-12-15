@@ -4,6 +4,14 @@
   "starting": "The app is starting. This takes a few minutes.",
   "skipToContent": "Skip to content",
   "back": "Back",
+  "password": {
+    "show": "Show password",
+    "hide": "Hide password",
+    "rule": {
+      "min": "At least 15 characters",
+      "max": "At most 128 characters"
+    }
+  },
   "menu": {
     "label": "Sections",
     "lessons": "Lessons",

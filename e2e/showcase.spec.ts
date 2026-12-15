@@ -80,7 +80,7 @@ test('the cloud shows the name of an icon button that has the focus of the keybo
   page,
 }) => {
   await openTheShowcase(page);
-  await page.getByRole('button', { name: 'Show password' }).focus();
+  await page.getByRole('button', { name: 'I teach' }).focus();
 
   await page.keyboard.press('Tab');
 
@@ -120,6 +120,55 @@ test('the showcase has no accessibility errors, also with both messages and a cl
 
   expect(atRest).toEqual([]);
   expect(withStates).toEqual([]);
+});
+
+test('a user chooses an option of the drop-down list', async ({ page }) => {
+  await openTheShowcase(page);
+  const list = page.getByRole('combobox', { name: 'Study language' });
+
+  await list.selectOption({ label: 'Polski' });
+
+  await expect(list).toHaveValue('pl');
+});
+
+test('the open drop-down list follows the design where the browser lets a page style it', async ({
+  page,
+}) => {
+  await openTheShowcase(page);
+  const styled = await page.evaluate(() => CSS.supports('appearance', 'base-select'));
+  test.skip(!styled, 'This browser draws the open list of a drop-down itself');
+
+  await page.getByRole('combobox', { name: 'Study language' }).click();
+
+  const chosen = page.getByRole('option', { name: 'English' });
+  await expect(chosen).toBeVisible();
+  const look = await chosen.evaluate((option) => {
+    const style = getComputedStyle(option);
+    return {
+      background: style.backgroundColor,
+      color: style.color,
+      weight: style.fontWeight,
+      height: Math.round(option.getBoundingClientRect().height),
+    };
+  });
+  expect(look).toEqual({
+    background: 'rgb(239, 246, 255)',
+    color: 'rgb(35, 72, 122)',
+    weight: '600',
+    height: 44,
+  });
+});
+
+test('the fields have no accessibility errors, also with errors and a rule under them', async ({
+  page,
+}) => {
+  await openTheShowcase(page);
+  await page.getByRole('button', { name: 'Check the fields' }).click();
+  await expect(page.getByText('Enter the password.')).toBeVisible();
+  await page.getByLabel('New password').fill('short');
+  await expect(page.getByText('At least 15 characters')).toBeVisible();
+
+  expect(await problemsOn(page)).toEqual([]);
 });
 
 // The content is scrolled first: a place that does not stick to the bottom would move away with it.

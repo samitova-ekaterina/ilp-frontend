@@ -6,7 +6,7 @@ type IconButtonProps = {
   label: string;
   icon: LucideIcon;
   onClick: () => void;
-  // For a button that stays on or off, such as showing the password.
+  // Only for a button whose name stays the same when it is on or off: then a screen reader says the state.
   pressed?: boolean;
   disabled?: boolean;
 };
