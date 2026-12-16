@@ -1,0 +1,33 @@
+.action {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-4);
+  /* A short word still gives a place 48 by 48 to press. */
+  min-width: var(--control-height);
+  min-height: var(--control-height);
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: var(--color-primary);
+  font-size: var(--font-size-text);
+  font-weight: var(--font-weight-semibold);
+  line-height: var(--line-height-title);
+  text-decoration: none;
+  cursor: pointer;
+}
+
+/* The whole row is the place to press; the word stays at its start. */
+.wide {
+  display: flex;
+  width: 100%;
+}
+
+.action:hover {
+  color: var(--color-primary-hover);
+}
+
+.icon {
+  flex-shrink: 0;
+  width: var(--icon-size);
+  height: var(--icon-size);
+}

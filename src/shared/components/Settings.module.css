@@ -1,0 +1,63 @@
+.list {
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  border: var(--line-width) solid var(--color-line);
+  border-radius: var(--radius-card);
+  background: var(--color-surface);
+  box-shadow: var(--shadow-card);
+}
+
+/* Stronger than the own style of a switch row, which has no line of its own. */
+.list > :not(:first-child) {
+  border-top: var(--line-width) solid var(--color-line);
+}
+
+/* The card cuts off what stands outside it, so the ring of focus of a row goes inside the row. */
+.list :focus-visible {
+  outline-offset: calc(-1 * var(--line-width-focus));
+}
+
+.row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-10);
+  min-height: var(--row-height);
+  padding: 0 var(--space-12) 0 var(--space-16);
+  color: var(--color-text-on-surface);
+  font-size: var(--font-size-text);
+  line-height: var(--line-height-title);
+  text-decoration: none;
+}
+
+.value {
+  display: flex;
+  align-items: center;
+  gap: var(--space-6);
+  color: var(--color-text-weak-on-surface);
+}
+
+/* A long value, as an e-mail address or a name, breaks anywhere instead of pushing the row or its arrow out of the card. */
+.long {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.chevron {
+  flex-shrink: 0;
+  width: var(--icon-size);
+  height: var(--icon-size);
+  stroke-width: var(--icon-stroke-row);
+}
+
+.action {
+  width: 100%;
+  padding-inline-end: var(--space-16);
+  border: 0;
+  background: transparent;
+  color: var(--color-primary);
+  font-weight: var(--font-weight-semibold);
+  text-align: start;
+  cursor: pointer;
+}

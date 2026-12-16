@@ -1,0 +1,125 @@
+import { act, fireEvent, render, screen } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import i18n from 'i18next';
+import { expect, it, vi } from 'vitest';
+import { QuestionDialog } from './QuestionDialog';
+
+function renderTheQuestion(open = true) {
+  const onConfirm = vi.fn();
+  const onCancel = vi.fn();
+  const view = render(
+    <QuestionDialog
+      open={open}
+      question="Delete material?"
+      subject="Clothes worksheet"
+      consequence="It cannot be restored."
+      action="Delete"
+      variant="danger"
+      onConfirm={onConfirm}
+      onCancel={onCancel}
+    />,
+  );
+  return { onConfirm, onCancel, view };
+}
+
+it('opens with the question as its name and the focus on Cancel', () => {
+  renderTheQuestion();
+
+  const dialog = screen.getByRole('dialog', { name: 'Delete material?' });
+  expect(dialog).toHaveAttribute('open');
+  expect(screen.getByText('Clothes worksheet')).toBeVisible();
+  expect(screen.getByText('It cannot be restored.')).toBeVisible();
+  expect(screen.getByRole('button', { name: 'Cancel' })).toHaveFocus();
+});
+
+it('calls the action when a user presses it', async () => {
+  const user = userEvent.setup();
+  const { onConfirm, onCancel } = renderTheQuestion();
+
+  await user.click(screen.getByRole('button', { name: 'Delete' }));
+
+  expect(onConfirm).toHaveBeenCalledOnce();
+  expect(onCancel).not.toHaveBeenCalled();
+});
+
+it('calls the cancel when a user presses Cancel', async () => {
+  const user = userEvent.setup();
+  const { onConfirm, onCancel } = renderTheQuestion();
+
+  await user.click(screen.getByRole('button', { name: 'Cancel' }));
+
+  expect(onCancel).toHaveBeenCalledOnce();
+  expect(onConfirm).not.toHaveBeenCalled();
+});
+
+it('calls the cancel on Esc and leaves the closing to the page', () => {
+  const { onCancel } = renderTheQuestion();
+  const dialog = screen.getByRole('dialog', { name: 'Delete material?' });
+
+  const escape = new Event('cancel', { cancelable: true });
+  fireEvent(dialog, escape);
+
+  expect(onCancel).toHaveBeenCalledOnce();
+  expect(escape.defaultPrevented).toBe(true);
+  expect(dialog).toHaveAttribute('open');
+});
+
+it('closes when the page closes it and opens again when the page opens it', () => {
+  const { view } = renderTheQuestion();
+  const dialog = screen.getByRole('dialog', { name: 'Delete material?' });
+
+  view.rerender(
+    <QuestionDialog
+      open={false}
+      question="Delete material?"
+      subject="Clothes worksheet"
+      action="Delete"
+      onConfirm={() => {}}
+      onCancel={() => {}}
+    />,
+  );
+  expect(dialog).not.toHaveAttribute('open');
+
+  view.rerender(
+    <QuestionDialog
+      open
+      question="Delete material?"
+      subject="Clothes worksheet"
+      action="Delete"
+      onConfirm={() => {}}
+      onCancel={() => {}}
+    />,
+  );
+  expect(dialog).toHaveAttribute('open');
+});
+
+it('stays closed while the page keeps it closed', () => {
+  renderTheQuestion(false);
+
+  expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+});
+
+it('shows the content under the subject and leaves out what it is not given', () => {
+  render(
+    <QuestionDialog
+      open
+      question="Do you have the rights to this material?"
+      subject="Clothes worksheet.pdf"
+      action="Yes, upload"
+      onConfirm={() => {}}
+      onCancel={() => {}}
+    >
+      <a href="/terms">Terms</a>
+    </QuestionDialog>,
+  );
+
+  expect(screen.getByRole('link', { name: 'Terms' })).toBeVisible();
+  expect(screen.getAllByRole('paragraph')).toHaveLength(1);
+});
+
+it('says Cancel in the language of the interface', async () => {
+  await act(() => i18n.changeLanguage('ru'));
+  renderTheQuestion();
+
+  expect(screen.getByRole('button', { name: 'Отмена' })).toBeVisible();
+});

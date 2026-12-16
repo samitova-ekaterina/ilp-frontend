@@ -1,0 +1,494 @@
+import '@fontsource-variable/inter';
+import { zodResolver } from '@hookform/resolvers/zod';
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import { ArrowDownUp, CircleX, Trash2 } from 'lucide-react';
+import { StrictMode, useState, type JSX } from 'react';
+import { createRoot } from 'react-dom/client';
+import { Controller, useForm } from 'react-hook-form';
+import { MemoryRouter } from 'react-router';
+import { z } from 'zod';
+import { BackLink } from '../../src/shared/components/BackLink';
+import { Button } from '../../src/shared/components/Button';
+import { IconButton } from '../../src/shared/components/IconButton';
+import { LanguageSwitcher } from '../../src/shared/components/LanguageSwitcher';
+import { LoadingPlaceholder } from '../../src/shared/components/LoadingPlaceholder';
+import { MainActions } from '../../src/shared/components/MainActions';
+import { NewPasswordField } from '../../src/shared/components/NewPasswordField';
+import { PageHeading } from '../../src/shared/components/PageHeading';
+import { PasswordField } from '../../src/shared/components/PasswordField';
+import { QuestionDialog } from '../../src/shared/components/QuestionDialog';
+import { Select } from '../../src/shared/components/Select';
+import {
+  SettingsAction,
+  SettingsInfo,
+  SettingsLink,
+  SettingsList,
+} from '../../src/shared/components/Settings';
+import { SwitchRow } from '../../src/shared/components/SwitchRow';
+import { TextButton } from '../../src/shared/components/TextButton';
+import { TextField } from '../../src/shared/components/TextField';
+import { TextLink } from '../../src/shared/components/TextLink';
+import { ToastList } from '../../src/shared/components/ToastList';
+import { Tooltip } from '../../src/shared/components/Tooltip';
+import { startI18n } from '../../src/shared/i18n/i18n';
+import type { Language } from '../../src/shared/models/language';
+import { useToasts } from '../../src/shared/services/toasts';
+import '../../src/shared/styles/tokens.css';
+import '../../src/shared/styles/base.css';
+import { SHOWCASE_MARK } from './mark';
+import styles from './showcase.module.css';
+
+const nothing = () => {};
+
+// The showcase opens without the server, so the languages the server gives are put in beforehand.
+const LANGUAGES: Language[] = [
+  { code: 'en', name: 'English' },
+  { code: 'ru', name: 'Russian' },
+];
+const queryClient = new QueryClient();
+queryClient.setQueryData(['languages'], LANGUAGES);
+// From three languages on the choice is a list; these languages are given only here, so no name repeats the other one.
+const LIST_OF_LANGUAGES: Language[] = [
+  { code: 'en', name: 'English' },
+  { code: 'lt', name: 'Lithuanian' },
+  { code: 'pl', name: 'Polish' },
+];
+const listClient = new QueryClient();
+listClient.setQueryData(['languages'], LIST_OF_LANGUAGES);
+
+// A trial form, as a screen will write it: the rules in Zod, the fields given to React Hook Form.
+const fieldRules = z.object({
+  email: z.email({ error: 'Enter an e-mail address.' }),
+  password: z.string().min(1, { error: 'Enter the password.' }),
+  newPassword: z.string(),
+  language: z.string(),
+});
+
+const STUDY_LANGUAGES = [
+  { value: 'en', label: 'English' },
+  { value: 'pl', label: 'Polski', lang: 'pl' },
+  { value: 'lt', label: 'Lietuvių', lang: 'lt' },
+];
+
+function Fields() {
+  const {
+    register,
+    control,
+    handleSubmit,
+    formState: { errors },
+  } = useForm<z.infer<typeof fieldRules>>({
+    resolver: zodResolver(fieldRules),
+    defaultValues: { email: '', password: '', newPassword: '', language: 'en' },
+  });
+  return (
+    <form noValidate onSubmit={handleSubmit(nothing)} className={styles.fields}>
+      <TextField
+        label="E-mail"
+        type="email"
+        autoComplete="email"
+        error={errors.email?.message}
+        {...register('email')}
+      />
+      <PasswordField label="Password" error={errors.password?.message} {...register('password')} />
+      <Controller
+        name="newPassword"
+        control={control}
+        render={({ field }) => <NewPasswordField label="New password" {...field} />}
+      />
+      <Select label="Study language" options={STUDY_LANGUAGES} {...register('language')} />
+      <div className={styles.row}>
+        <Button variant="main" type="submit">
+          Check the fields
+        </Button>
+      </div>
+    </form>
+  );
+}
+
+function Settings() {
+  const [statistics, setStatistics] = useState(false);
+  return (
+    <SettingsList label="Account">
+      <SettingsLink to="/profile/name" label="Name" value="Liza" />
+      <SettingsInfo label="E-mail" value="liza@example.com" />
+      <SwitchRow label="Statistics" on={statistics} onChange={setStatistics} />
+      <SettingsLink to="/profile/language" label="Language" value="English" />
+      <SettingsAction onClick={nothing}>Start teaching</SettingsAction>
+    </SettingsList>
+  );
+}
+
+function SwitchCard() {
+  const [first, setFirst] = useState(true);
+  return <SwitchRow label="Lesson work first" on={first} onChange={setFirst} card />;
+}
+
+function Questions() {
+  const [asked, setAsked] = useState<'delete' | 'rights' | null>(null);
+  const close = () => setAsked(null);
+  return (
+    <>
+      <div className={styles.row}>
+        <Button variant="secondary" onClick={() => setAsked('delete')}>
+          Ask before deleting
+        </Button>
+        <Button variant="secondary" onClick={() => setAsked('rights')}>
+          Ask about the rights
+        </Button>
+      </div>
+      <QuestionDialog
+        open={asked === 'delete'}
+        question="Delete material?"
+        subject="Clothes worksheet"
+        consequence="It cannot be restored."
+        action="Delete"
+        variant="danger"
+        onConfirm={close}
+        onCancel={close}
+      />
+      <QuestionDialog
+        open={asked === 'rights'}
+        question="Do you have the rights to this material?"
+        subject="Clothes worksheet.pdf"
+        action="Yes, upload"
+        onConfirm={close}
+        onCancel={close}
+      >
+        <TextLink to="/terms" wide>
+          Terms
+        </TextLink>
+      </QuestionDialog>
+    </>
+  );
+}
+
+function Showcase() {
+  return (
+    <main data-showcase={SHOWCASE_MARK} className={styles.page}>
+      <h1 className={styles.title}>Showcase of the components</h1>
+
+      <section aria-labelledby="buttons" className={styles.card}>
+        <h2 id="buttons" className={styles.heading}>
+          Buttons
+        </h2>
+        <div className={styles.row}>
+          <Button variant="main" onClick={nothing}>
+            Save
+          </Button>
+          <Button variant="main" disabled onClick={nothing}>
+            Sign in
+          </Button>
+          <Button variant="secondary" onClick={nothing}>
+            Cancel
+          </Button>
+          <Button variant="accent" onClick={nothing}>
+            Create account
+          </Button>
+          <Button variant="danger" onClick={nothing}>
+            Delete
+          </Button>
+          <Button variant="accent" onClick={nothing}>
+            Parse again
+          </Button>
+        </div>
+      </section>
+
+      <section aria-labelledby="text-actions" className={styles.card}>
+        <h2 id="text-actions" className={styles.heading}>
+          Text button, Back, icon buttons
+        </h2>
+        <div className={styles.row}>
+          {/* A word shorter than 48 px: the place to press stays 48 wide. */}
+          <TextButton onClick={nothing}>Edit</TextButton>
+          <TextLink to="/forgot-password">Forgot password?</TextLink>
+          <BackLink to="/" />
+          <TextButton onClick={nothing}>I teach</TextButton>
+          <IconButton label="Sort by level" icon={ArrowDownUp} onClick={nothing} />
+          <IconButton label="Delete material" icon={Trash2} disabled onClick={nothing} />
+        </div>
+      </section>
+
+      <section aria-labelledby="clouds" className={styles.card}>
+        <h2 id="clouds" className={styles.heading}>
+          A cloud that adds to the name
+        </h2>
+        <div className={styles.row}>
+          <Tooltip text="Not parsed. Parsing took too long." describes>
+            {(describedBy) => (
+              <button
+                type="button"
+                aria-label="Not parsed"
+                aria-describedby={describedBy}
+                className={styles.state}
+              >
+                <CircleX aria-hidden className={styles.icon} />
+              </button>
+            )}
+          </Tooltip>
+        </div>
+      </section>
+
+      <section aria-labelledby="messages" className={styles.card}>
+        <h2 id="messages" className={styles.heading}>
+          Messages
+        </h2>
+        <div className={styles.row}>
+          <Button
+            variant="secondary"
+            onClick={() => useToasts.getState().showDone('Material deleted')}
+          >
+            Show a message after an action
+          </Button>
+          <Button variant="secondary" onClick={() => useToasts.getState().show('errors.network')}>
+            Show an error
+          </Button>
+        </div>
+      </section>
+
+      <section aria-labelledby="waiting" className={styles.card}>
+        <h2 id="waiting" className={styles.heading}>
+          Waiting
+        </h2>
+        <LoadingPlaceholder />
+        <LoadingPlaceholder shape="control" />
+      </section>
+
+      <section aria-labelledby="language" className={styles.card}>
+        <h2 id="language" className={styles.heading}>
+          Language: the other one
+        </h2>
+        <LanguageSwitcher />
+      </section>
+
+      <section aria-labelledby="language-list" className={styles.card}>
+        <h2 id="language-list" className={styles.heading}>
+          Language: a list of choices
+        </h2>
+        <QueryClientProvider client={listClient}>
+          <LanguageSwitcher />
+        </QueryClientProvider>
+      </section>
+
+      <section aria-labelledby="fields" className={styles.card}>
+        <h2 id="fields" className={styles.heading}>
+          Fields
+        </h2>
+        <Fields />
+      </section>
+
+      <section aria-labelledby="settings" className={styles.card}>
+        <h2 id="settings" className={styles.heading}>
+          Settings
+        </h2>
+        <Settings />
+      </section>
+
+      <section aria-labelledby="switch-card" className={styles.card}>
+        <h2 id="switch-card" className={styles.heading}>
+          Switch: a card of its own
+        </h2>
+        <SwitchCard />
+      </section>
+
+      <section aria-labelledby="questions" className={styles.card}>
+        <h2 id="questions" className={styles.heading}>
+          Question before an action
+        </h2>
+        <Questions />
+      </section>
+
+      <section aria-labelledby="main-button" className={styles.card}>
+        <h2 id="main-button" className={styles.heading}>
+          The place of the main button
+        </h2>
+        <div className={styles.frame}>
+          <div className={styles.screen} data-testid="screen">
+            <div className={styles.content}>
+              {Array.from({ length: 12 }, (_, index) => (
+                <p key={index} className={styles.line}>
+                  Material {index + 1}
+                </p>
+              ))}
+              <MainActions>
+                <Button variant="accent" onClick={nothing}>
+                  Upload material
+                </Button>
+                <Button variant="main" onClick={nothing}>
+                  Invite a student
+                </Button>
+              </MainActions>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <ToastList />
+    </main>
+  );
+}
+
+// Buttons smaller than the place to press, one in each direction: the test of the size has to find both.
+function TooSmall() {
+  return (
+    <main data-showcase={SHOWCASE_MARK} className={styles.page}>
+      <h1 className={styles.title}>Buttons that are too small</h1>
+      <div className={styles.row}>
+        <button type="button" className={styles.tooLow}>
+          Too low
+        </button>
+        <button type="button" aria-label="Too narrow" className={styles.tooNarrow} />
+      </div>
+    </main>
+  );
+}
+
+// Buttons big enough but too close: 4 px apart, touching and overlapping; the test of the gaps has to find all three pairs.
+function TooClose() {
+  return (
+    <main data-showcase={SHOWCASE_MARK} className={styles.page}>
+      <h1 className={styles.title}>Buttons that are too close</h1>
+      <div className={styles.tooClose}>
+        <button type="button" className={styles.closeSample}>
+          First
+        </button>
+        <button type="button" className={styles.closeSample}>
+          Second
+        </button>
+      </div>
+      <div className={styles.stacked}>
+        <button type="button" className={styles.closeSample}>
+          Third
+        </button>
+        <button type="button" className={styles.closeSample}>
+          Fourth
+        </button>
+      </div>
+      <div className={`${styles.stacked} ${styles.overlapping}`}>
+        <button type="button" className={styles.closeSample}>
+          Fifth
+        </button>
+        <button type="button" className={styles.closeSample}>
+          Sixth
+        </button>
+      </div>
+    </main>
+  );
+}
+
+const LONG_NAME = 'AleksandraAleksandraAleksandra';
+const LONG_FILE = 'English_grammar_present_perfect_and_past_simple_worksheet.pdf';
+
+// Values longer than their place, as a user can give them: each has to break inside its card, window or message.
+function LongTexts() {
+  const [asked, setAsked] = useState(false);
+  return (
+    <main data-showcase={SHOWCASE_MARK} className={styles.page}>
+      <PageHeading>{LONG_FILE}</PageHeading>
+      <SettingsList label="Account">
+        <SettingsLink to="/profile/name" label="Name" value={LONG_NAME} />
+        <SettingsInfo label="E-mail" value={`${LONG_NAME}@example.com`} />
+      </SettingsList>
+      <div className={styles.row}>
+        <Button variant="secondary" onClick={() => setAsked(true)}>
+          Ask about the rights
+        </Button>
+        <Button
+          variant="secondary"
+          onClick={() => useToasts.getState().showDone(`${LONG_FILE} deleted`)}
+        >
+          Show a long message
+        </Button>
+      </div>
+      <QuestionDialog
+        open={asked}
+        question="Do you have the rights to this material?"
+        subject={LONG_FILE}
+        action="Yes, upload"
+        onConfirm={() => setAsked(false)}
+        onCancel={() => setAsked(false)}
+      >
+        <TextLink to="/terms" wide>
+          Terms
+        </TextLink>
+      </QuestionDialog>
+      <ToastList />
+    </main>
+  );
+}
+
+// One button keeps the outline of the keyboard focus and one hides it: the check of the outline has to find the second.
+function HiddenOutline() {
+  return (
+    <main data-showcase={SHOWCASE_MARK} className={styles.page}>
+      <h1 className={styles.title}>A button that hides the focus outline</h1>
+      <div className={styles.row}>
+        <button type="button" className={styles.closeSample}>
+          Shows the outline
+        </button>
+        <button type="button" className={`${styles.closeSample} ${styles.hidesOutline}`}>
+          Hides the outline
+        </button>
+      </div>
+    </main>
+  );
+}
+
+// Twelve lines on each side of the icon: the block scrolls it right to its edge and out of sight.
+const LINES = Array.from({ length: 24 }, (_, index) => `Material ${index + 1}`);
+
+// A cloud in a block that scrolls by itself: the block, not only the screen, decides where the cloud is seen.
+function CloudInABlock() {
+  return (
+    <main data-showcase={SHOWCASE_MARK} className={styles.page}>
+      <h1 className={styles.title}>A cloud in a block that scrolls</h1>
+      <div className={styles.scroller} data-testid="block">
+        {LINES.slice(0, 12).map((line) => (
+          <p key={line}>{line}</p>
+        ))}
+        <Tooltip text="Not parsed. Parsing took too long." describes>
+          {(describedBy) => (
+            <button
+              type="button"
+              aria-label="Not parsed"
+              aria-describedby={describedBy}
+              className={styles.state}
+            >
+              <CircleX aria-hidden className={styles.icon} />
+            </button>
+          )}
+        </Tooltip>
+        {LINES.slice(12).map((line) => (
+          <p key={line}>{line}</p>
+        ))}
+      </div>
+      <div className={styles.row}>
+        <Button variant="secondary" onClick={nothing}>
+          Show all
+        </Button>
+      </div>
+    </main>
+  );
+}
+
+const SAMPLES: Record<string, () => JSX.Element> = {
+  'small-buttons': TooSmall,
+  'close-buttons': TooClose,
+  'long-texts': LongTexts,
+  'hidden-outline': HiddenOutline,
+  'cloud-in-a-block': CloudInABlock,
+};
+
+const root = document.getElementById('root')!;
+const sample = new URLSearchParams(window.location.search).get('sample');
+const Page = (sample && SAMPLES[sample]) || Showcase;
+void startI18n().finally(() =>
+  createRoot(root).render(
+    <StrictMode>
+      <QueryClientProvider client={queryClient}>
+        <MemoryRouter>
+          <Page />
+        </MemoryRouter>
+      </QueryClientProvider>
+    </StrictMode>,
+  ),
+);

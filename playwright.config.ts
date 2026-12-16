@@ -1,6 +1,7 @@
 import { defineConfig } from '@playwright/test';
 
 const PORT = 4173;
+const SHOWCASE_PORT = 4174;
 const PHONE = { width: 360, height: 740 };
 const COMPUTER = { width: 1280, height: 800 };
 
@@ -23,14 +24,24 @@ export default defineConfig({
   use: {
     baseURL: `http://localhost:${PORT}`,
     locale: 'en-US',
+    // Nothing moves on the page while a test looks at it.
+    reducedMotion: 'reduce',
     trace: 'retain-on-failure',
   },
   projects,
-  // The tests open the built application, the same files the hosting platform serves.
-  webServer: {
-    command: `npm run build && npm run preview -- --port ${PORT} --strictPort`,
-    url: `http://localhost:${PORT}`,
-    // A server that already runs on the port may be another copy of the project: the run stops instead of testing it.
-    reuseExistingServer: false,
-  },
+  webServer: [
+    {
+      // The tests open the built application, the same files the hosting platform serves.
+      command: `npm run build && npm run preview -- --port ${PORT} --strictPort`,
+      url: `http://localhost:${PORT}`,
+      // A server that already runs on the port may be another copy of the project: the run stops instead of testing it.
+      reuseExistingServer: false,
+    },
+    {
+      // The showcase of the common components exists for the tests only and is not a part of the build.
+      command: 'npm run showcase',
+      url: `http://localhost:${SHOWCASE_PORT}`,
+      reuseExistingServer: false,
+    },
+  ],
 });

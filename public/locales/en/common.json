@@ -1,27 +1,26 @@
 {
-  "productName": "ILP",
   "pageTitle": "{{page}} - ILP",
-  "loading": "Loading...",
+  "loading": "Loading…",
   "starting": "The app is starting. This takes a few minutes.",
   "skipToContent": "Skip to content",
+  "back": "Back",
+  "cancel": "Cancel",
+  "password": {
+    "show": "Show password",
+    "hide": "Hide password",
+    "rule": {
+      "min": "At least 15 characters",
+      "max": "At most 128 characters"
+    }
+  },
   "menu": {
     "label": "Sections",
-    "short": {
-      "lessons": "Lessons",
-      "students": "Students",
-      "library": "Library",
-      "today": "Today",
-      "level": "Level",
-      "profile": "Profile"
-    },
-    "full": {
-      "lessons": "Lessons",
-      "students": "Students",
-      "library": "Library",
-      "today": "Today",
-      "level": "My level",
-      "profile": "Profile and settings"
-    }
+    "lessons": "Lessons",
+    "students": "Students",
+    "library": "Library",
+    "today": "Today",
+    "level": "Level",
+    "profile": "Profile"
   },
   "language": {
     "label": "Interface language"

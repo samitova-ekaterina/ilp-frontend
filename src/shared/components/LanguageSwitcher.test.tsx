@@ -6,27 +6,51 @@ import { renderWithRequests } from '../testing/render';
 import { LANGUAGES_PATH, languages, problem, server } from '../testing/server';
 import { LanguageSwitcher } from './LanguageSwitcher';
 
-it('lists every language under its own name', async () => {
+it('offers the other of two languages under its own name and in its language', async () => {
+  renderWithRequests(<LanguageSwitcher />);
+
+  const russian = await screen.findByRole('button', { name: 'Русский' });
+
+  expect(russian).toHaveAttribute('lang', 'ru');
+  expect(screen.getAllByRole('button')).toHaveLength(1);
+  expect(screen.queryByRole('group')).not.toBeInTheDocument();
+});
+
+it('shows the interface in the language a user has chosen and then offers the first one', async () => {
+  const user = userEvent.setup();
+  renderWithRequests(<LanguageSwitcher />);
+  const russian = await screen.findByRole('button', { name: 'Русский' });
+
+  await user.click(russian);
+
+  expect(await screen.findByRole('button', { name: 'English' })).toHaveAttribute('lang', 'en');
+  expect(document.documentElement).toHaveAttribute('lang', 'ru');
+  expect(localStorage.getItem('ilp.language')).toBe('ru');
+});
+
+it('lists three languages as a group under their own names and marks the language of the interface', async () => {
+  server.use(
+    http.get(LANGUAGES_PATH, () =>
+      HttpResponse.json([...languages, { code: 'lt', name: 'Lithuanian' }]),
+    ),
+  );
   renderWithRequests(<LanguageSwitcher />);
 
   const group = await screen.findByRole('group', { name: 'Interface language' });
 
   expect(group).toBeVisible();
-  expect(screen.getByRole('button', { name: 'English' })).toHaveAttribute('lang', 'en');
-  expect(screen.getByRole('button', { name: 'Русский' })).toHaveAttribute('lang', 'ru');
-});
-
-it('marks the language the interface is shown in', async () => {
-  renderWithRequests(<LanguageSwitcher />);
-
-  const english = await screen.findByRole('button', { name: 'English' });
-
-  expect(english).toHaveAttribute('aria-pressed', 'true');
+  expect(screen.getByRole('button', { name: 'English' })).toHaveAttribute('aria-pressed', 'true');
   expect(screen.getByRole('button', { name: 'Русский' })).toHaveAttribute('aria-pressed', 'false');
+  expect(screen.getByRole('button', { name: 'Lietuvių' })).toHaveAttribute('lang', 'lt');
 });
 
-it('shows the interface in the language a person has chosen', async () => {
+it('shows the interface in the language a user has chosen in the group and marks it', async () => {
   const user = userEvent.setup();
+  server.use(
+    http.get(LANGUAGES_PATH, () =>
+      HttpResponse.json([...languages, { code: 'lt', name: 'Lithuanian' }]),
+    ),
+  );
   renderWithRequests(<LanguageSwitcher />);
   const russian = await screen.findByRole('button', { name: 'Русский' });
 
@@ -36,7 +60,15 @@ it('shows the interface in the language a person has chosen', async () => {
   expect(screen.getByRole('button', { name: 'Русский' })).toHaveAttribute('aria-pressed', 'true');
   expect(screen.getByRole('button', { name: 'English' })).toHaveAttribute('aria-pressed', 'false');
   expect(document.documentElement).toHaveAttribute('lang', 'ru');
-  expect(localStorage.getItem('ilp.language')).toBe('ru');
+});
+
+it('shows nothing when there is one language and nothing to change to', async () => {
+  server.use(http.get(LANGUAGES_PATH, () => HttpResponse.json([languages[0]])));
+
+  const { container } = renderWithRequests(<LanguageSwitcher />);
+
+  await waitFor(() => expect(container).toBeEmptyDOMElement());
+  expect(screen.queryByRole('status')).not.toBeInTheDocument();
 });
 
 it('tells that the list is loading until the server answers', async () => {
@@ -49,8 +81,8 @@ it('tells that the list is loading until the server answers', async () => {
 
   renderWithRequests(<LanguageSwitcher />);
 
-  expect(screen.getByRole('status')).toHaveTextContent('Loading...');
-  expect(await screen.findByRole('button', { name: 'English' })).toBeVisible();
+  expect(screen.getByRole('status')).toHaveTextContent('Loading…');
+  expect(await screen.findByRole('button', { name: 'Русский' })).toBeVisible();
   expect(screen.queryByRole('status')).not.toBeInTheDocument();
 });
 

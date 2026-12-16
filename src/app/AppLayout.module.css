@@ -4,7 +4,7 @@
   inset-block-start: var(--space-8);
   inset-inline-start: var(--space-8);
   padding: var(--space-8) var(--space-16);
-  border-radius: var(--radius);
+  border-radius: var(--radius-control);
   background: var(--color-surface);
   color: var(--color-primary);
   transform: translateY(-200%);
@@ -20,6 +20,11 @@
   min-height: 100dvh;
 }
 
+/* A page without the menu has nothing under the place of the main button at the bottom of the screen. */
+.shell:not(:has(> nav)) {
+  --bottom-menu-height: 0px;
+}
+
 .content {
   display: flex;
   flex: 1;
@@ -27,21 +32,25 @@
   min-width: 0;
 }
 
+/* A column, so that the place of the main button can stand at the bottom of a short page. */
 .main {
+  display: flex;
   flex: 1;
-  padding: var(--space-16);
+  flex-direction: column;
+  padding: var(--page-padding-block) var(--page-padding-inline);
 }
 
 .main:focus {
   outline: none;
 }
 
-@media (min-width: 1024px) {
+@media (min-width: 768px) {
   .shell {
     flex-direction: row;
   }
 
-  .main {
-    padding: var(--space-32) var(--space-40);
+  /* The messages at the top stand over the content, to the right of the side menu. */
+  .shell:has(> nav) {
+    --side-menu-width: var(--menu-width);
   }
 }

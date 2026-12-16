@@ -3,10 +3,10 @@ import { LanguageSwitcher } from '../../../shared/components/LanguageSwitcher';
 import { PageHeading } from '../../../shared/components/PageHeading';
 
 export default function ProfilePage() {
-  const { t } = useTranslation('profile');
+  const { t } = useTranslation();
   return (
     <>
-      <PageHeading>{t('title')}</PageHeading>
+      <PageHeading>{t('menu.profile')}</PageHeading>
       <LanguageSwitcher />
     </>
   );

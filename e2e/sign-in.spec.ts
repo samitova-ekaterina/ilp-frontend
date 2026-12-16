@@ -12,24 +12,18 @@ test.describe('a guest', () => {
     await expect(page.getByRole('navigation')).toHaveCount(0);
   });
 
-  test('a person chooses Russian on the sign-in page and reads the page in Russian', async ({
+  test('a user chooses Russian on the sign-in page and reads the page in Russian', async ({
     page,
   }) => {
     await page.goto('/sign-in');
-    const languages = page.getByRole('group', { name: 'Interface language' });
-    await expect(languages.getByRole('button', { name: 'English' })).toHaveAttribute(
-      'aria-pressed',
-      'true',
-    );
+    const russian = page.getByRole('button', { name: 'Русский' });
+    await expect(russian).toHaveAttribute('lang', 'ru');
 
-    await languages.getByRole('button', { name: 'Русский' }).click();
+    await russian.click();
 
     await expect(page.getByRole('heading', { level: 1, name: 'Вход' })).toBeVisible();
     await expect(page.locator('html')).toHaveAttribute('lang', 'ru');
-    await expect(page.getByRole('button', { name: 'Русский' })).toHaveAttribute(
-      'aria-pressed',
-      'true',
-    );
+    await expect(page.getByRole('button', { name: 'English' })).toHaveAttribute('lang', 'en');
   });
 
   test('a guest who opens a closed page gets to the sign-in page', async ({ page }) => {
@@ -56,7 +50,7 @@ test.describe('a learner', () => {
   test('a learner who opens a page of a teacher gets to the daily queue', async ({ page }) => {
     await page.goto('/students');
 
-    await expect(page.getByRole('heading', { level: 1, name: 'Daily queue' })).toBeVisible();
+    await expect(page.getByRole('heading', { level: 1, name: 'Today' })).toBeVisible();
     await expect(page).toHaveURL(/\/today$/);
     await expect(
       page.getByRole('navigation', { name: 'Sections' }).getByRole('link', { name: 'Lessons' }),
@@ -68,7 +62,7 @@ test.describe('a learner', () => {
   }) => {
     await page.goto('/Students/7');
 
-    await expect(page.getByRole('heading', { level: 1, name: 'Daily queue' })).toBeVisible();
+    await expect(page.getByRole('heading', { level: 1, name: 'Today' })).toBeVisible();
     await expect(page).toHaveURL(/\/today$/);
   });
 });

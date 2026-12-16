@@ -1,0 +1,76 @@
+/* The list spans the whole field, so its open list is as wide as the field; the arrow stands over it. */
+.select {
+  padding: 0 calc(var(--space-14) * 2 + var(--icon-size)) 0 var(--space-14);
+  appearance: none;
+  cursor: pointer;
+}
+
+.arrow {
+  position: absolute;
+  right: var(--space-14);
+  width: var(--icon-size);
+  height: var(--icon-size);
+  color: var(--color-text-weak-on-surface);
+  pointer-events: none;
+}
+
+/* Where the browser lets a page style the open list, it follows the design; elsewhere the system draws it. */
+@supports (appearance: base-select) {
+  .select,
+  .select::picker(select) {
+    appearance: base-select;
+  }
+
+  .select {
+    display: flex;
+    align-items: center;
+  }
+
+  .select::picker-icon {
+    display: none;
+  }
+
+  /* Under the field and as wide as its frame, as on the design; above the field only when there is no room below. */
+  .select::picker(select) {
+    position-try-order: normal;
+    min-inline-size: calc(anchor-size(self-inline) + 2 * var(--line-width-field));
+    margin: var(--space-6) 0 var(--space-6) calc(-1 * var(--line-width-field));
+    padding: var(--space-6);
+    border: var(--line-width) solid var(--color-line);
+    border-radius: var(--radius-control);
+    background: var(--color-surface);
+    box-shadow: var(--shadow-list);
+  }
+
+  .select option {
+    min-height: var(--control-height);
+    padding: 0 var(--space-12);
+    border-radius: var(--radius-option);
+  }
+
+  .select option:hover {
+    background: var(--color-surface-muted);
+  }
+
+  /* The frame of the focus stays inside the option, so it does not cover the options next to it. */
+  .select option:focus-visible {
+    outline-offset: calc(-1 * var(--line-width-focus));
+  }
+
+  .select option:checked {
+    background: var(--color-tint);
+    color: var(--color-primary);
+    font-weight: var(--font-weight-semibold);
+  }
+
+  .select option::checkmark {
+    order: 1;
+    width: var(--icon-size-chosen);
+    height: var(--icon-size-chosen);
+    margin-left: auto;
+    background: var(--color-primary);
+    content: '';
+    mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2.4' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M20 6 9 17l-5-5'/%3E%3C/svg%3E")
+      center / contain no-repeat;
+  }
+}

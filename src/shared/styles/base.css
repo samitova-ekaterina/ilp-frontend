@@ -9,13 +9,23 @@ body {
   background: var(--color-ground);
   color: var(--color-text-on-ground);
   font-family: var(--font-body);
-  font-size: var(--font-size-label);
+  font-size: var(--font-size-text);
   font-weight: var(--font-weight-regular);
   line-height: var(--line-height-text);
+  /* A word longer than its box, as the name of a file, breaks at the edge instead of going out of it. */
+  overflow-wrap: break-word;
 }
 
 p {
   margin: 0;
+}
+
+a {
+  color: var(--color-primary);
+}
+
+a:hover {
+  color: var(--color-primary-hover);
 }
 
 button,
@@ -24,6 +34,6 @@ select {
 }
 
 :focus-visible {
-  outline: var(--line-width-strong) solid var(--color-primary);
+  outline: var(--line-width-focus) solid var(--color-text-on-ground);
   outline-offset: var(--focus-offset);
 }

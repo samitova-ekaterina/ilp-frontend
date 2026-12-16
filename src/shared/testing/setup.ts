@@ -9,6 +9,19 @@ import { server } from './server';
 // A slow machine gets time to draw a page; a fast one does not wait: the tests go on as soon as the page is there.
 configure({ asyncUtilTimeout: 2000 });
 
+// jsdom has no showModal and close of a window; the stand-in sets and takes away the open attribute, as a browser does.
+if (!('showModal' in HTMLDialogElement.prototype)) {
+  Object.assign(HTMLDialogElement.prototype, {
+    showModal(this: HTMLDialogElement) {
+      this.setAttribute('open', '');
+    },
+    close(this: HTMLDialogElement) {
+      this.removeAttribute('open');
+      this.dispatchEvent(new Event('close'));
+    },
+  });
+}
+
 let unpreparedRequests: string[] = [];
 
 beforeAll(async () => {
@@ -24,12 +37,12 @@ beforeAll(async () => {
 afterEach(async () => {
   cleanup();
   server.resetHandlers();
-  // What one test has put into the browser does not reach the next test: the remembered language and the cookies.
+  // What one test has put into the browser does not reach the next test: the remembered language, the cookies, the messages and their timers.
   localStorage.clear();
   for (const cookie of document.cookie.split('; ')) {
     document.cookie = `${cookie.split('=')[0]}=; Max-Age=0; Path=/`;
   }
-  useToasts.setState({ toasts: [] });
+  useToasts.getState().clear();
   await i18n.changeLanguage('en');
   // A request no test has prepared an answer for fails the test, also a test that expects a failure of the network.
   const unprepared = unpreparedRequests;

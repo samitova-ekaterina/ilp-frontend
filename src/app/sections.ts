@@ -1,50 +1,19 @@
 import type { LucideIcon } from 'lucide-react';
-import { BookOpen, CalendarDays, ChartNoAxesColumn, List, User, Users } from 'lucide-react';
+import { Book, Calendar, ChartNoAxesColumn, UserRound, UsersRound } from 'lucide-react';
 import { type Role, ROLES } from '../shared/models/role';
 
 export type Section = {
   path: string;
-  short: string;
-  full: string;
+  title: string;
   icon: LucideIcon;
 };
 
-const lessons: Section = {
-  path: '/lessons',
-  short: 'menu.short.lessons',
-  full: 'menu.full.lessons',
-  icon: CalendarDays,
-};
-const students: Section = {
-  path: '/students',
-  short: 'menu.short.students',
-  full: 'menu.full.students',
-  icon: Users,
-};
-const library: Section = {
-  path: '/library',
-  short: 'menu.short.library',
-  full: 'menu.full.library',
-  icon: BookOpen,
-};
-const today: Section = {
-  path: '/today',
-  short: 'menu.short.today',
-  full: 'menu.full.today',
-  icon: List,
-};
-const level: Section = {
-  path: '/level',
-  short: 'menu.short.level',
-  full: 'menu.full.level',
-  icon: ChartNoAxesColumn,
-};
-const profile: Section = {
-  path: '/profile',
-  short: 'menu.short.profile',
-  full: 'menu.full.profile',
-  icon: User,
-};
+const lessons: Section = { path: '/lessons', title: 'menu.lessons', icon: Calendar };
+const students: Section = { path: '/students', title: 'menu.students', icon: UsersRound };
+const library: Section = { path: '/library', title: 'menu.library', icon: Book };
+const today: Section = { path: '/today', title: 'menu.today', icon: Calendar };
+const level: Section = { path: '/level', title: 'menu.level', icon: ChartNoAxesColumn };
+const profile: Section = { path: '/profile', title: 'menu.profile', icon: UserRound };
 
 export const MENU: Record<Role, readonly Section[]> = {
   teacher: [lessons, students, library, profile],

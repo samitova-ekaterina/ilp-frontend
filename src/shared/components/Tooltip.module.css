@@ -1,0 +1,42 @@
+.anchor {
+  position: relative;
+  display: inline-flex;
+}
+
+/* The space above the cloud belongs to it: the pointer crosses it to the cloud and the cloud stays. */
+.cloud {
+  position: absolute;
+  z-index: 1;
+  inset-block-start: 100%;
+  inset-inline-end: 0;
+  padding-block-start: var(--space-4);
+  /* Tooltip.tsx measures the shift that keeps the cloud inside the screen. */
+  translate: var(--tooltip-shift, 0px);
+}
+
+/* Tooltip.tsx sets it where the screen has no room under the element; the space under the cloud is its own then. */
+.cloud[data-above] {
+  inset-block: auto 100%;
+  padding-block: 0 var(--space-4);
+}
+
+/* Tooltip.tsx sets it while the element is out of sight: the cloud stays open and read, but unseen. */
+.cloud[data-out] {
+  visibility: hidden;
+}
+
+.bubble {
+  display: block;
+  width: max-content;
+  max-width: min(var(--tooltip-width), 100vw - 2 * var(--space-16));
+  padding: var(--space-6) var(--space-10);
+  border: var(--line-width) solid var(--color-border);
+  border-radius: var(--radius-tooltip);
+  background: var(--color-ground);
+  box-shadow: var(--shadow-tooltip);
+  color: var(--color-text-on-ground);
+  font-size: var(--font-size-text);
+  font-weight: var(--font-weight-regular);
+  line-height: var(--line-height-note);
+  text-align: start;
+}

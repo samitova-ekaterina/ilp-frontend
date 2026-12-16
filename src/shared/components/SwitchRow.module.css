@@ -1,0 +1,53 @@
+.row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-10);
+  width: 100%;
+  min-height: var(--row-height);
+  padding: 0 var(--space-12) 0 var(--space-16);
+  border: 0;
+  background: transparent;
+  color: var(--color-text-on-surface);
+  font-size: var(--font-size-text);
+  line-height: var(--line-height-title);
+  text-align: start;
+  cursor: pointer;
+}
+
+.card {
+  min-height: var(--switch-card-height);
+  padding: var(--space-6) var(--space-12) var(--space-6) var(--space-16);
+  border: var(--line-width) solid var(--color-line);
+  border-radius: var(--radius-card);
+  background: var(--color-surface);
+  box-shadow: var(--shadow-card);
+  font-weight: var(--font-weight-medium);
+}
+
+.track {
+  display: flex;
+  flex-shrink: 0;
+  align-items: center;
+  justify-content: flex-start;
+  width: var(--switch-width);
+  height: var(--switch-height);
+  padding: 0 var(--space-2);
+  border: var(--line-width) solid var(--color-border);
+  border-radius: var(--radius-full);
+  background: var(--color-switch-off);
+}
+
+.row[aria-checked='true'] .track {
+  justify-content: flex-end;
+  border-color: var(--color-primary);
+  background: var(--color-primary);
+}
+
+.knob {
+  width: var(--switch-knob-size);
+  height: var(--switch-knob-size);
+  border-radius: var(--radius-full);
+  background: var(--color-surface);
+  box-shadow: var(--shadow-switch-knob);
+}
