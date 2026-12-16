@@ -27,14 +27,14 @@ export function opensAbove(
   return bottomUnder > area.bottom && topOfElement - cloudHeight >= area.top;
 }
 
-// The screen 16 px inside its edges, cut by every block around the element that hides what goes out of it.
-export function visibleArea(element: Element): Area {
+// The screen `edge` px inside its edges, cut by every block around the element that hides what goes out of it.
+export function visibleArea(element: Element, edge = SCREEN_EDGE): Area {
   const screen = document.documentElement;
   const area = {
-    top: SCREEN_EDGE,
-    right: screen.clientWidth - SCREEN_EDGE,
-    bottom: screen.clientHeight - SCREEN_EDGE,
-    left: SCREEN_EDGE,
+    top: edge,
+    right: screen.clientWidth - edge,
+    bottom: screen.clientHeight - edge,
+    left: edge,
   };
   for (
     let block = element.parentElement;
@@ -55,6 +55,13 @@ export function visibleArea(element: Element): Area {
     }
   }
   return area;
+}
+
+// Whether any part of the box shows in the area: an element out of sight takes its cloud out of sight too.
+export function isSeen(box: Area, area: Area): boolean {
+  return (
+    box.bottom > area.top && box.top < area.bottom && box.right > area.left && box.left < area.right
+  );
 }
 
 type TooltipProps = {
@@ -95,16 +102,16 @@ export function Tooltip({ text, describes = false, children }: TooltipProps) {
       element.style.setProperty('--tooltip-shift', '0px');
       element.removeAttribute('data-above');
       const under = element.getBoundingClientRect();
+      const anchor = element.parentElement!;
+      const around = anchor.getBoundingClientRect();
       const area = visibleArea(element);
-      const above = opensAbove(
-        under.height,
-        under.bottom,
-        element.parentElement!.getBoundingClientRect().top,
-        area,
+      element.toggleAttribute(
+        'data-above',
+        opensAbove(under.height, under.bottom, around.top, area),
       );
-      element.toggleAttribute('data-above', above);
       const { left, right } = element.getBoundingClientRect();
       element.style.setProperty('--tooltip-shift', `${shiftInside(left, right, area)}px`);
+      element.toggleAttribute('data-out', !isSeen(around, visibleArea(anchor, 0)));
     };
     place();
     // While the cloud is open, a scroll of the page or of any block around it and a change of the window move its element.

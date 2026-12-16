@@ -1,4 +1,4 @@
-import type { Page } from '@playwright/test';
+import type { Locator, Page } from '@playwright/test';
 import { readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { expect, test } from './app.ts';
@@ -344,28 +344,40 @@ test('an open cloud moves above or under its element as the page scrolls and the
   await expectTheCloud('above', 303);
 });
 
-test('a cloud in a block that scrolls opens above or under its element where the block shows all of it', async ({
-  page,
-}) => {
+// Opens the sample of a cloud in a block, the keyboard focus on the icon and its cloud open.
+async function openTheCloudInABlock(page: Page) {
   await openTheShowcase(page, 'cloud-in-a-block');
-  const block = page.getByTestId('block');
-  const icon = page.getByRole('button', { name: 'Not parsed' });
-  const cloud = page.getByText('Not parsed. Parsing took too long.');
   // Firefox puts a block that scrolls into the order of Tab before its content, so the way to the icon is from the button after it.
   await page.getByRole('button', { name: 'Show all' }).focus();
   await page.keyboard.press('Shift+Tab');
+  const icon = page.getByRole('button', { name: 'Not parsed' });
+  const cloud = page.getByText('Not parsed. Parsing took too long.');
   await expect(icon).toBeFocused();
   await expect(cloud).toBeVisible();
+  return { block: page.getByTestId('block'), icon, cloud };
+}
 
-  // Scrolls the block itself until the icon stands 3 px from its bottom or its top.
-  const bringTheIconTo = async (edge: 'bottom' | 'top') => {
-    await block.evaluate((element, edge) => {
+// Scrolls the block itself until the icon stands 3 px inside its bottom or its top, and gives the gap the browser left.
+async function bringTheIconTo(block: Locator, edge: 'bottom' | 'top'): Promise<number> {
+  return block.evaluate((element, edge) => {
+    const icon = element.querySelector('[aria-label="Not parsed"]')!;
+    const inner = () => {
       const box = element.getBoundingClientRect();
-      const place = element.querySelector('[aria-label="Not parsed"]')!.getBoundingClientRect();
-      element.scrollTop +=
-        edge === 'bottom' ? place.bottom - (box.bottom - 3) : place.top - (box.top + 3);
-    }, edge);
-  };
+      const top = box.top + element.clientTop;
+      return { top, bottom: top + element.clientHeight };
+    };
+    const place = icon.getBoundingClientRect();
+    element.scrollTop +=
+      edge === 'bottom' ? place.bottom - (inner().bottom - 3) : place.top - (inner().top + 3);
+    const after = icon.getBoundingClientRect();
+    return edge === 'bottom' ? inner().bottom - after.bottom : after.top - inner().top;
+  }, edge);
+}
+
+test('a cloud in a block that scrolls opens above or under its element where the block shows all of it', async ({
+  page,
+}) => {
+  const { block, icon, cloud } = await openTheCloudInABlock(page);
   const expectTheCloud = async (where: 'under' | 'above') => {
     await expect(async () => {
       const place = (await icon.boundingBox())!;
@@ -383,11 +395,52 @@ test('a cloud in a block that scrolls opens above or under its element where the
     await expect(icon).toBeFocused();
   };
 
-  await bringTheIconTo('bottom');
+  // WebKit scrolls by whole pixels, so the gap is 3 px give or take 1.
+  expect(Math.abs((await bringTheIconTo(block, 'bottom')) - 3)).toBeLessThanOrEqual(1);
   await expectTheCloud('above');
 
-  await bringTheIconTo('top');
+  expect(Math.abs((await bringTheIconTo(block, 'top')) - 3)).toBeLessThanOrEqual(1);
   await expectTheCloud('under');
+});
+
+test('a cloud waits unseen while its element is out of the block and shows again when it comes back', async ({
+  page,
+}) => {
+  const { block, icon, cloud } = await openTheCloudInABlock(page);
+  const scrollTheBlockBy = (by: number) =>
+    block.evaluate((element, by) => {
+      element.scrollTop += by;
+    }, by);
+  const expectTheCloudUnseen = async () => {
+    await expect(icon).not.toBeInViewport();
+    await expect(cloud).toBeHidden();
+    await expect(icon).toBeFocused();
+    await expect(icon).toHaveAccessibleDescription('Not parsed. Parsing took too long.');
+  };
+
+  // From 3 px inside an edge, 53 px more take the icon, 48 px high, wholly past it.
+  await bringTheIconTo(block, 'bottom');
+  await expect(cloud).toBeVisible();
+  await scrollTheBlockBy(-53);
+  await expectTheCloudUnseen();
+  await scrollTheBlockBy(53);
+  await expect(cloud).toBeVisible();
+
+  await bringTheIconTo(block, 'top');
+  await expect(cloud).toBeVisible();
+  await scrollTheBlockBy(53);
+  await expectTheCloudUnseen();
+  await scrollTheBlockBy(-53);
+  await expect(cloud).toBeVisible();
+
+  await page.keyboard.press('Escape');
+  await expect(cloud).toBeHidden();
+  await scrollTheBlockBy(-10);
+  // A browser sends the event of a scroll at its next frame, so the check waits two frames.
+  await page.evaluate(
+    () => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done))),
+  );
+  await expect(cloud).toBeHidden();
 });
 
 test('the showcase has no accessibility errors, also with both messages and a cloud shown', async ({

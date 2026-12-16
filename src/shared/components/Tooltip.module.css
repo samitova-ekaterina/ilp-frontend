@@ -20,6 +20,11 @@
   padding-block: 0 var(--space-4);
 }
 
+/* Tooltip.tsx sets it while the element is out of sight: the cloud stays open and read, but unseen. */
+.cloud[data-out] {
+  visibility: hidden;
+}
+
 .bubble {
   display: block;
   width: max-content;

@@ -1,7 +1,7 @@
 import { fireEvent, render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, expect, it, vi } from 'vitest';
-import { type Area, opensAbove, shiftInside, Tooltip, visibleArea } from './Tooltip';
+import { type Area, isSeen, opensAbove, shiftInside, Tooltip, visibleArea } from './Tooltip';
 
 afterEach(() => {
   vi.restoreAllMocks();
@@ -194,6 +194,37 @@ it('moves an open cloud above its element when the window becomes too low for it
   expect(cloud.closest('[role="tooltip"]')).toHaveAttribute('data-above');
 });
 
+it('hides an open cloud while its element is out of the screen and shows it when the element comes back', async () => {
+  const where = placeOnAScreen(600);
+  const user = userEvent.setup();
+  const { icon, cloud } = renderTheIconOfAState();
+  await user.hover(icon);
+  const place = cloud.closest('[role="tooltip"]')!;
+  expect(place).not.toHaveAttribute('data-out');
+
+  where.top = 700;
+  fireEvent.scroll(window);
+
+  expect(place).toHaveAttribute('data-out');
+
+  where.top = 400;
+  fireEvent.scroll(window);
+
+  expect(place).not.toHaveAttribute('data-out');
+});
+
+it('keeps the cloud of an element still seen at the very edge of the screen', async () => {
+  const where = placeOnAScreen(600);
+  const user = userEvent.setup();
+  const { icon, cloud } = renderTheIconOfAState();
+  await user.hover(icon);
+
+  where.top = 590;
+  fireEvent.scroll(window);
+
+  expect(cloud.closest('[role="tooltip"]')).not.toHaveAttribute('data-out');
+});
+
 it('leaves a closed cloud as it is when the page scrolls and the window changes', async () => {
   const where = placeOnAScreen(600);
   const user = userEvent.setup();
@@ -263,6 +294,41 @@ it.each([
   },
 );
 
+// A box 48 by 48 px, as the element, against the whole screen 360 by 740 px.
+const WHOLE_SCREEN: Area = { top: 0, right: 360, bottom: 740, left: 0 };
+
+it.each([
+  ['stands inside the area', { top: 400, right: 148, bottom: 448, left: 100 }, true],
+  [
+    'shows 1 px of itself at the bottom of the area',
+    { top: 739, right: 148, bottom: 787, left: 100 },
+    true,
+  ],
+  [
+    'touches the bottom of the area from outside',
+    { top: 740, right: 148, bottom: 788, left: 100 },
+    false,
+  ],
+  [
+    'touches the top of the area from outside',
+    { top: -48, right: 148, bottom: 0, left: 100 },
+    false,
+  ],
+  [
+    'shows 1 px of itself at the top of the area',
+    { top: -47, right: 148, bottom: 1, left: 100 },
+    true,
+  ],
+  ['stands past the left edge of the area', { top: 400, right: 0, bottom: 448, left: -48 }, false],
+  [
+    'stands past the right edge of the area',
+    { top: 400, right: 408, bottom: 448, left: 360 },
+    false,
+  ],
+])('tells whether a box that %s is seen', (_, box, seen) => {
+  expect(isSeen(box, WHOLE_SCREEN)).toBe(seen);
+});
+
 function aScreen360By740() {
   vi.spyOn(document.documentElement, 'clientWidth', 'get').mockReturnValue(360);
   vi.spyOn(document.documentElement, 'clientHeight', 'get').mockReturnValue(740);
@@ -301,6 +367,17 @@ function renderInABlock(overflowX: string, overflowY: string) {
   });
   return screen.getByTestId('element');
 }
+
+it('sees the whole screen, edges included, where the element itself is seen', () => {
+  aScreen360By740();
+  render(
+    <div>
+      <span data-testid="element" />
+    </div>,
+  );
+
+  expect(visibleArea(screen.getByTestId('element'), 0)).toEqual(WHOLE_SCREEN);
+});
 
 it('cuts the part of the screen to the inside of a block around the element that scrolls', () => {
   const element = renderInABlock('auto', 'auto');

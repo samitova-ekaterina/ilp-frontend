@@ -433,7 +433,8 @@ function HiddenOutline() {
   );
 }
 
-const LINES = Array.from({ length: 12 }, (_, index) => `Material ${index + 1}`);
+// Twelve lines on each side of the icon: the block scrolls it right to its edge and out of sight.
+const LINES = Array.from({ length: 24 }, (_, index) => `Material ${index + 1}`);
 
 // A cloud in a block that scrolls by itself: the block, not only the screen, decides where the cloud is seen.
 function CloudInABlock() {
@@ -441,7 +442,7 @@ function CloudInABlock() {
     <main data-showcase={SHOWCASE_MARK} className={styles.page}>
       <h1 className={styles.title}>A cloud in a block that scrolls</h1>
       <div className={styles.scroller} data-testid="block">
-        {LINES.slice(0, 6).map((line) => (
+        {LINES.slice(0, 12).map((line) => (
           <p key={line}>{line}</p>
         ))}
         <Tooltip text="Not parsed. Parsing took too long." describes>
@@ -456,7 +457,7 @@ function CloudInABlock() {
             </button>
           )}
         </Tooltip>
-        {LINES.slice(6).map((line) => (
+        {LINES.slice(12).map((line) => (
           <p key={line}>{line}</p>
         ))}
       </div>
