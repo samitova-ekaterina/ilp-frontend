@@ -1,3 +1,4 @@
+import * as prettier from 'prettier';
 import stylelint from 'stylelint';
 import { expect, it } from 'vitest';
 
@@ -60,9 +61,20 @@ it.each([
       'declaration-property-value-disallowed-list',
     ],
   ],
-  ['box-shadow: 0 0 calc(8px) var(--color-primary)', ['declaration-property-unit-disallowed-list']],
+  [
+    'box-shadow: 0 0 calc(8px) var(--color-primary)',
+    ['declaration-property-unit-disallowed-list', 'declaration-property-value-disallowed-list'],
+  ],
   ['font-weight: calc(700)', ['declaration-property-value-disallowed-list']],
   ['line-height: calc(24 / 16)', ['declaration-property-value-disallowed-list']],
+  [
+    'font: calc(700) var(--font-size-text) var(--font-body)',
+    ['declaration-property-value-disallowed-list'],
+  ],
+  [
+    'font: var(--font-size-text)/calc(24 / 16) var(--font-body)',
+    ['declaration-property-value-disallowed-list'],
+  ],
 ])('fails %s, a value written past the style values', async (declaration, broken) => {
   const rules = await rulesBrokenBy(`.sample {\n  ${declaration};\n}\n`);
 
@@ -75,4 +87,18 @@ it('passes a style value that calc() multiplies by a number', async () => {
   );
 
   expect(rules).toEqual([]);
+});
+
+it('passes a calc() of style values also as Prettier writes it on several lines', async () => {
+  const filepath = 'src/shared/components/Sample.module.css';
+  const oneLine =
+    '.sample {\n  padding-bottom: calc(var(--bottom-menu-height) + var(--page-padding-block) + var(--button-height-large));\n}\n';
+  const formatted = await prettier.format(oneLine, {
+    ...(await prettier.resolveConfig(filepath)),
+    filepath,
+  });
+
+  expect(formatted).toContain('calc(\n');
+  expect(await rulesBrokenBy(oneLine)).toEqual([]);
+  expect(await rulesBrokenBy(formatted)).toEqual([]);
 });

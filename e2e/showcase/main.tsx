@@ -433,11 +433,48 @@ function HiddenOutline() {
   );
 }
 
+const LINES = Array.from({ length: 12 }, (_, index) => `Material ${index + 1}`);
+
+// A cloud in a block that scrolls by itself: the block, not only the screen, decides where the cloud is seen.
+function CloudInABlock() {
+  return (
+    <main data-showcase={SHOWCASE_MARK} className={styles.page}>
+      <h1 className={styles.title}>A cloud in a block that scrolls</h1>
+      <div className={styles.scroller} data-testid="block">
+        {LINES.slice(0, 6).map((line) => (
+          <p key={line}>{line}</p>
+        ))}
+        <Tooltip text="Not parsed. Parsing took too long." describes>
+          {(describedBy) => (
+            <button
+              type="button"
+              aria-label="Not parsed"
+              aria-describedby={describedBy}
+              className={styles.state}
+            >
+              <CircleX aria-hidden className={styles.icon} />
+            </button>
+          )}
+        </Tooltip>
+        {LINES.slice(6).map((line) => (
+          <p key={line}>{line}</p>
+        ))}
+      </div>
+      <div className={styles.row}>
+        <Button variant="secondary" onClick={nothing}>
+          Show all
+        </Button>
+      </div>
+    </main>
+  );
+}
+
 const SAMPLES: Record<string, () => JSX.Element> = {
   'small-buttons': TooSmall,
   'close-buttons': TooClose,
   'long-texts': LongTexts,
   'hidden-outline': HiddenOutline,
+  'cloud-in-a-block': CloudInABlock,
 };
 
 const root = document.getElementById('root')!;

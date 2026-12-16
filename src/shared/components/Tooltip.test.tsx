@@ -1,7 +1,7 @@
 import { fireEvent, render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, expect, it, vi } from 'vitest';
-import { opensAbove, shiftInsideTheScreen, Tooltip } from './Tooltip';
+import { type Area, opensAbove, shiftInside, Tooltip, visibleArea } from './Tooltip';
 
 afterEach(() => {
   vi.restoreAllMocks();
@@ -209,36 +209,107 @@ it('leaves a closed cloud as it is when the page scrolls and the window changes'
   expect(cloud.closest('[role="tooltip"]')).not.toHaveAttribute('data-above');
 });
 
-it.each([
-  ['fits where it stands', 100, 300, 0],
-  ['goes over the left edge', 4, 204, 12],
-  ['comes nearer than 16 to the left edge', 15, 215, 1],
-  ['stands right at 16 from the left edge', 16, 216, 0],
-  ['goes over the right edge', 170, 380, -36],
-  ['comes nearer than 16 to the right edge', 100, 345, -1],
-  ['stands right at 16 from the right edge', 100, 344, 0],
-])('moves a cloud that %s inside the screen 360 px wide', (_, left, right, shift) => {
-  expect(shiftInsideTheScreen(left, right, 360)).toBe(shift);
-});
+// A phone screen 360 by 740 px seen 16 px inside its edges, and a block in it that hides what goes out of it.
+const SCREEN: Area = { top: 16, right: 344, bottom: 724, left: 16 };
+const BLOCK: Area = { top: 163, right: 297, bottom: 577, left: 17 };
 
 it.each([
-  ['has room under the element', 60, 500, 440, 740, false],
-  ['stands right at 16 from the bottom under the element', 60, 724, 664, 740, false],
+  ['fits where it stands', 100, 300, SCREEN, 0],
+  ['goes over the left edge of the screen', 4, 204, SCREEN, 12],
+  ['comes nearer than 16 to the left edge of the screen', 15, 215, SCREEN, 1],
+  ['stands right at 16 from the left edge of the screen', 16, 216, SCREEN, 0],
+  ['goes over the right edge of the screen', 170, 380, SCREEN, -36],
+  ['comes nearer than 16 to the right edge of the screen', 100, 345, SCREEN, -1],
+  ['stands right at 16 from the right edge of the screen', 100, 344, SCREEN, 0],
+  ['goes over the left edge of a block that hides it', -163, 87, BLOCK, 180],
+  ['goes over the right edge of a block that hides it', 60, 310, BLOCK, -13],
+  ['stands right at the edges of a block', 17, 267, BLOCK, 0],
+])(
+  'moves a cloud that %s inside the part of the screen where it is seen',
+  (_, left, right, area, shift) => {
+    expect(shiftInside(left, right, area)).toBe(shift);
+  },
+);
+
+it.each([
+  ['has room under the element', 60, 500, 440, SCREEN, false],
   [
-    'comes nearer than 16 to the bottom under the element and has room above',
+    'stands right at 16 from the bottom of the screen under the element',
+    60,
+    724,
+    664,
+    SCREEN,
+    false,
+  ],
+  [
+    'comes nearer than 16 to the bottom of the screen under the element and has room above',
     60,
     725,
     665,
-    740,
+    SCREEN,
     true,
   ],
-  ['goes over the bottom and has room above', 60, 800, 740, 740, true],
-  ['has room neither under nor above the element', 60, 120, 70, 100, false],
-  ['stands right at 16 from the top above the element', 60, 725, 76, 740, true],
-  ['comes nearer than 16 to the top above the element', 60, 725, 75, 740, false],
+  ['goes over the bottom of the screen and has room above', 60, 800, 740, SCREEN, true],
+  ['has room neither under nor above the element', 60, 120, 70, { ...SCREEN, bottom: 84 }, false],
+  ['stands right at 16 from the top of the screen above the element', 60, 725, 76, SCREEN, true],
+  ['comes nearer than 16 to the top of the screen above the element', 60, 725, 75, SCREEN, false],
+  ['goes out of the bottom of a block and has room above in the block', 64, 638, 526, BLOCK, true],
+  ['has room under the element inside a block', 64, 500, 384, BLOCK, false],
+  ['has room neither under nor above the element inside a block', 64, 638, 200, BLOCK, false],
 ])(
   'tells whether a cloud that %s opens above it',
-  (_, height, bottomUnder, topOfElement, screenHeight, above) => {
-    expect(opensAbove(height, bottomUnder, topOfElement, screenHeight)).toBe(above);
+  (_, height, bottomUnder, topOfElement, area, above) => {
+    expect(opensAbove(height, bottomUnder, topOfElement, area)).toBe(above);
   },
 );
+
+function aScreen360By740() {
+  vi.spyOn(document.documentElement, 'clientWidth', 'get').mockReturnValue(360);
+  vi.spyOn(document.documentElement, 'clientHeight', 'get').mockReturnValue(740);
+}
+
+it('sees the whole screen 16 px inside its edges where no block around the element hides what goes out of it', () => {
+  aScreen360By740();
+  render(
+    <div>
+      <span data-testid="element" />
+    </div>,
+  );
+
+  expect(visibleArea(screen.getByTestId('element'))).toEqual(SCREEN);
+});
+
+// jsdom does not spread the shorthand overflow into its two longhands, so the test sets them itself.
+function renderInABlock(overflowX: string, overflowY: string) {
+  aScreen360By740();
+  render(
+    <div data-testid="block">
+      <p>
+        <span data-testid="element" />
+      </p>
+    </div>,
+  );
+  const block = screen.getByTestId('block');
+  block.style.overflowX = overflowX;
+  block.style.overflowY = overflowY;
+  vi.spyOn(block, 'getBoundingClientRect').mockReturnValue({ top: 162, left: 16 } as DOMRect);
+  Object.defineProperties(block, {
+    clientTop: { value: 1 },
+    clientLeft: { value: 1 },
+    clientWidth: { value: 280 },
+    clientHeight: { value: 414 },
+  });
+  return screen.getByTestId('element');
+}
+
+it('cuts the part of the screen to the inside of a block around the element that scrolls', () => {
+  const element = renderInABlock('auto', 'auto');
+
+  expect(visibleArea(element)).toEqual(BLOCK);
+});
+
+it('cuts only the sides where a block around the element clips only what goes out to the side', () => {
+  const element = renderInABlock('clip', 'visible');
+
+  expect(visibleArea(element)).toEqual({ ...SCREEN, left: BLOCK.left, right: BLOCK.right });
+});

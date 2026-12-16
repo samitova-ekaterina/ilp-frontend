@@ -127,3 +127,13 @@
 .hidesOutline:focus-visible {
   outline: none;
 }
+
+/* A block that scrolls by itself and hides what goes out of it, wider than a cloud. */
+.scroller {
+  width: 17.5rem;
+  height: 15rem;
+  overflow: auto;
+  padding-inline: var(--space-12);
+  border: var(--line-width) solid var(--color-line);
+  background: var(--color-surface);
+}

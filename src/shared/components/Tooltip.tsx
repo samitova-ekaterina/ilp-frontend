@@ -4,24 +4,57 @@ import styles from './Tooltip.module.css';
 // The design keeps a cloud at least this far from the edges of the screen, as --space-16.
 const SCREEN_EDGE = 16;
 
-export function shiftInsideTheScreen(left: number, right: number, screenWidth: number): number {
-  if (left < SCREEN_EDGE) {
-    return SCREEN_EDGE - left;
+// The part of the screen where a cloud is seen, in px from the top and the left of the screen.
+export type Area = { top: number; right: number; bottom: number; left: number };
+
+export function shiftInside(left: number, right: number, area: Area): number {
+  if (left < area.left) {
+    return area.left - left;
   }
-  if (right > screenWidth - SCREEN_EDGE) {
-    return screenWidth - SCREEN_EDGE - right;
+  if (right > area.right) {
+    return area.right - right;
   }
   return 0;
 }
 
-// Under the element, unless there the cloud comes nearer than the edge to the bottom of the screen and above it has room.
+// Under the element, unless there the cloud goes out of the area and above it has room.
 export function opensAbove(
   cloudHeight: number,
   bottomUnder: number,
   topOfElement: number,
-  screenHeight: number,
+  area: Area,
 ): boolean {
-  return bottomUnder > screenHeight - SCREEN_EDGE && topOfElement - cloudHeight >= SCREEN_EDGE;
+  return bottomUnder > area.bottom && topOfElement - cloudHeight >= area.top;
+}
+
+// The screen 16 px inside its edges, cut by every block around the element that hides what goes out of it.
+export function visibleArea(element: Element): Area {
+  const screen = document.documentElement;
+  const area = {
+    top: SCREEN_EDGE,
+    right: screen.clientWidth - SCREEN_EDGE,
+    bottom: screen.clientHeight - SCREEN_EDGE,
+    left: SCREEN_EDGE,
+  };
+  for (
+    let block = element.parentElement;
+    block && block !== document.body;
+    block = block.parentElement
+  ) {
+    const { overflowX, overflowY } = getComputedStyle(block);
+    const box = block.getBoundingClientRect();
+    const top = box.top + block.clientTop;
+    const left = box.left + block.clientLeft;
+    if (overflowY !== 'visible') {
+      area.top = Math.max(area.top, top);
+      area.bottom = Math.min(area.bottom, top + block.clientHeight);
+    }
+    if (overflowX !== 'visible') {
+      area.left = Math.max(area.left, left);
+      area.right = Math.min(area.right, left + block.clientWidth);
+    }
+  }
+  return area;
 }
 
 type TooltipProps = {
@@ -62,17 +95,16 @@ export function Tooltip({ text, describes = false, children }: TooltipProps) {
       element.style.setProperty('--tooltip-shift', '0px');
       element.removeAttribute('data-above');
       const under = element.getBoundingClientRect();
-      const screen = document.documentElement;
+      const area = visibleArea(element);
       const above = opensAbove(
         under.height,
         under.bottom,
         element.parentElement!.getBoundingClientRect().top,
-        screen.clientHeight,
+        area,
       );
       element.toggleAttribute('data-above', above);
       const { left, right } = element.getBoundingClientRect();
-      const shift = shiftInsideTheScreen(left, right, screen.clientWidth);
-      element.style.setProperty('--tooltip-shift', `${shift}px`);
+      element.style.setProperty('--tooltip-shift', `${shiftInside(left, right, area)}px`);
     };
     place();
     // While the cloud is open, a scroll of the page or of any block around it and a change of the window move its element.

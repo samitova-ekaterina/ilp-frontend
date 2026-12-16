@@ -344,6 +344,52 @@ test('an open cloud moves above or under its element as the page scrolls and the
   await expectTheCloud('above', 303);
 });
 
+test('a cloud in a block that scrolls opens above or under its element where the block shows all of it', async ({
+  page,
+}) => {
+  await openTheShowcase(page, 'cloud-in-a-block');
+  const block = page.getByTestId('block');
+  const icon = page.getByRole('button', { name: 'Not parsed' });
+  const cloud = page.getByText('Not parsed. Parsing took too long.');
+  // Firefox puts a block that scrolls into the order of Tab before its content, so the way to the icon is from the button after it.
+  await page.getByRole('button', { name: 'Show all' }).focus();
+  await page.keyboard.press('Shift+Tab');
+  await expect(icon).toBeFocused();
+  await expect(cloud).toBeVisible();
+
+  // Scrolls the block itself until the icon stands 3 px from its bottom or its top.
+  const bringTheIconTo = async (edge: 'bottom' | 'top') => {
+    await block.evaluate((element, edge) => {
+      const box = element.getBoundingClientRect();
+      const place = element.querySelector('[aria-label="Not parsed"]')!.getBoundingClientRect();
+      element.scrollTop +=
+        edge === 'bottom' ? place.bottom - (box.bottom - 3) : place.top - (box.top + 3);
+    }, edge);
+  };
+  const expectTheCloud = async (where: 'under' | 'above') => {
+    await expect(async () => {
+      const place = (await icon.boundingBox())!;
+      const box = (await cloud.boundingBox())!;
+      const inside = (await block.boundingBox())!;
+      if (where === 'under') {
+        expect(box.y).toBeGreaterThanOrEqual(place.y + place.height + 4 - 0.5);
+      } else {
+        expect(box.y + box.height).toBeLessThanOrEqual(place.y - 4 + 0.5);
+      }
+      expect(box.x).toBeGreaterThanOrEqual(inside.x - 0.5);
+      expect(box.x + box.width).toBeLessThanOrEqual(inside.x + inside.width + 0.5);
+    }).toPass();
+    await expect(cloud).toBeInViewport({ ratio: 1 });
+    await expect(icon).toBeFocused();
+  };
+
+  await bringTheIconTo('bottom');
+  await expectTheCloud('above');
+
+  await bringTheIconTo('top');
+  await expectTheCloud('under');
+});
+
 test('the showcase has no accessibility errors, also with both messages and a cloud shown', async ({
   page,
 }) => {

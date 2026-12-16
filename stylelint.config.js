@@ -16,8 +16,8 @@ const SET_BY_STYLE_VARIABLES = [
 // A size of the design is a style value also inside min(), max(), clamp() and calc(); a number alone multiplies one.
 const SIZE_UNITS = ['px', 'rem', 'em', '%'];
 
-// A function in a value of the design takes a style value: calc(700) or calc(24 / 16) writes the value past them.
-const FUNCTION_WITHOUT_A_STYLE_VALUE = /^(?!.*\bvar\().*[a-z-]+\(/i;
+// Brackets with no style value inside, other than var() itself: calc(700) writes a value past them, also next to one.
+const BRACKETS_WITHOUT_A_STYLE_VALUE = /(?<!\bvar)\([^()]*\)/i;
 
 export default {
   plugins: ['stylelint-declaration-strict-value'],
@@ -52,7 +52,7 @@ export default {
       'box-shadow': SIZE_UNITS,
     },
     'declaration-property-value-disallowed-list': Object.fromEntries(
-      SET_BY_STYLE_VARIABLES.map((property) => [property, [FUNCTION_WITHOUT_A_STYLE_VALUE]]),
+      SET_BY_STYLE_VARIABLES.map((property) => [property, [BRACKETS_WITHOUT_A_STYLE_VALUE]]),
     ),
     'scale-unlimited/declaration-strict-value': [
       SET_BY_STYLE_VARIABLES,
