@@ -8,6 +8,8 @@
     "src/shared/services/me.ts",
     "src/shared/services/refusals.ts",
     "src/shared/services/passwordRule.ts",
+    "src/shared/services/session.ts",
+    "src/shared/services/formRefusals.ts",
     "src/app/access.ts",
     "src/app/openedRoute.ts",
     "src/app/queryClient.ts"

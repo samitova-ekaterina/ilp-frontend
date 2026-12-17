@@ -10,9 +10,11 @@ const languages: FindAllResponse = [
 export const teacherAndLearner: MeResponse = {
   displayName: 'Anna Kowalska',
   email: 'both@example.com',
+  ageGroup: 'adult',
   emailConfirmed: true,
   interfaceLanguage: 'en',
   roles: ['teacher', 'learner'],
+  statisticsConsent: false,
   statisticsConsentQuestionPending: false,
   timeZone: 'Europe/Vilnius',
 };
@@ -60,7 +62,10 @@ export const test = base.extend<Fixtures>({
 
 export { expect };
 
-export const GUEST_PAGES = [{ path: '/sign-in', heading: 'Sign in' }] as const;
+export const GUEST_PAGES = [
+  { path: '/sign-in', heading: 'Sign in' },
+  { path: '/create-account', heading: 'Create account' },
+] as const;
 
 export const PAGES = [
   { path: '/lessons', heading: 'Lessons' },

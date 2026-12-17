@@ -111,7 +111,9 @@ async function bodyOf<T>(response: Response): Promise<T> {
   if (response.status === NO_CONTENT) {
     return undefined as T;
   }
-  return (await response.json()) as T;
+  // An answer may have no body at all, as 201 of a sign-in, which only sets the cookie of the session.
+  const text = await response.text();
+  return (text === '' ? undefined : JSON.parse(text)) as T;
 }
 
 export async function request<T>(path: string, init?: RequestInit): Promise<T> {

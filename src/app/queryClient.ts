@@ -1,5 +1,6 @@
 import { MutationCache, QueryCache, QueryClient } from '@tanstack/react-query';
 import { logError } from '../shared/services/logger';
+import { isShownByTheForm } from '../shared/services/formRefusals';
 import { forgetTheUser, SESSION_ENDED } from '../shared/services/me';
 import { refusalOf } from '../shared/services/refusals';
 import { type ApiError, isApiError, NETWORK_FAILURE } from '../shared/services/request';
@@ -19,18 +20,40 @@ function isWorthAnotherAttempt(error: unknown): boolean {
   return isApiError(error) && (error.status === NETWORK_FAILURE || error.status >= SERVER_ERROR);
 }
 
+// The words for a failed request: no connection, the server failed, or anything else.
+export function failureKey(
+  error: unknown,
+): 'errors.network' | 'errors.server' | 'errors.unexpected' {
+  if (isApiError(error) && error.status === NETWORK_FAILURE) {
+    return 'errors.network';
+  }
+  return isApiError(error) && error.status >= SERVER_ERROR ? 'errors.server' : 'errors.unexpected';
+}
+
 function tell(error: ApiError, shownByThePage: boolean): void {
   const { show } = useToasts.getState();
-  if (error.status === NETWORK_FAILURE) {
-    show('errors.network');
-  } else if (error.status >= SERVER_ERROR) {
-    show('errors.server');
+  const key = failureKey(error);
+  if (key !== 'errors.unexpected') {
+    show(key);
   } else if (!shownByThePage || !isShownInPlaceOfThePage(error)) {
-    show('errors.unexpected', refusalOf(error) ?? undefined);
+    show(key, refusalOf(error) ?? undefined);
   }
 }
 
-function report(error: unknown, shownByThePage: boolean): void {
+declare module '@tanstack/react-query' {
+  interface Register {
+    // A form that shows the refusals about itself marks its request, so the same refusal is not told twice.
+    mutationMeta: { refusalShownByForm?: boolean };
+    // A page that puts the failure of its request in place of itself marks the request, so it is not told twice.
+    queryMeta: { failureShownByThePage?: boolean };
+  }
+}
+
+function report(
+  error: unknown,
+  shownByThePage: boolean,
+  toldThere: (error: ApiError) => boolean,
+): void {
   if (!isApiError(error)) {
     logError('A request failed before its answer could be used', error);
     useToasts.getState().show('errors.unexpected');
@@ -46,14 +69,25 @@ function report(error: unknown, shownByThePage: boolean): void {
     forgetTheUser(queryClient);
     return;
   }
+  if (toldThere(error)) {
+    return;
+  }
   tell(error, shownByThePage);
 }
 
 export const queryClient = new QueryClient({
   queryCache: new QueryCache({
-    onError: (error) => report(error, true),
+    onError: (error, query) =>
+      report(error, true, () => query.meta?.failureShownByThePage === true),
   }),
-  mutationCache: new MutationCache({ onError: (error) => report(error, false) }),
+  mutationCache: new MutationCache({
+    onError: (error, _variables, _result, mutation) =>
+      report(
+        error,
+        false,
+        (refused) => mutation.meta?.refusalShownByForm === true && isShownByTheForm(refused),
+      ),
+  }),
   defaultOptions: {
     queries: {
       throwOnError: isShownInPlaceOfThePage,

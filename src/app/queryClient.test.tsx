@@ -4,11 +4,11 @@ import { http, HttpResponse } from 'msw';
 import { Component, type ReactNode } from 'react';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { ME_KEY } from '../shared/services/me';
-import { request } from '../shared/services/request';
+import { ApiError, request } from '../shared/services/request';
 import { useToasts } from '../shared/services/toasts';
 import { silenceTheErrorLog } from '../shared/testing/log';
 import { problem, server, teacher } from '../shared/testing/server';
-import { queryClient } from './queryClient';
+import { failureKey, queryClient } from './queryClient';
 
 const PATH = '/api/v1/things';
 const PAUSE_BETWEEN_ATTEMPTS = 1000;
@@ -53,6 +53,13 @@ function pageRequest(): Promise<unknown> {
 function action(): Promise<unknown> {
   return new MutationObserver(queryClient, {
     mutationFn: () => request(PATH, { method: 'POST' }),
+  }).mutate();
+}
+
+function actionOfAForm(): Promise<unknown> {
+  return new MutationObserver(queryClient, {
+    mutationFn: () => request(PATH, { method: 'POST' }),
+    meta: { refusalShownByForm: true },
   }).mutate();
 }
 
@@ -146,6 +153,28 @@ it('asks two more times when the server fails and then tells to try in a minute'
 
   expect(attempts).toBe(3);
   expect(messages()).toEqual(['errors.server']);
+});
+
+it('tells nothing above the page when the page shows the failure of its request in place of itself', async () => {
+  theServerDoesNotAnswer();
+
+  await untilItFails(
+    queryClient.fetchQuery({
+      queryKey: ['shown'],
+      queryFn: () => request(PATH),
+      meta: { failureShownByThePage: true },
+    }),
+  );
+
+  expect(attempts).toBe(3);
+  expect(messages()).toEqual([]);
+});
+
+it('names the words of a failure: no connection, a failed server, anything else', () => {
+  expect(failureKey(new ApiError(0, null))).toBe('errors.network');
+  expect(failureKey(new ApiError(500, null))).toBe('errors.server');
+  expect(failureKey(new ApiError(499, null))).toBe('errors.unexpected');
+  expect(failureKey(new Error('broken'))).toBe('errors.unexpected');
 });
 
 it('asks two more times when there is no answer and then tells about the connection', async () => {
@@ -330,4 +359,63 @@ it('keeps another refusal away from the page, so the page stays on the screen', 
   renderThings();
 
   expect(await screen.findByText('The part of the page shows the failure')).toBeVisible();
+});
+
+it.each([
+  [400, 'common.bad-request'],
+  [401, 'auth.invalid-credentials'],
+  [409, 'user.email-taken'],
+  [429, 'auth.too-many-attempts'],
+])(
+  'leaves the refusal %i to the form that shows it, and writes it to the log',
+  async (status, code) => {
+    theServerAnswers(status, code);
+
+    await untilItFails(actionOfAForm());
+
+    expect(messages()).toEqual([]);
+    expect(errorLog).toHaveBeenCalled();
+  },
+);
+
+it('still tells the end of the session when an action of a form gets it', async () => {
+  queryClient.setQueryData(ME_KEY, teacher);
+  theServerAnswers(401, 'auth.unauthenticated');
+
+  await untilItFails(actionOfAForm());
+
+  expect(theSignedInUser()).toBeNull();
+  expect(useToasts.getState().toasts).toMatchObject([
+    { refusal: { code: 'auth.unauthenticated' } },
+  ]);
+});
+
+it.each([
+  [500, 'common.internal-error', 'errors.server'],
+  [403, 'auth.forbidden', 'errors.unexpected'],
+])(
+  'tells the refusal %i of an action of a form, which the form does not show',
+  async (status, code, message) => {
+    theServerAnswers(status, code);
+
+    await untilItFails(actionOfAForm());
+
+    expect(messages()).toEqual([message]);
+  },
+);
+
+it('tells a lost connection during an action of a form', async () => {
+  theServerDoesNotAnswer();
+
+  await untilItFails(actionOfAForm());
+
+  expect(messages()).toEqual(['errors.network']);
+});
+
+it('tells the refusal 409 of an action that is not marked as shown by its form', async () => {
+  theServerAnswers(409, 'user.email-taken');
+
+  await untilItFails(action());
+
+  expect(messages()).toEqual(['errors.unexpected']);
 });

@@ -2,12 +2,16 @@ import { type ReactNode, Suspense, useEffect } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Navigate, Outlet, useLocation, useNavigation } from 'react-router';
 import { ErrorMessage } from '../shared/components/ErrorMessage';
+import { LanguageSwitcher } from '../shared/components/LanguageSwitcher';
 import { LoadingPlaceholder } from '../shared/components/LoadingPlaceholder';
 import { ToastList } from '../shared/components/ToastList';
 import { chooseLanguage } from '../shared/i18n/i18n';
 import { useMe } from '../shared/services/me';
+import { arrivedAfterTheSignOut, useSigningOut } from '../shared/services/session';
 import { redirectFor } from './access';
 import styles from './AppLayout.module.css';
+import { GuestMenu } from './GuestMenu';
+import { failureKey } from './queryClient';
 import { MainMenu } from './MainMenu';
 import { useOpenedRoute } from './openedRoute';
 import { StartPlaceholder } from './StartPlaceholder';
@@ -20,7 +24,14 @@ export function AppLayout() {
   const { pathname, search, hash } = useLocation();
   const { forGuest, role } = useOpenedRoute();
   const me = useMe();
+  const signingOut = useSigningOut();
   const language = me.data?.interfaceLanguage;
+
+  useEffect(() => {
+    if (signingOut && forGuest) {
+      arrivedAfterTheSignOut();
+    }
+  }, [signingOut, forGuest]);
 
   useEffect(() => {
     if (language !== undefined) {
@@ -32,7 +43,18 @@ export function AppLayout() {
   if (me.isPending) {
     page = <StartPlaceholder />;
   } else if (me.isError) {
-    page = <ErrorMessage title={t('errors.page.title')} text={t('errors.page.text')} />;
+    page = me.isFetching ? (
+      <LoadingPlaceholder />
+    ) : (
+      <ErrorMessage
+        title={t('errors.page.title')}
+        reason={t(failureKey(me.error))}
+        action={{ label: t('errors.page.tryAgain'), onAction: () => void me.refetch() }}
+      />
+    );
+  } else if (signingOut && !forGuest) {
+    // A user who signs out is already on the way to the sign-in page: no return address is added on the way.
+    page = <LoadingPlaceholder />;
   } else {
     const address = redirectFor(me.data, { pathname, search, hash, forGuest, role });
     page =
@@ -56,13 +78,23 @@ export function AppLayout() {
       <a href={`#${CONTENT_ID}`} className={styles.skipLink}>
         {t('skipToContent')}
       </a>
-      <div className={styles.shell}>
-        {forGuest ? null : <MainMenu />}
+      <div
+        className={forGuest ? `${styles.shell} ${styles.guest}` : styles.shell}
+        data-layout={forGuest ? 'guest' : undefined}
+      >
+        {forGuest ? (
+          <div className={styles.language}>
+            <LanguageSwitcher />
+          </div>
+        ) : (
+          <MainMenu />
+        )}
         <div className={styles.content}>
           <main id={CONTENT_ID} tabIndex={-1} className={styles.main}>
             {page}
           </main>
         </div>
+        {forGuest ? <GuestMenu /> : null}
         {/* Inside the frame: the messages take from it the width of the side menu. */}
         <ToastList />
       </div>

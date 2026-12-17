@@ -1,0 +1,5 @@
+/* The button stands under the text at the width of its words, as Try again on the frames. */
+.message {
+  display: grid;
+  gap: var(--space-16);
+}

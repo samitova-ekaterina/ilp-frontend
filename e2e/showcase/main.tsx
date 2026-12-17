@@ -9,7 +9,9 @@ import { MemoryRouter } from 'react-router';
 import { z } from 'zod';
 import { BackLink } from '../../src/shared/components/BackLink';
 import { Button } from '../../src/shared/components/Button';
+import { ButtonLink } from '../../src/shared/components/ButtonLink';
 import { IconButton } from '../../src/shared/components/IconButton';
+import { FormRefusal } from '../../src/shared/components/FormRefusal';
 import { LanguageSwitcher } from '../../src/shared/components/LanguageSwitcher';
 import { LoadingPlaceholder } from '../../src/shared/components/LoadingPlaceholder';
 import { MainActions } from '../../src/shared/components/MainActions';
@@ -100,6 +102,19 @@ function Fields() {
         <Button variant="main" type="submit">
           Check the fields
         </Button>
+      </div>
+    </form>
+  );
+}
+
+// A refusal of the whole form: the line stands under the password, the frames of both fields are red.
+function RefusedForm() {
+  return (
+    <form noValidate onSubmit={(event) => event.preventDefault()} className={styles.fields}>
+      <TextField label="E-mail" type="email" defaultValue="liza@example.com" markedBy="refusal" />
+      <div className={styles.refused}>
+        <PasswordField label="Password" markedBy="refusal" />
+        <FormRefusal id="refusal" text="Incorrect e-mail or password." />
       </div>
     </form>
   );
@@ -274,6 +289,20 @@ function Showcase() {
           Fields
         </h2>
         <Fields />
+      </section>
+
+      <section aria-labelledby="refused-form" className={styles.card}>
+        <h2 id="refused-form" className={styles.heading}>
+          A refusal of the whole form
+        </h2>
+        <RefusedForm />
+      </section>
+
+      <section aria-labelledby="button-link" className={styles.card}>
+        <h2 id="button-link" className={styles.heading}>
+          A move in the look of a button
+        </h2>
+        <ButtonLink to="/create-account">Create account</ButtonLink>
       </section>
 
       <section aria-labelledby="settings" className={styles.card}>

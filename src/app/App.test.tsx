@@ -108,6 +108,19 @@ it('opens the sign-in page for a guest, without an address to return to', async 
   expect(address()).toBe('/sign-in');
 });
 
+it('opens the page of a new account for a guest', async () => {
+  await openAppAt('/create-account', GUEST);
+
+  expect(await screen.findByRole('heading', { level: 1, name: 'Create account' })).toBeVisible();
+  expect(address()).toBe('/create-account');
+});
+
+it('sends a user who is signed in from the page of a new account to the home page', async () => {
+  await openAppAt('/create-account', teacher);
+
+  expect(await screen.findByRole('heading', { level: 1, name: 'Lessons' })).toBeVisible();
+});
+
 it('opens the sign-in page for a guest at the address of the application itself', async () => {
   await openAppAt('/', GUEST);
 
@@ -135,7 +148,7 @@ it('sends a guest from a closed page to the sign-in page and remembers the page'
 
   expect(await screen.findByRole('heading', { level: 1, name: 'Sign in' })).toBeVisible();
   expect(address()).toBe('/sign-in?from=%2Flibrary%2Fupload%3Flevel%3DA2');
-  expect(screen.queryByRole('navigation')).not.toBeInTheDocument();
+  expect(screen.queryByRole('navigation', { name: 'Sections' })).not.toBeInTheDocument();
 });
 
 it('returns a user who is signed in from the sign-in page to the remembered page', async () => {
@@ -213,7 +226,8 @@ it('says that the page did not open when the server cannot tell who has signed i
   render(<App />);
 
   const message = await screen.findByText('This page failed to open');
-  expect(message.closest('[role="alert"]')).toHaveTextContent('Reload the page.');
+  expect(message.closest('[role="alert"]')).toHaveTextContent('It did not work.');
+  expect(screen.getByRole('button', { name: 'Try again' })).toBeVisible();
   expect(screen.queryByRole('navigation')).not.toBeInTheDocument();
 });
 
@@ -254,13 +268,14 @@ it('opens the sign-in page with a message when the server stops knowing the user
   );
 });
 
-it('shows the sign-in page without the menu and with the choice of the other language', async () => {
+it('shows the sign-in page with the menu of a guest instead of the sections and with the choice of the other language', async () => {
   await openAppAt('/sign-in', GUEST);
 
   const russian = await screen.findByRole('button', { name: 'Русский' });
 
   expect(russian).toHaveAttribute('lang', 'ru');
-  expect(screen.queryByRole('navigation')).not.toBeInTheDocument();
+  expect(screen.queryByRole('navigation', { name: 'Sections' })).not.toBeInTheDocument();
+  expect(screen.getByRole('navigation', { name: 'Account' })).toBeVisible();
 });
 
 it('opens the section a user has chosen in the menu', async () => {
@@ -315,7 +330,7 @@ it('keeps the sign-in page and shows the spare message when the list of language
   await openAppAt('/sign-in', GUEST);
 
   expect(await screen.findByText('It did not work.')).toBeVisible();
-  expect(screen.getByRole('heading', { level: 1, name: 'Sign in' })).toBeVisible();
+  expect(await screen.findByRole('heading', { level: 1, name: 'Sign in' })).toBeVisible();
   expect(screen.queryByRole('button', { name: 'Русский' })).not.toBeInTheDocument();
 });
 

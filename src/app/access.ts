@@ -1,8 +1,10 @@
 import type { MeResponse } from '../shared/models/api';
 import type { Role } from '../shared/models/role';
 import { rolesOf } from '../shared/services/me';
+import { SIGN_IN_PATH } from '../shared/services/session';
 
-export const SIGN_IN_PATH = '/sign-in';
+export { SIGN_IN_PATH };
+export const CREATE_ACCOUNT_PATH = '/create-account';
 export const RETURN_PARAMETER = 'from';
 
 const HOME: Record<Role, string> = { teacher: '/lessons', learner: '/today' };

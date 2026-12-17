@@ -207,3 +207,46 @@ it.each([
 
   expect(read).toEqual(roles);
 });
+
+it('forgets at the end of the session what was received for the user and keeps the list of languages', () => {
+  const requests = newRequests();
+  requests.setQueryData(['me'], teacher);
+  requests.setQueryData(['languages'], [{ code: 'en', name: 'English' }]);
+  requests.setQueryData(['groups'], ['a group of the teacher']);
+  requests.setQueryData(['groups', 7], { name: 'B1 evening' });
+
+  forgetTheUser(requests);
+
+  expect(requests.getQueryData(['groups'])).toBeUndefined();
+  expect(requests.getQueryData(['groups', 7])).toBeUndefined();
+  expect(requests.getQueryData(['languages'])).toEqual([{ code: 'en', name: 'English' }]);
+  expect(requests.getQueryData(['me'])).toBeNull();
+});
+
+it('tells nothing about the session when the user signs out', () => {
+  const requests = newRequests();
+  requests.setQueryData(['me'], teacher);
+  requests.setQueryData(['groups'], ['a group of the teacher']);
+
+  forgetTheUser(requests, { tellThatTheSessionEnded: false });
+
+  expect(requests.getQueryData(['me'])).toBeNull();
+  expect(requests.getQueryData(['groups'])).toBeUndefined();
+  expect(useToasts.getState().toasts).toEqual([]);
+});
+
+it('forgets what was received for the user when the server stops knowing the user', async () => {
+  server.use(signedInAs(teacher));
+  const requests = newRequests();
+  const { result } = renderMe(requests);
+  await waitFor(() => expect(result.current.data).toEqual(teacher));
+  requests.setQueryData(['groups'], ['a group of the teacher']);
+  requests.setQueryData(['languages'], [{ code: 'en', name: 'English' }]);
+  server.use(nobodySignedIn);
+
+  await requests.refetchQueries({ queryKey: ['me'] });
+
+  await waitFor(() => expect(result.current.data).toBeNull());
+  expect(requests.getQueryData(['groups'])).toBeUndefined();
+  expect(requests.getQueryData(['languages'])).toEqual([{ code: 'en', name: 'English' }]);
+});

@@ -21,4 +21,11 @@
     padding: 0;
     background: transparent;
   }
+
+  /* On the pages of a guest the buttons take the width of the column and the height of the bottom of a phone, as on the frames. */
+  :global([data-layout='guest']) .actions {
+    display: grid;
+    grid-auto-rows: minmax(var(--button-height-large), auto);
+    align-items: stretch;
+  }
 }

@@ -30,6 +30,30 @@ it('returns nothing when the answer has no body', async () => {
   expect(body).toBeUndefined();
 });
 
+it('returns nothing when a created answer has no body, as the answer to a sign-in', async () => {
+  server.use(http.post(PATH, () => new HttpResponse(null, { status: 201 })));
+
+  const body = await request<void>(PATH, { method: 'POST' });
+
+  expect(body).toBeUndefined();
+});
+
+it('returns the body of a created answer that has one', async () => {
+  server.use(http.post(PATH, () => HttpResponse.json({ id: 7 }, { status: 201 })));
+
+  const body = await request<{ id: number }>(PATH, { method: 'POST' });
+
+  expect(body).toEqual({ id: 7 });
+});
+
+it('reports a successful answer whose body is not JSON', async () => {
+  server.use(http.get(PATH, () => new HttpResponse('not JSON')));
+
+  const failure = await failureOf(request(PATH));
+
+  expect(failure).toBeInstanceOf(SyntaxError);
+});
+
 it('asks for JSON when the caller names no format', async () => {
   let accept: string | null = null;
   server.use(

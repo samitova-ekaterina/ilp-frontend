@@ -41,7 +41,8 @@
     },
     "page": {
       "title": "This page failed to open",
-      "text": "Reload the page."
+      "text": "Reload the page.",
+      "tryAgain": "Try again"
     }
   },
   "refusals": {
@@ -52,6 +53,20 @@
       "too-many-attempts": "Too many attempts.",
       "forbidden": "No access.",
       "csrf": "It did not work."
+    },
+    "common": {
+      "bad-request": "The text has a hidden character. Type it again."
     }
+  },
+  "busy": {
+    "signIn": "Signing in…"
+  },
+  "guestMenu": {
+    "label": "Account",
+    "signIn": "Sign in",
+    "createAccount": "Create account"
+  },
+  "fields": {
+    "check": "Check this field"
   }
 }

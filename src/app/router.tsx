@@ -38,6 +38,11 @@ export const router = createBrowserRouter([
             handle: { guest: true } satisfies RouteHandle,
             lazy: page(() => import('../features/auth/pages/SignInPage')),
           },
+          {
+            path: 'create-account',
+            handle: { guest: true } satisfies RouteHandle,
+            lazy: page(() => import('../features/auth/pages/CreateAccountPage')),
+          },
           { path: 'lessons', lazy: page(() => import('../features/lessons/pages/LessonsPage')) },
           {
             path: 'lessons/:lessonId',

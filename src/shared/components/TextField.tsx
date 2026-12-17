@@ -12,11 +12,16 @@ export type TextFieldProps = Omit<
   note?: FieldNote;
   // For a button inside the field, such as the eye of a password.
   end?: ReactNode;
+  markedBy?: string;
 };
 
-export function TextField({ label, error, note, end, ...input }: TextFieldProps) {
+export function TextField({ label, error, note, end, markedBy, ...input }: TextFieldProps) {
   return (
-    <FieldFrame label={label} note={error ? { kind: 'error', text: error } : note}>
+    <FieldFrame
+      label={label}
+      note={error ? { kind: 'error', text: error } : note}
+      markedBy={markedBy}
+    >
       {(control) => (
         <>
           <input

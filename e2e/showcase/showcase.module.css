@@ -137,3 +137,8 @@
   border: var(--line-width) solid var(--color-line);
   background: var(--color-surface);
 }
+
+.refused {
+  display: grid;
+  gap: var(--space-6);
+}

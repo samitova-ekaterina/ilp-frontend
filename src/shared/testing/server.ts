@@ -14,9 +14,11 @@ export const languages: FindAllResponse = [
 export const teacher: MeResponse = {
   displayName: 'Anna Kowalska',
   email: 'teacher@example.com',
+  ageGroup: 'adult',
   emailConfirmed: true,
   interfaceLanguage: 'en',
   roles: ['teacher'],
+  statisticsConsent: false,
   statisticsConsentQuestionPending: false,
   timeZone: 'Europe/Vilnius',
 };
@@ -24,9 +26,11 @@ export const teacher: MeResponse = {
 export const learner: MeResponse = {
   displayName: null,
   email: 'learner@example.com',
+  ageGroup: 'adult',
   emailConfirmed: false,
   interfaceLanguage: 'ru',
   roles: ['learner'],
+  statisticsConsent: false,
   statisticsConsentQuestionPending: false,
   timeZone: 'Europe/Vilnius',
 };
