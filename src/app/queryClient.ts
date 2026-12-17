@@ -1,6 +1,6 @@
 import { MutationCache, QueryCache, QueryClient } from '@tanstack/react-query';
 import { logError } from '../shared/services/logger';
-import { forgetThePerson, SESSION_ENDED } from '../shared/services/me';
+import { forgetTheUser, SESSION_ENDED } from '../shared/services/me';
 import { refusalOf } from '../shared/services/refusals';
 import { type ApiError, isApiError, NETWORK_FAILURE } from '../shared/services/request';
 import { useToasts } from '../shared/services/toasts';
@@ -43,7 +43,7 @@ function report(error: unknown, shownByThePage: boolean): void {
   });
   if (error.status === UNAUTHORIZED && (error.problem?.code ?? SESSION_ENDED) === SESSION_ENDED) {
     // The frame of the page sees that nobody is signed in and opens the sign-in page, with the address to return to.
-    forgetThePerson(queryClient);
+    forgetTheUser(queryClient);
     return;
   }
   tell(error, shownByThePage);

@@ -1,7 +1,7 @@
 import { expect, GUEST, learner, test } from './app.ts';
 
 test.describe('a guest', () => {
-  test.use({ person: GUEST });
+  test.use({ user: GUEST });
 
   test('the sign-in page opens at the address of the application', async ({ page }) => {
     await page.goto('/');
@@ -35,7 +35,7 @@ test.describe('a guest', () => {
   });
 });
 
-test('a person who is signed in gets from the address of the application to the home page', async ({
+test('a user who is signed in gets from the address of the application to the home page', async ({
   page,
 }) => {
   await page.goto('/');
@@ -45,7 +45,7 @@ test('a person who is signed in gets from the address of the application to the 
 });
 
 test.describe('a learner', () => {
-  test.use({ person: learner });
+  test.use({ user: learner });
 
   test('a learner who opens a page of a teacher gets to the daily queue', async ({ page }) => {
     await page.goto('/students');

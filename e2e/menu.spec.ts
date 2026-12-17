@@ -1,6 +1,6 @@
 import { expect, test } from './app.ts';
 
-test('a person goes from one section to another through the menu', async ({ page }) => {
+test('a user goes from one section to another through the menu', async ({ page }) => {
   await page.goto('/lessons');
   const menu = page.getByRole('navigation', { name: 'Sections' });
   await expect(page.getByRole('heading', { level: 1, name: 'Lessons' })).toBeVisible();

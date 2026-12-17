@@ -31,7 +31,7 @@ export default tseslint.config(
         'error',
         { name: 'fetch', message: 'Every request goes through src/shared/services/request.ts.' },
       ],
-      // Every text a person reads comes from the files of interface texts.
+      // Every text a user reads comes from the files of interface texts.
       'i18next/no-literal-string': [
         'error',
         {

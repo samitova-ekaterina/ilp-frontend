@@ -49,7 +49,7 @@ it('hides a message by its text and leaves the others', () => {
   expect(messages()).toEqual(['errors.server']);
 });
 
-it('removes the message a person has closed and leaves the others', () => {
+it('removes the message a user has closed and leaves the others', () => {
   const { show, dismiss } = useToasts.getState();
   show('errors.network');
   show('errors.server');

@@ -6,7 +6,7 @@ type MenuRoleState = {
   remember: (role: Role) => void;
 };
 
-// A person with both roles sees the menu of the role whose page was opened last.
+// A user with both roles sees the menu of the role whose page was opened last.
 export const useMenuRole = create<MenuRoleState>()((set) => ({
   role: 'teacher',
   remember: (role) => set({ role }),

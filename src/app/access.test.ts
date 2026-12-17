@@ -41,10 +41,10 @@ it('lets a guest see a page for guests', () => {
 it.each([
   ['a teacher', teacher, '/lessons'],
   ['a learner', learner, '/today'],
-  ['a person with both roles', teacherAndLearner, '/lessons'],
-  ['a person without a role the application knows', { ...teacher, roles: ['auditor'] }, '/profile'],
-])('takes the home page of %s', (_, person, home) => {
-  const where = homeOf(person);
+  ['a user with both roles', teacherAndLearner, '/lessons'],
+  ['a user without a role the application knows', { ...teacher, roles: ['auditor'] }, '/profile'],
+])('takes the home page of %s', (_, user, home) => {
+  const where = homeOf(user);
 
   expect(where).toBe(home);
 });
@@ -52,25 +52,25 @@ it.each([
 it.each([
   ['a teacher', teacher, '/lessons'],
   ['a learner', learner, '/today'],
-])('sends %s who is signed in from the sign-in page to the home page', (_, person, home) => {
-  const where = redirectFor(person, signIn());
+])('sends %s who is signed in from the sign-in page to the home page', (_, user, home) => {
+  const where = redirectFor(user, signIn());
 
   expect(where).toBe(home);
 });
 
-it('returns a person who has signed in to the page that was opened before the sign-in', () => {
+it('returns a user who has signed in to the page that was opened before the sign-in', () => {
   const where = redirectFor(teacher, signIn('?from=%2Flibrary%3Flevel%3DA2%26page%3D3'));
 
   expect(where).toBe('/library?level=A2&page=3');
 });
 
-it('returns a person to the place inside the page that was opened before the sign-in', () => {
+it('returns a user to the place inside the page that was opened before the sign-in', () => {
   const where = redirectFor(teacher, signIn('?from=%2Flibrary%3Flevel%3DA2%23content'));
 
   expect(where).toBe('/library?level=A2#content');
 });
 
-it('returns a person to the address as the browser reads it', () => {
+it('returns a user to the address as the browser reads it', () => {
   const where = redirectFor(teacher, signIn(`?from=${encodeURIComponent('/library/../level')}`));
 
   expect(where).toBe('/level');
@@ -87,7 +87,7 @@ it.each([
   ['an address of this site that does not start at the root', 'level'],
   ['this site named in full', `${window.location.origin}/level`],
   ['nothing', ''],
-])('does not return a person to %s and opens the home page', (_, address) => {
+])('does not return a user to %s and opens the home page', (_, address) => {
   const where = redirectFor(teacher, signIn(`?from=${encodeURIComponent(address)}`));
 
   expect(where).toBe('/lessons');
@@ -96,10 +96,10 @@ it.each([
 it.each([
   ['a teacher', teacher, 'learner'],
   ['a learner', learner, 'teacher'],
-] as const)('sends %s from a page of a %s to the home page', (_, person, role) => {
-  const where = redirectFor(person, page('/a-page-of-one-role', role));
+] as const)('sends %s from a page of a %s to the home page', (_, user, role) => {
+  const where = redirectFor(user, page('/a-page-of-one-role', role));
 
-  expect(where).toBe(homeOf(person));
+  expect(where).toBe(homeOf(user));
 });
 
 it.each([
@@ -107,10 +107,10 @@ it.each([
   ['a teacher', teacher, null],
   ['a learner', learner, 'learner'],
   ['a learner', learner, null],
-  ['a person with both roles', teacherAndLearner, 'teacher'],
-  ['a person with both roles', teacherAndLearner, 'learner'],
-] as const)('lets %s see a page of the role "%s"', (_, person, role) => {
-  const where = redirectFor(person, page('/a-page', role));
+  ['a user with both roles', teacherAndLearner, 'teacher'],
+  ['a user with both roles', teacherAndLearner, 'learner'],
+] as const)('lets %s see a page of the role "%s"', (_, user, role) => {
+  const where = redirectFor(user, page('/a-page', role));
 
   expect(where).toBeNull();
 });

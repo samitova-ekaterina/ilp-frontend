@@ -9,16 +9,16 @@ const UNAUTHORIZED = 401;
 export const SESSION_ENDED = 'auth.unauthenticated';
 export const ME_KEY = ['me'];
 
-// A person who was signed in is told that the session has ended; a guest is told nothing.
+// A user who was signed in is told that the session has ended; a guest is told nothing.
 function tellThatTheSessionHasEnded(client: QueryClient): void {
   if (client.getQueryData(ME_KEY)) {
     useToasts.getState().show('errors.unexpected', { code: SESSION_ENDED, waitSeconds: null });
   }
 }
 
-export function forgetThePerson(client: QueryClient): void {
+export function forgetTheUser(client: QueryClient): void {
   tellThatTheSessionHasEnded(client);
-  // An answer "who am I" still on its way was asked before the session ended and must not bring the person back.
+  // An answer "who am I" still on its way was asked before the session ended and must not bring the user back.
   void client.cancelQueries({ queryKey: ME_KEY, exact: true });
   client.setQueryData(ME_KEY, null);
 }
@@ -50,6 +50,6 @@ export function useMe() {
   });
 }
 
-export function rolesOf(person: MeResponse): Role[] {
-  return ROLES.filter((role) => person.roles.includes(role));
+export function rolesOf(user: MeResponse): Role[] {
+  return ROLES.filter((role) => user.roles.includes(role));
 }

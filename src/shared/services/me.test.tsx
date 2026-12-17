@@ -12,14 +12,14 @@ import {
   teacher,
   teacherAndLearner,
 } from '../testing/server';
-import { fetchMe, forgetThePerson, ME_KEY, rolesOf, useMe } from './me';
+import { fetchMe, forgetTheUser, ME_KEY, rolesOf, useMe } from './me';
 import { useToasts } from './toasts';
 
 function renderMe(requests = newRequests()) {
   return renderHook(() => useMe(), { wrapper: ({ children }) => withRequests(children, requests) });
 }
 
-it('gives the person the server names', async () => {
+it('gives the user the server names', async () => {
   server.use(signedInAs(teacher));
   const { result } = renderMe();
 
@@ -46,7 +46,7 @@ it('tells a guest nothing about a session', async () => {
   expect(useToasts.getState().toasts).toEqual([]);
 });
 
-it('tells a person that the session has ended when the server stops knowing the person', async () => {
+it('tells a user that the session has ended when the server stops knowing the user', async () => {
   server.use(signedInAs(teacher));
   const requests = newRequests();
   const { result } = renderMe(requests);
@@ -61,7 +61,7 @@ it('tells a person that the session has ended when the server stops knowing the 
   ]);
 });
 
-it('does not let an answer that was asked before the end of the session bring the person back', async () => {
+it('does not let an answer that was asked before the end of the session bring the user back', async () => {
   server.use(signedInAs(teacher));
   const requests = newRequests();
   const { result } = renderMe(requests);
@@ -81,7 +81,7 @@ it('does not let an answer that was asked before the end of the session bring th
   const lateAnswer = requests.refetchQueries({ queryKey: ['me'] });
   await waitFor(() => expect(asked).toBe(true));
 
-  forgetThePerson(requests);
+  forgetTheUser(requests);
   sendTheLateAnswer();
   await lateAnswer;
 
@@ -90,18 +90,18 @@ it('does not let an answer that was asked before the end of the session bring th
   expect(result.current.data).toBeNull();
 });
 
-it('tells nothing when a question that was withdrawn is answered 401 after the person has signed in again', async () => {
+it('tells nothing when a question that was withdrawn is answered 401 after the user has signed in again', async () => {
   const requests = newRequests();
   requests.setQueryData(ME_KEY, teacher);
   let sendTheLateAnswer = () => {};
-  const untilThePersonHasSignedInAgain = new Promise<void>((resolve) => {
+  const untilTheUserHasSignedInAgain = new Promise<void>((resolve) => {
     sendTheLateAnswer = resolve;
   });
   let asked = false;
   server.use(
     http.get(ME_PATH, async () => {
       asked = true;
-      await untilThePersonHasSignedInAgain;
+      await untilTheUserHasSignedInAgain;
       return HttpResponse.json(problem(401, 'auth.unauthenticated'), { status: 401 });
     }),
   );
@@ -112,7 +112,7 @@ it('tells nothing when a question that was withdrawn is answered 401 after the p
     queryFn: (context) => (theQuestion = fetchMe(context)),
   });
   await waitFor(() => expect(asked).toBe(true));
-  forgetThePerson(requests);
+  forgetTheUser(requests);
   await withdrawn;
   useToasts.setState({ toasts: [] });
   requests.setQueryData(ME_KEY, teacher);
@@ -124,7 +124,7 @@ it('tells nothing when a question that was withdrawn is answered 401 after the p
   expect(requests.getQueryData(ME_KEY)).toEqual(teacher);
 });
 
-it('leaves the other requests that are on their way alone when it forgets the person', async () => {
+it('leaves the other requests that are on their way alone when it forgets the user', async () => {
   const requests = newRequests();
   requests.setQueryData(['me'], teacher);
   let sendTheAnswer: (answer: string) => void = () => {};
@@ -136,18 +136,18 @@ it('leaves the other requests that are on their way alone when it forgets the pe
     queryFn: () => untilAnswered,
   });
 
-  forgetThePerson(requests);
+  forgetTheUser(requests);
   sendTheAnswer('the answer');
 
   await expect(other).resolves.toBe('the answer');
 });
 
-it('forgets a person once: the message about the session is shown one time', () => {
+it('forgets a user once: the message about the session is shown one time', () => {
   const requests = newRequests();
   requests.setQueryData(['me'], teacher);
 
-  forgetThePerson(requests);
-  forgetThePerson(requests);
+  forgetTheUser(requests);
+  forgetTheUser(requests);
 
   expect(requests.getQueryData(['me'])).toBeNull();
   expect(useToasts.getState().toasts).toHaveLength(1);
@@ -173,7 +173,7 @@ it('reports a failure that is not an answer of the server as it is', async () =>
   expect(result.current.error).toBeInstanceOf(SyntaxError);
 });
 
-it('keeps the person in the store of requests under the name "me" and asks the server once', async () => {
+it('keeps the user in the store of requests under the name "me" and asks the server once', async () => {
   let asked = 0;
   server.use(
     http.get(ME_PATH, () => {
@@ -195,15 +195,15 @@ it('keeps the person in the store of requests under the name "me" and asks the s
 it.each([
   ['a teacher', teacher, ['teacher']],
   ['a learner', learner, ['learner']],
-  ['a person with both roles', teacherAndLearner, ['teacher', 'learner']],
+  ['a user with both roles', teacherAndLearner, ['teacher', 'learner']],
   ['roles in another order', { ...teacher, roles: ['learner', 'teacher'] }, ['teacher', 'learner']],
   [
     'a role the application does not know',
     { ...teacher, roles: ['auditor', 'learner'] },
     ['learner'],
   ],
-])('reads the roles of %s', (_, person, roles) => {
-  const read = rolesOf(person);
+])('reads the roles of %s', (_, user, roles) => {
+  const read = rolesOf(user);
 
   expect(read).toEqual(roles);
 });

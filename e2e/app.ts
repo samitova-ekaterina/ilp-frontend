@@ -6,7 +6,7 @@ const languages: FindAllResponse = [
   { code: 'ru', name: 'Russian' },
 ];
 
-// A person with both roles may open every page, so a test of a page needs no person of its own.
+// A user with both roles may open every page, so a test of a page needs no user of its own.
 export const teacherAndLearner: MeResponse = {
   displayName: 'Anna Kowalska',
   email: 'both@example.com',
@@ -30,16 +30,16 @@ const nobodySignedIn: Problem = {
 };
 
 type Fixtures = {
-  // Who has signed in: a test or a group of tests names another person with test.use({ person }).
-  person: MeResponse | null;
+  // Who has signed in: a test or a group of tests names another user with test.use({ user }).
+  user: MeResponse | null;
   preparedServer: void;
 };
 
 // The repository holds no server, so the tests answer the requests of the application themselves.
 export const test = base.extend<Fixtures>({
-  person: [teacherAndLearner, { option: true }],
+  user: [teacherAndLearner, { option: true }],
   preparedServer: [
-    async ({ page, person }, use) => {
+    async ({ page, user }, use) => {
       const unprepared: string[] = [];
       await page.route('**/api/**', (route) => {
         unprepared.push(route.request().url());
@@ -47,9 +47,9 @@ export const test = base.extend<Fixtures>({
       });
       await page.route('**/api/v1/languages', (route) => route.fulfill({ json: languages }));
       await page.route('**/api/v1/users/me', (route) =>
-        person === GUEST
+        user === GUEST
           ? route.fulfill({ status: 401, json: nobodySignedIn })
-          : route.fulfill({ json: person }),
+          : route.fulfill({ json: user }),
       );
       await use();
       expect(unprepared, 'requests no test has prepared an answer for').toEqual([]);

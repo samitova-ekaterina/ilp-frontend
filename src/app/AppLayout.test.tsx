@@ -6,7 +6,7 @@ import { newRequests, withRequests } from '../shared/testing/render';
 import { teacher } from '../shared/testing/server';
 import { AppLayout } from './AppLayout';
 
-it('tells that the page is loading while a person is taken from the sign-in page to the home page', async () => {
+it('tells that the page is loading while a user is taken from the sign-in page to the home page', async () => {
   const requests = newRequests();
   requests.setQueryData(['me'], teacher);
   let showTheHomePage = () => {};

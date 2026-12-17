@@ -47,7 +47,7 @@ export function problem(status: number, code: string): Problem {
   };
 }
 
-// The files of interface texts are given to the tests as they are, so a test sees the texts a person sees.
+// The files of interface texts are given to the tests as they are, so a test sees the texts a user sees.
 const interfaceTexts = http.get('/locales/:language/:file', async ({ params }) => {
   try {
     const text = await readFile(`public/locales/${params.language}/${params.file}`, 'utf8');
@@ -57,8 +57,8 @@ const interfaceTexts = http.get('/locales/:language/:file', async ({ params }) =
   }
 });
 
-export function signedInAs(person: MeResponse) {
-  return http.get(ME_PATH, () => HttpResponse.json(person));
+export function signedInAs(user: MeResponse) {
+  return http.get(ME_PATH, () => HttpResponse.json(user));
 }
 
 export const nobodySignedIn = http.get(ME_PATH, () =>

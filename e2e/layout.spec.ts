@@ -58,7 +58,7 @@ test.describe('a window 767 px wide, one pixel narrower than the boundary', () =
   });
 
   test.describe('a guest', () => {
-    test.use({ person: GUEST });
+    test.use({ user: GUEST });
 
     test('keeps no height for a menu on a page without the menu', async ({ page }) => {
       await page.goto('/sign-in');
@@ -104,7 +104,7 @@ test.describe('a computer 1280 px wide', () => {
   });
 
   test.describe('a guest', () => {
-    test.use({ person: GUEST });
+    test.use({ user: GUEST });
 
     test('shows a message at the top of a page without the menu', async ({ page }) => {
       const message = await theMessageOn(page, '/sign-in', 'Sign in');

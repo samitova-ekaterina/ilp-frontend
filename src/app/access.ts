@@ -16,8 +16,8 @@ export type OpenedPage = {
   role: Role | null;
 };
 
-export function homeOf(person: MeResponse): string {
-  const [role] = rolesOf(person);
+export function homeOf(user: MeResponse): string {
+  const [role] = rolesOf(user);
   return role === undefined ? HOME_WITHOUT_A_ROLE : HOME[role];
 }
 
@@ -42,13 +42,13 @@ function signInFrom(page: OpenedPage): string {
   return `${SIGN_IN_PATH}?${new URLSearchParams({ [RETURN_PARAMETER]: address })}`;
 }
 
-// The one place that decides who may see a page. Null: the page is shown; an address: the person is sent there.
-export function redirectFor(person: MeResponse | null, page: OpenedPage): string | null {
-  if (person === null) {
+// The one place that decides who may see a page. Null: the page is shown; an address: the user is sent there.
+export function redirectFor(user: MeResponse | null, page: OpenedPage): string | null {
+  if (user === null) {
     return page.forGuest ? null : signInFrom(page);
   }
   if (page.forGuest) {
-    return addressToReturnTo(page.search) ?? homeOf(person);
+    return addressToReturnTo(page.search) ?? homeOf(user);
   }
-  return page.role !== null && !rolesOf(person).includes(page.role) ? homeOf(person) : null;
+  return page.role !== null && !rolesOf(user).includes(page.role) ? homeOf(user) : null;
 }

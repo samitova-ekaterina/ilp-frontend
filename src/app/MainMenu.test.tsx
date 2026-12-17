@@ -23,8 +23,8 @@ const ROUTES = [
   { path: '*' },
 ].map((route) => ({ ...route, Component: MainMenu }));
 
-async function renderMenuAt(path: string, person: MeResponse = teacherAndLearner) {
-  server.use(signedInAs(person));
+async function renderMenuAt(path: string, user: MeResponse = teacherAndLearner) {
+  server.use(signedInAs(user));
   const router = createMemoryRouter(ROUTES, { initialEntries: [path] });
   render(withRequests(<RouterProvider router={router} />));
   await screen.findByRole('navigation');
@@ -93,10 +93,10 @@ it('keeps the sections of a learner when a learner opens a page both roles share
 it.each([
   ['a teacher', teacher, ['/lessons', '/students', '/library', '/profile']],
   ['a learner', learner, ['/today', '/library', '/level', '/profile']],
-])('shows %s the sections of the only role on a page both roles share', async (_, person, own) => {
-  useMenuRole.setState({ role: person === teacher ? 'learner' : 'teacher' });
+])('shows %s the sections of the only role on a page both roles share', async (_, user, own) => {
+  useMenuRole.setState({ role: user === teacher ? 'learner' : 'teacher' });
 
-  await renderMenuAt('/library', person);
+  await renderMenuAt('/library', user);
 
   expect(addresses()).toEqual(own);
 });

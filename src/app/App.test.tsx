@@ -23,8 +23,8 @@ import { router } from './router';
 
 const GUEST = null;
 
-async function openAppAt(path: string, person: MeResponse | null = teacherAndLearner) {
-  server.use(person === GUEST ? nobodySignedIn : signedInAs(person));
+async function openAppAt(path: string, user: MeResponse | null = teacherAndLearner) {
+  server.use(user === GUEST ? nobodySignedIn : signedInAs(user));
   await router.navigate(path);
   render(<App />);
 }
@@ -119,11 +119,11 @@ it('opens the sign-in page for a guest at the address of the application itself'
 
 it.each([
   ['a teacher', teacher, 'Lessons', '/lessons'],
-  ['a person with both roles', teacherAndLearner, 'Lessons', '/lessons'],
+  ['a user with both roles', teacherAndLearner, 'Lessons', '/lessons'],
 ])(
   'opens the home page for %s at the address of the application itself',
-  async (_, person, heading, home) => {
-    await openAppAt('/', person);
+  async (_, user, heading, home) => {
+    await openAppAt('/', user);
 
     expect(await screen.findByRole('heading', { level: 1, name: heading })).toBeVisible();
     expect(address()).toBe(home);
@@ -138,7 +138,7 @@ it('sends a guest from a closed page to the sign-in page and remembers the page'
   expect(screen.queryByRole('navigation')).not.toBeInTheDocument();
 });
 
-it('returns a person who is signed in from the sign-in page to the remembered page', async () => {
+it('returns a user who is signed in from the sign-in page to the remembered page', async () => {
   await openAppAt('/sign-in?from=%2Flibrary%2Fupload%3Flevel%3DA2', teacher);
 
   expect(await screen.findByRole('heading', { level: 1, name: 'Material upload' })).toBeVisible();
@@ -240,7 +240,7 @@ it('opens the sign-in page with a message when the session ends in the middle of
   );
 });
 
-it('opens the sign-in page with a message when the server stops knowing the person', async () => {
+it('opens the sign-in page with a message when the server stops knowing the user', async () => {
   await openAppAt('/library/upload', teacher);
   await screen.findByRole('heading', { level: 1, name: 'Material upload' });
   server.use(nobodySignedIn);
@@ -263,7 +263,7 @@ it('shows the sign-in page without the menu and with the choice of the other lan
   expect(screen.queryByRole('navigation')).not.toBeInTheDocument();
 });
 
-it('opens the section a person has chosen in the menu', async () => {
+it('opens the section a user has chosen in the menu', async () => {
   const user = userEvent.setup();
   await openAppAt('/lessons');
   const menu = await screen.findByRole('navigation', { name: 'Sections' });
@@ -286,7 +286,7 @@ it('says that nothing is found at an unknown address and keeps the menu', async 
   expect(screen.getByRole('navigation', { name: 'Sections' })).toBeVisible();
 });
 
-it('lets a person skip the menu and go straight to the content', async () => {
+it('lets a user skip the menu and go straight to the content', async () => {
   await openAppAt('/lessons');
 
   const skip = await screen.findByRole('link', { name: 'Skip to content' });
@@ -319,7 +319,7 @@ it('keeps the sign-in page and shows the spare message when the list of language
   expect(screen.queryByRole('button', { name: 'Русский' })).not.toBeInTheDocument();
 });
 
-it('shows a message a person can close', async () => {
+it('shows a message a user can close', async () => {
   silenceTheErrorLog();
   const user = userEvent.setup();
   server.use(

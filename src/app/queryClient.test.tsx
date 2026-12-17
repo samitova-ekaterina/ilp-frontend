@@ -62,7 +62,7 @@ function messages(): string[] {
     .toasts.map((toast) => (toast.kind === 'error' ? toast.message : toast.text));
 }
 
-function theSignedInPerson(): unknown {
+function theSignedInUser(): unknown {
   return queryClient.getQueryData(ME_KEY);
 }
 
@@ -82,16 +82,16 @@ afterEach(() => {
 
 it.each([
   ['a request of a page', pageRequest],
-  ['an action of a person', action],
+  ['an action of a user', action],
 ])(
-  'forgets the person and tells that the session has ended when %s gets the answer 401',
+  'forgets the user and tells that the session has ended when %s gets the answer 401',
   async (_, ask) => {
     queryClient.setQueryData(ME_KEY, teacher);
     theServerAnswers(401, 'auth.unauthenticated');
 
     await untilItFails(ask());
 
-    expect(theSignedInPerson()).toBeNull();
+    expect(theSignedInUser()).toBeNull();
     expect(useToasts.getState().toasts).toMatchObject([
       {
         message: 'errors.unexpected',
@@ -108,7 +108,7 @@ it('takes the answer 401 the server has not described for the end of the session
 
   await untilItFails(pageRequest());
 
-  expect(theSignedInPerson()).toBeNull();
+  expect(theSignedInUser()).toBeNull();
   expect(useToasts.getState().toasts).toMatchObject([
     { refusal: { code: 'auth.unauthenticated' } },
   ]);
@@ -117,23 +117,23 @@ it('takes the answer 401 the server has not described for the end of the session
 it.each([
   ['nobody was signed in', null],
   ['it is not known yet who is signed in', undefined],
-])('shows no message about the session when the answer is 401 and %s', async (_, person) => {
-  queryClient.setQueryData(ME_KEY, person);
+])('shows no message about the session when the answer is 401 and %s', async (_, user) => {
+  queryClient.setQueryData(ME_KEY, user);
   theServerAnswers(401, 'auth.unauthenticated');
 
   await untilItFails(pageRequest());
 
-  expect(theSignedInPerson()).toBeNull();
+  expect(theSignedInUser()).toBeNull();
   expect(messages()).toEqual([]);
 });
 
-it('keeps the person when the answer 401 names another reason, and tells that reason', async () => {
+it('keeps the user when the answer 401 names another reason, and tells that reason', async () => {
   queryClient.setQueryData(ME_KEY, teacher);
   theServerAnswers(401, 'auth.invalid-credentials');
 
   await untilItFails(action());
 
-  expect(theSignedInPerson()).toEqual(teacher);
+  expect(theSignedInUser()).toEqual(teacher);
   expect(useToasts.getState().toasts).toMatchObject([
     { refusal: { code: 'auth.invalid-credentials' } },
   ]);
@@ -188,18 +188,15 @@ it.each([
 it.each([
   [403, 'forbidden'],
   [404, 'not-found'],
-])(
-  'shows the spare message when an action of a person is refused with %i',
-  async (status, code) => {
-    theServerAnswers(status, code);
+])('shows the spare message when an action of a user is refused with %i', async (status, code) => {
+  theServerAnswers(status, code);
 
-    await untilItFails(action());
+  await untilItFails(action());
 
-    expect(messages()).toEqual(['errors.unexpected']);
-  },
-);
+  expect(messages()).toEqual(['errors.unexpected']);
+});
 
-it('keeps the reason of a refused action, so the person reads the text of that reason', async () => {
+it('keeps the reason of a refused action, so the user reads the text of that reason', async () => {
   theServerAnswers(403, 'auth.forbidden');
 
   await untilItFails(action());
@@ -248,7 +245,7 @@ it('shows the spare message without a reason when the server has not described t
   ]);
 });
 
-it('tells to try in a minute when the server fails during an action of a person', async () => {
+it('tells to try in a minute when the server fails during an action of a user', async () => {
   theServerAnswers(503, 'unavailable');
 
   await untilItFails(action());
