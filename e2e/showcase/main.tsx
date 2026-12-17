@@ -116,6 +116,10 @@ function RefusedForm() {
         <PasswordField label="Password" markedBy="refusal" />
         <FormRefusal id="refusal" text="Incorrect e-mail or password." />
       </div>
+      <FormRefusal
+        text="If an account with this e-mail exists, a letter with a link is on its way."
+        done
+      />
     </form>
   );
 }
@@ -266,6 +270,7 @@ function Showcase() {
         </h2>
         <LoadingPlaceholder />
         <LoadingPlaceholder shape="control" />
+        <LoadingPlaceholder label="Checking the link…" />
       </section>
 
       <section aria-labelledby="language" className={styles.card}>
@@ -303,6 +308,9 @@ function Showcase() {
           A move in the look of a button
         </h2>
         <ButtonLink to="/create-account">Create account</ButtonLink>
+        <ButtonLink to="/sign-in" main>
+          Sign in
+        </ButtonLink>
       </section>
 
       <section aria-labelledby="settings" className={styles.card}>

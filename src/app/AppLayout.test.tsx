@@ -4,11 +4,19 @@ import { http, HttpResponse } from 'msw';
 import { createMemoryRouter } from 'react-router';
 import { RouterProvider } from 'react-router/dom';
 import { expect, it } from 'vitest';
+import { PageHeading } from '../shared/components/PageHeading';
 import { useSignOut } from '../shared/services/session';
 import { useToasts } from '../shared/services/toasts';
 import { silenceTheErrorLog } from '../shared/testing/log';
 import { newRequests, withRequests } from '../shared/testing/render';
-import { ME_PATH, problem, server, signedInAs, teacher } from '../shared/testing/server';
+import {
+  ME_PATH,
+  nobodySignedIn,
+  problem,
+  server,
+  signedInAs,
+  teacher,
+} from '../shared/testing/server';
 import { AppLayout } from './AppLayout';
 
 it('tells that the page is loading while a user is taken from the sign-in page to the home page', async () => {
@@ -161,4 +169,85 @@ it('shows the menu of a guest and the choice of the language on a page of a gues
   expect(await screen.findByRole('navigation', { name: 'Account' })).toBeInTheDocument();
   expect(await screen.findByRole('button', { name: 'Русский' })).toBeVisible();
   expect(screen.queryByRole('navigation', { name: 'Sections' })).not.toBeInTheDocument();
+});
+
+function openAPageForEveryone(address = '/password-reset') {
+  const router = createMemoryRouter(
+    [
+      {
+        path: '/',
+        Component: AppLayout,
+        children: [
+          {
+            path: 'password-reset',
+            handle: { forEveryone: true },
+            Component: () => <h1>New password</h1>,
+          },
+          {
+            path: 'email-confirmation',
+            handle: { forEveryone: true },
+            Component: () => <PageHeading>E-mail confirmation</PageHeading>,
+          },
+          { path: 'lessons', Component: () => <PageHeading>Lessons</PageHeading> },
+        ],
+      },
+    ],
+    { initialEntries: [address] },
+  );
+  render(withRequests(<RouterProvider router={router} />));
+  return router;
+}
+
+it('shows a page for everyone to a guest as a page of a guest', async () => {
+  server.use(nobodySignedIn);
+  const router = openAPageForEveryone();
+
+  expect(await screen.findByRole('heading', { level: 1, name: 'New password' })).toBeVisible();
+  const menu = screen.getByRole('navigation', { name: 'Account' });
+  // Only the two items of the menu: the page offers the sign-in itself where it is needed.
+  expect(within(menu).getAllByRole('link')).toHaveLength(2);
+  expect(screen.queryByRole('navigation', { name: 'Sections' })).not.toBeInTheDocument();
+  expect(router.state.location.pathname).toBe('/password-reset');
+});
+
+it('shows a page for everyone to a signed-in user with the menu of the sections', async () => {
+  server.use(signedInAs(teacher));
+  const router = openAPageForEveryone();
+
+  expect(await screen.findByRole('heading', { level: 1, name: 'New password' })).toBeVisible();
+  expect(screen.getByRole('navigation', { name: 'Sections' })).toBeInTheDocument();
+  expect(screen.queryByRole('navigation', { name: 'Account' })).not.toBeInTheDocument();
+  expect(router.state.location.pathname).toBe('/password-reset');
+});
+
+it('asks a user whose address is not confirmed to confirm it, under the heading of the page', async () => {
+  server.use(
+    signedInAs({ ...teacher, emailConfirmed: false }),
+    http.post('/api/v1/email-confirmation-letters', () => new HttpResponse(null, { status: 204 })),
+  );
+  const user = userEvent.setup();
+  openAPageForEveryone('/lessons');
+  const heading = await screen.findByRole('heading', { level: 1, name: 'Lessons' });
+
+  const line = screen.getByText('Confirm your e-mail');
+
+  expect(heading.compareDocumentPosition(line) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  await user.click(screen.getByRole('button', { name: 'Send again' }));
+  expect(await screen.findByText('Letter sent.')).toBeVisible();
+});
+
+it.each([
+  ['a user whose address is confirmed', teacher, '/lessons', 'Lessons'],
+  [
+    'the page of the confirmation itself',
+    { ...teacher, emailConfirmed: false },
+    '/email-confirmation',
+    'E-mail confirmation',
+  ],
+])('asks nothing about the address of %s', async (_who, signedIn, address, name) => {
+  server.use(signedInAs(signedIn));
+  openAPageForEveryone(address);
+
+  expect(await screen.findByRole('heading', { level: 1, name })).toBeVisible();
+  expect(screen.queryByText('Confirm your e-mail')).not.toBeInTheDocument();
 });

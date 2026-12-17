@@ -10,3 +10,12 @@ it('shows the refusal of the whole form as a line a screen reader announces at o
   expect(line).toHaveTextContent('Incorrect e-mail or password.');
   expect(line).toHaveAttribute('id', 'refusal');
 });
+
+it('tells that the form was sent as a quiet line a screen reader reads when it can', () => {
+  render(<FormRefusal text="Letter sent." done />);
+
+  const line = screen.getByRole('status');
+
+  expect(line).toHaveTextContent('Letter sent.');
+  expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+});

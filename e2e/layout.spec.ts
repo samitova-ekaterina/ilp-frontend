@@ -150,6 +150,25 @@ test.describe('a computer 1280 px wide', () => {
       ).toBeHidden();
     });
 
+    test('shows a page of a guest with no item in the menu in the same column, with a way back to the sign-in', async ({
+      page,
+    }) => {
+      await page.goto('/forgot-password');
+      await expect(page.getByRole('heading', { level: 1, name: 'Forgot password' })).toBeVisible();
+      const field = (await page.getByLabel('E-mail').locator('..').boundingBox())!;
+      const button = (await page.getByRole('button', { name: 'Send link' }).boundingBox())!;
+      const back = page
+        .getByRole('navigation', { name: 'Account' })
+        .getByRole('link', { name: 'Sign in' })
+        .filter({ visible: true });
+
+      expect(field.width).toBeCloseTo(COLUMN_WIDTH, 0);
+      expect(field.x).toBeCloseTo((1280 - COLUMN_WIDTH) / 2, 0);
+      expect(button.width).toBeCloseTo(COLUMN_WIDTH, 0);
+      expect(button.height).toBeCloseTo(52, 0);
+      await expect(back).toHaveAttribute('href', '/sign-in');
+    });
+
     test('shows a message at the top of a page without the menu', async ({ page }) => {
       const message = await theMessageOn(page, '/sign-in', 'Sign in');
 

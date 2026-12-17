@@ -24,6 +24,7 @@ it('offers the two pages of a guest and marks the open one', async () => {
 it.each([
   ['/sign-in', 'Create account', '/create-account'],
   ['/create-account', 'Sign in', '/sign-in'],
+  ['/forgot-password', 'Sign in', '/sign-in'],
 ])(
   'offers on %s one button to the other page of a guest, for a computer',
   async (address, name, to) => {
@@ -52,4 +53,21 @@ it('adds no address to return to when there is none', async () => {
   for (const link of within(menu).getAllByRole('link')) {
     expect(link.getAttribute('href')).not.toContain('?');
   }
+});
+
+it('offers no button to another page on a page for everyone, which offers the sign-in itself', async () => {
+  render(
+    <MemoryRouter initialEntries={['/password-reset']}>
+      <GuestMenu other={false} />
+    </MemoryRouter>,
+  );
+
+  const menu = await screen.findByRole('navigation', { name: 'Account' });
+
+  expect(within(menu).getAllByRole('link')).toHaveLength(2);
+  expect(
+    within(menu)
+      .getAllByRole('link')
+      .every((link) => link.closest('ul') !== null),
+  ).toBe(true);
 });

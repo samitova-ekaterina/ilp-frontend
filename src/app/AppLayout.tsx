@@ -4,12 +4,14 @@ import { Navigate, Outlet, useLocation, useNavigation } from 'react-router';
 import { ErrorMessage } from '../shared/components/ErrorMessage';
 import { LanguageSwitcher } from '../shared/components/LanguageSwitcher';
 import { LoadingPlaceholder } from '../shared/components/LoadingPlaceholder';
+import { UnderTheHeading } from '../shared/components/PageHeading';
 import { ToastList } from '../shared/components/ToastList';
 import { chooseLanguage } from '../shared/i18n/i18n';
 import { useMe } from '../shared/services/me';
 import { arrivedAfterTheSignOut, useSigningOut } from '../shared/services/session';
-import { redirectFor } from './access';
+import { EMAIL_CONFIRMATION_PATH, redirectFor } from './access';
 import styles from './AppLayout.module.css';
+import { EmailConfirmationLine } from './EmailConfirmationLine';
 import { GuestMenu } from './GuestMenu';
 import { failureKey } from './queryClient';
 import { MainMenu } from './MainMenu';
@@ -22,8 +24,11 @@ export function AppLayout() {
   const { t } = useTranslation();
   const navigation = useNavigation();
   const { pathname, search, hash } = useLocation();
-  const { forGuest, role } = useOpenedRoute();
+  const { forGuest, forEveryone, role } = useOpenedRoute();
   const me = useMe();
+  // A page for everyone looks as a page of a guest to a guest and as a page of the sections to a signed-in user.
+  const guestLook = forGuest || (forEveryone && me.data === null);
+  const unconfirmed = me.data?.emailConfirmed === false && pathname !== EMAIL_CONFIRMATION_PATH;
   const signingOut = useSigningOut();
   const language = me.data?.interfaceLanguage;
 
@@ -56,7 +61,7 @@ export function AppLayout() {
     // A user who signs out is already on the way to the sign-in page: no return address is added on the way.
     page = <LoadingPlaceholder />;
   } else {
-    const address = redirectFor(me.data, { pathname, search, hash, forGuest, role });
+    const address = redirectFor(me.data, { pathname, search, hash, forGuest, forEveryone, role });
     page =
       address === null ? (
         <>
@@ -79,10 +84,10 @@ export function AppLayout() {
         {t('skipToContent')}
       </a>
       <div
-        className={forGuest ? `${styles.shell} ${styles.guest}` : styles.shell}
-        data-layout={forGuest ? 'guest' : undefined}
+        className={guestLook ? `${styles.shell} ${styles.guest}` : styles.shell}
+        data-layout={guestLook ? 'guest' : undefined}
       >
-        {forGuest ? (
+        {guestLook ? (
           <div className={styles.language}>
             <LanguageSwitcher />
           </div>
@@ -91,10 +96,13 @@ export function AppLayout() {
         )}
         <div className={styles.content}>
           <main id={CONTENT_ID} tabIndex={-1} className={styles.main}>
-            {page}
+            {/* Under the heading of every page, as on the frame ProfileUnconfirmed. */}
+            <UnderTheHeading value={unconfirmed ? <EmailConfirmationLine /> : null}>
+              {page}
+            </UnderTheHeading>
           </main>
         </div>
-        {forGuest ? <GuestMenu /> : null}
+        {guestLook ? <GuestMenu other={forGuest} /> : null}
         {/* Inside the frame: the messages take from it the width of the side menu. */}
         <ToastList />
       </div>

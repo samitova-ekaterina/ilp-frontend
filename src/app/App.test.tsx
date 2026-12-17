@@ -116,6 +116,27 @@ it('opens the page of a new account for a guest', async () => {
   expect(address()).toBe('/create-account');
 });
 
+it.each([
+  ['/forgot-password', 'Forgot password'],
+  ['/password-reset', 'New password'],
+  ['/email-confirmation', 'E-mail confirmation'],
+])('opens %s for a guest', async (path, name) => {
+  await openAppAt(path, GUEST);
+
+  expect(await screen.findByRole('heading', { level: 1, name })).toBeVisible();
+  expect(address()).toBe(path);
+});
+
+it.each([
+  ['/password-reset', 'New password'],
+  ['/email-confirmation', 'E-mail confirmation'],
+])('opens %s for a signed-in user too', async (path, name) => {
+  await openAppAt(path, teacher);
+
+  expect(await screen.findByRole('heading', { level: 1, name })).toBeVisible();
+  expect(address()).toBe(path);
+});
+
 it('sends a user who is signed in from the page of a new account to the home page', async () => {
   await openAppAt('/create-account', teacher);
 

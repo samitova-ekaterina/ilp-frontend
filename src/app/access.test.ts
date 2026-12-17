@@ -4,9 +4,9 @@ import { learner, teacher, teacherAndLearner } from '../shared/testing/server';
 import { homeOf, redirectFor } from './access';
 
 // The role of a page comes from its route, so a test names it as the router would.
-function page(address: string, role: Role | null = null, forGuest = false) {
+function page(address: string, role: Role | null = null, forGuest = false, forEveryone = false) {
   const { pathname, search, hash } = new URL(address, window.location.origin);
-  return { pathname, search, hash, forGuest, role };
+  return { pathname, search, hash, forGuest, forEveryone, role };
 }
 
 const signIn = (query = '') => page(`/sign-in${query}`, null, true);
@@ -111,6 +111,15 @@ it.each([
   ['a user with both roles', teacherAndLearner, 'learner'],
 ] as const)('lets %s see a page of the role "%s"', (_, user, role) => {
   const where = redirectFor(user, page('/a-page', role));
+
+  expect(where).toBeNull();
+});
+
+it.each([
+  ['a guest', null],
+  ['a signed-in user', teacher],
+])('shows a page for everyone to %s where it is', (_who, user) => {
+  const where = redirectFor(user, page('/password-reset#a-value', null, false, true));
 
   expect(where).toBeNull();
 });

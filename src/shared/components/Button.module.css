@@ -61,6 +61,15 @@
 /* A link in the look of a button keeps the colour of the button under the pointer and has no underline. */
 .link,
 .link:hover {
-  color: var(--color-primary);
   text-decoration: none;
+}
+
+.accent.link,
+.accent.link:hover {
+  color: var(--color-primary);
+}
+
+.main.link,
+.main.link:hover {
+  color: var(--color-text-on-primary);
 }

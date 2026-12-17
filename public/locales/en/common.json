@@ -52,14 +52,21 @@
       "invalid-credentials": "Incorrect e-mail or password.",
       "too-many-attempts": "Too many attempts.",
       "forbidden": "No access.",
-      "csrf": "It did not work."
+      "csrf": "It did not work.",
+      "link-expired": "The link has expired.",
+      "link-used": "The link has already been used or replaced by a newer one."
     },
     "common": {
       "bad-request": "The text has a hidden character. Type it again."
+    },
+    "user": {
+      "email-already-confirmed": "Your e-mail is already confirmed."
     }
   },
   "busy": {
-    "signIn": "Signing in…"
+    "signIn": "Signing in…",
+    "send": "Sending…",
+    "save": "Saving…"
   },
   "guestMenu": {
     "label": "Account",
@@ -68,5 +75,10 @@
   },
   "fields": {
     "check": "Check this field"
+  },
+  "emailLine": {
+    "text": "Confirm your e-mail",
+    "send": "Send again",
+    "sent": "Letter sent."
   }
 }

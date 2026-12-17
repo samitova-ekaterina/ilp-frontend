@@ -1,4 +1,4 @@
-import { test as base, expect } from '@playwright/test';
+import { test as base, expect, type Page } from '@playwright/test';
 import type { FindAllResponse, MeResponse, Problem } from '../src/shared/models/api/index.ts';
 
 const languages: FindAllResponse = [
@@ -62,9 +62,17 @@ export const test = base.extend<Fixtures>({
 
 export { expect };
 
+// The pages of the links from letters open for everyone: they are checked for a guest and for a signed-in user.
+const PAGES_FOR_EVERYONE = [
+  { path: '/password-reset', heading: 'New password' },
+  { path: '/email-confirmation', heading: 'E-mail confirmation' },
+] as const;
+
 export const GUEST_PAGES = [
   { path: '/sign-in', heading: 'Sign in' },
   { path: '/create-account', heading: 'Create account' },
+  { path: '/forgot-password', heading: 'Forgot password' },
+  ...PAGES_FOR_EVERYONE,
 ] as const;
 
 export const PAGES = [
@@ -84,4 +92,14 @@ export const PAGES = [
   { path: '/today/tasks/4', heading: 'Task and answer result' },
   { path: '/level', heading: 'Level' },
   { path: '/profile', heading: 'Profile' },
+  ...PAGES_FOR_EVERYONE,
 ] as const;
+
+// The real server gives the anti-forgery token with any answer; a changing request of a test needs it in the browser.
+export async function withTheToken(page: Page): Promise<void> {
+  await page
+    .context()
+    .addCookies([
+      { name: 'XSRF-TOKEN', value: 'token-of-the-prepared-server', url: 'http://localhost:4173' },
+    ]);
+}

@@ -43,6 +43,21 @@ export const router = createBrowserRouter([
             handle: { guest: true } satisfies RouteHandle,
             lazy: page(() => import('../features/auth/pages/CreateAccountPage')),
           },
+          {
+            path: 'forgot-password',
+            handle: { guest: true } satisfies RouteHandle,
+            lazy: page(() => import('../features/auth/pages/ForgotPasswordPage')),
+          },
+          {
+            path: 'password-reset',
+            handle: { forEveryone: true } satisfies RouteHandle,
+            lazy: page(() => import('../features/auth/pages/PasswordResetPage')),
+          },
+          {
+            path: 'email-confirmation',
+            handle: { forEveryone: true } satisfies RouteHandle,
+            lazy: page(() => import('../features/auth/pages/EmailConfirmationPage')),
+          },
           { path: 'lessons', lazy: page(() => import('../features/lessons/pages/LessonsPage')) },
           {
             path: 'lessons/:lessonId',

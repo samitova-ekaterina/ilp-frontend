@@ -1,0 +1,187 @@
+import { render, screen, waitFor } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import { http, HttpResponse } from 'msw';
+import { StrictMode } from 'react';
+import { createMemoryRouter, RouterProvider } from 'react-router';
+import { afterEach, expect, it } from 'vitest';
+import type { MeResponse } from '../../../shared/models/api';
+import { useToasts } from '../../../shared/services/toasts';
+import { silenceTheErrorLog } from '../../../shared/testing/log';
+import { newRequests, withRequests } from '../../../shared/testing/render';
+import {
+  learner,
+  ME_PATH,
+  nobodySignedIn,
+  problem,
+  server,
+  signedInAs,
+} from '../../../shared/testing/server';
+import EmailConfirmationPage from './EmailConfirmationPage';
+
+const CONFIRMATIONS_PATH = '/api/v1/email-confirmations';
+const LETTERS_PATH = '/api/v1/email-confirmation-letters';
+const confirmed: MeResponse = { ...learner, emailConfirmed: true };
+
+let sent: unknown[] = [];
+
+function theServerAnswers(answer: () => Response | Promise<Response>) {
+  server.use(
+    http.post(CONFIRMATIONS_PATH, async ({ request }) => {
+      sent.push(await request.json());
+      return answer();
+    }),
+  );
+}
+
+function linkRefused(code: string) {
+  return () => HttpResponse.json(problem(409, code), { status: 409 });
+}
+
+function openAt(address: string) {
+  const router = createMemoryRouter(
+    [
+      { path: '/email-confirmation', Component: EmailConfirmationPage },
+      { path: '/sign-in', Component: () => <h1>Sign in</h1> },
+    ],
+    { initialEntries: [address] },
+  );
+  render(
+    <StrictMode>{withRequests(<RouterProvider router={router} />, newRequests())}</StrictMode>,
+  );
+  return { router, user: userEvent.setup() };
+}
+
+afterEach(() => {
+  sent = [];
+});
+
+it('asks to open the link from the letter again when the address has no value', async () => {
+  server.use(nobodySignedIn);
+  openAt('/email-confirmation');
+
+  expect(await screen.findByText('Open the link from the letter again.')).toBeVisible();
+  expect(sent).toEqual([]);
+});
+
+it('checks the link once, with its words on the bar of waiting', async () => {
+  server.use(nobodySignedIn);
+  let answer = () => undefined as unknown;
+  theServerAnswers(
+    () =>
+      new Promise<Response>((resolve) => {
+        answer = () => resolve(new HttpResponse(null, { status: 204 }));
+      }),
+  );
+  const { router } = openAt('/email-confirmation#a-value');
+
+  expect(await screen.findByRole('status')).toHaveTextContent('Checking the link…');
+  expect(router.state.location.hash).toBe('');
+  answer();
+  expect(await screen.findByText('Your e-mail is confirmed.')).toBeVisible();
+  expect(sent).toEqual([{ value: 'a-value' }]);
+});
+
+it('confirms the address of a guest and leads to the sign-in', async () => {
+  server.use(nobodySignedIn);
+  theServerAnswers(() => new HttpResponse(null, { status: 204 }));
+  const { user } = openAt('/email-confirmation#a-value');
+
+  expect(await screen.findByText('Your e-mail is confirmed.')).toHaveRole('status');
+  await user.click(screen.getByRole('link', { name: 'Sign in' }));
+  expect(await screen.findByRole('heading', { level: 1, name: 'Sign in' })).toBeVisible();
+});
+
+it('confirms the address of a signed-in user and asks "who am I" anew', async () => {
+  let confirmedNow = false;
+  server.use(http.get(ME_PATH, () => HttpResponse.json(confirmedNow ? confirmed : learner)));
+  theServerAnswers(() => {
+    confirmedNow = true;
+    return new HttpResponse(null, { status: 204 });
+  });
+  openAt('/email-confirmation#a-value');
+
+  expect(await screen.findByText('Your e-mail is confirmed.')).toBeVisible();
+  expect(screen.queryByRole('link', { name: 'Sign in' })).not.toBeInTheDocument();
+});
+
+it('tells a guest why the link does not work and offers the sign-in', async () => {
+  silenceTheErrorLog();
+  server.use(nobodySignedIn);
+  theServerAnswers(linkRefused('auth.link-expired'));
+  openAt('/email-confirmation#a-value');
+
+  expect(await screen.findByRole('alert')).toHaveTextContent('The link has expired.');
+  expect(screen.getByRole('link', { name: 'Sign in' })).toBeVisible();
+  expect(screen.queryByRole('button', { name: 'Send again' })).not.toBeInTheDocument();
+});
+
+it('tells a signed-in user why the link does not work and sends a new letter', async () => {
+  silenceTheErrorLog();
+  let answer = () => undefined as unknown;
+  server.use(
+    signedInAs({ ...learner, interfaceLanguage: 'en' }),
+    http.post(
+      LETTERS_PATH,
+      () =>
+        new Promise<Response>((resolve) => {
+          answer = () => resolve(new HttpResponse(null, { status: 204 }));
+        }),
+    ),
+  );
+  theServerAnswers(linkRefused('auth.link-used'));
+  const { user } = openAt('/email-confirmation#a-value');
+
+  expect(await screen.findByRole('alert')).toHaveTextContent(
+    'The link has already been used or replaced by a newer one.',
+  );
+  await user.click(screen.getByRole('button', { name: 'Send again' }));
+  expect(await screen.findByRole('button', { name: 'Sending…' })).toBeDisabled();
+  answer();
+  await waitFor(() =>
+    expect(useToasts.getState().toasts).toMatchObject([{ kind: 'done', text: 'Letter sent.' }]),
+  );
+});
+
+it('tells that a link from no letter does not work', async () => {
+  silenceTheErrorLog();
+  server.use(nobodySignedIn);
+  theServerAnswers(() =>
+    HttpResponse.json(
+      { ...problem(400, 'common.bad-request'), errors: [{ field: 'value', code: 'unknown' }] },
+      { status: 400 },
+    ),
+  );
+  openAt('/email-confirmation#a-value');
+
+  expect(await screen.findByRole('alert')).toHaveTextContent('This link does not work.');
+});
+
+it('tells a user whose address is confirmed already that it is, when an old link is opened', async () => {
+  silenceTheErrorLog();
+  server.use(signedInAs(confirmed));
+  theServerAnswers(linkRefused('auth.link-used'));
+  openAt('/email-confirmation#a-value');
+
+  expect(await screen.findByText('Your e-mail is already confirmed.')).toHaveRole('status');
+  expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+  expect(screen.queryByRole('button', { name: 'Send again' })).not.toBeInTheDocument();
+  expect(screen.queryByRole('link', { name: 'Sign in' })).not.toBeInTheDocument();
+});
+
+it('checks the same link again after a failure of the server', async () => {
+  silenceTheErrorLog();
+  server.use(nobodySignedIn);
+  let answers = 0;
+  theServerAnswers(() => {
+    answers += 1;
+    return answers === 1
+      ? HttpResponse.json(problem(500, 'common.internal-error'), { status: 500 })
+      : new HttpResponse(null, { status: 204 });
+  });
+  const { user } = openAt('/email-confirmation#a-value');
+
+  await user.click(await screen.findByRole('button', { name: 'Try again' }));
+
+  expect(await screen.findByText('Your e-mail is confirmed.')).toBeVisible();
+  expect(sent).toEqual([{ value: 'a-value' }, { value: 'a-value' }]);
+});

@@ -10,6 +10,10 @@
     "src/shared/services/passwordRule.ts",
     "src/shared/services/session.ts",
     "src/shared/services/formRefusals.ts",
+    "src/shared/services/linkValue.ts",
+    "src/shared/services/shownRefusal.ts",
+    "src/shared/services/emailConfirmation.ts",
+    "src/features/auth/services/passwordReset.ts",
     "src/app/access.ts",
     "src/app/openedRoute.ts",
     "src/app/queryClient.ts"

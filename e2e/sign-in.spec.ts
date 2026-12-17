@@ -1,14 +1,4 @@
-import type { Page } from '@playwright/test';
-import { expect, GUEST, learner, test } from './app.ts';
-
-// The real server gives the anti-forgery token with any answer; a changing request of a test needs it in the browser.
-async function withTheToken(page: Page): Promise<void> {
-  await page
-    .context()
-    .addCookies([
-      { name: 'XSRF-TOKEN', value: 'token-of-the-prepared-server', url: 'http://localhost:4173' },
-    ]);
-}
+import { expect, GUEST, learner, test, withTheToken } from './app.ts';
 
 test.describe('a guest', () => {
   test.use({ user: GUEST });

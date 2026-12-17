@@ -1,0 +1,184 @@
+import { render, screen } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import { http, HttpResponse } from 'msw';
+import { createMemoryRouter, RouterProvider } from 'react-router';
+import { afterEach, expect, it } from 'vitest';
+import type { Problem } from '../../../shared/models/api';
+import { silenceTheErrorLog } from '../../../shared/testing/log';
+import { newRequests, withRequests } from '../../../shared/testing/render';
+import { problem, server, teacher } from '../../../shared/testing/server';
+import PasswordResetPage from './PasswordResetPage';
+
+const RESETS_PATH = '/api/v1/password-resets';
+const GOOD_PASSWORD = 'a long new password';
+
+let sent: unknown[] = [];
+
+function theServerAnswers(answer: () => Response) {
+  server.use(
+    http.post(RESETS_PATH, async ({ request }) => {
+      sent.push(await request.json());
+      return answer();
+    }),
+  );
+}
+
+function refusal(status: number, body: Problem) {
+  return HttpResponse.json(body, { status });
+}
+
+function openAt(address: string, requests = newRequests()) {
+  const router = createMemoryRouter(
+    [
+      { path: '/password-reset', Component: PasswordResetPage },
+      { path: '/sign-in', Component: () => <h1>Sign in</h1> },
+      { path: '/forgot-password', Component: () => <h1>Forgot password</h1> },
+    ],
+    { initialEntries: [address] },
+  );
+  render(withRequests(<RouterProvider router={router} />, requests));
+  return { router, user: userEvent.setup() };
+}
+
+async function save(user: ReturnType<typeof userEvent.setup>, password: string) {
+  await screen.findByRole('heading', { level: 1, name: 'New password' });
+  if (password) {
+    await user.type(screen.getByLabelText('New password'), password);
+  }
+  await user.click(screen.getByRole('button', { name: 'Save password' }));
+}
+
+afterEach(() => {
+  sent = [];
+});
+
+it('asks to open the link from the letter again when the address has no value', async () => {
+  openAt('/password-reset');
+
+  expect(await screen.findByText('Open the link from the letter again.')).toBeVisible();
+  expect(screen.queryByRole('button', { name: 'Save password' })).not.toBeInTheDocument();
+});
+
+it('takes the value of the link out of the address and offers the field of a new password', async () => {
+  const { router } = openAt('/password-reset#a-value');
+
+  expect(await screen.findByLabelText('New password')).toHaveAttribute(
+    'autocomplete',
+    'new-password',
+  );
+  expect(router.state.location.hash).toBe('');
+});
+
+it.each([
+  ['', 'Enter your password'],
+  ['short', 'At least 15 characters'],
+  ['x'.repeat(129), 'At most 128 characters'],
+])('sends no password the server would refuse for its length: %#', async (password, error) => {
+  const { user } = openAt('/password-reset#a-value');
+
+  await save(user, password);
+
+  const field = screen.getByLabelText('New password');
+  expect(field).toHaveAttribute('aria-invalid', 'true');
+  expect(field).toHaveAccessibleDescription(error);
+  expect(sent).toEqual([]);
+});
+
+it('saves the password with the value of the link and leads to the sign-in', async () => {
+  theServerAnswers(() => new HttpResponse(null, { status: 204 }));
+  const requests = newRequests();
+  requests.setQueryData(['me'], teacher);
+  const { user } = openAt('/password-reset#a-value', requests);
+
+  await save(user, GOOD_PASSWORD);
+
+  expect(await screen.findByRole('status')).toHaveTextContent(
+    'Password changed. Sign in with the new password.',
+  );
+  expect(sent).toEqual([{ value: 'a-value', password: GOOD_PASSWORD }]);
+  expect(requests.getQueryData(['me'])).toBeNull();
+  await user.click(screen.getByRole('link', { name: 'Sign in' }));
+  expect(await screen.findByRole('heading', { level: 1, name: 'Sign in' })).toBeVisible();
+});
+
+it.each([
+  ['auth.link-expired', 'The link has expired.'],
+  ['auth.link-used', 'The link has already been used or replaced by a newer one.'],
+])('tells a link refused with %s and offers a new one', async (code, text) => {
+  silenceTheErrorLog();
+  theServerAnswers(() => refusal(409, problem(409, code)));
+  const { user } = openAt('/password-reset#a-value');
+
+  await save(user, GOOD_PASSWORD);
+
+  expect(await screen.findByRole('alert')).toHaveTextContent(text);
+  expect(screen.queryByLabelText('New password')).not.toBeInTheDocument();
+  await user.click(screen.getByRole('link', { name: 'Request a new link' }));
+  expect(await screen.findByRole('heading', { level: 1, name: 'Forgot password' })).toBeVisible();
+});
+
+it('tells that a link from no letter does not work', async () => {
+  silenceTheErrorLog();
+  theServerAnswers(() =>
+    refusal(400, {
+      ...problem(400, 'common.bad-request'),
+      errors: [{ field: 'value', code: 'unknown' }],
+    }),
+  );
+  const { user } = openAt('/password-reset#a-value');
+
+  await save(user, GOOD_PASSWORD);
+
+  expect(await screen.findByRole('alert')).toHaveTextContent('This link does not work.');
+  expect(screen.getByRole('link', { name: 'Request a new link' })).toBeVisible();
+});
+
+it('puts a password found among leaks under its field and keeps the form', async () => {
+  silenceTheErrorLog();
+  theServerAnswers(() =>
+    refusal(400, {
+      ...problem(400, 'common.bad-request'),
+      errors: [{ field: 'password', code: 'compromised' }],
+    }),
+  );
+  const { user } = openAt('/password-reset#a-value');
+
+  await save(user, GOOD_PASSWORD);
+
+  const field = await screen.findByLabelText('New password');
+  expect(await screen.findByText('Found among leaked passwords')).toBeVisible();
+  expect(field).toHaveAttribute('aria-invalid', 'true');
+  expect(screen.queryByRole('link', { name: 'Request a new link' })).not.toBeInTheDocument();
+});
+
+it('shows the word of saving on the button while the answer is on its way', async () => {
+  let answer = () => undefined as unknown;
+  server.use(
+    http.post(
+      RESETS_PATH,
+      () =>
+        new Promise<Response>((resolve) => {
+          answer = () => resolve(new HttpResponse(null, { status: 204 }));
+        }),
+    ),
+  );
+  const { user } = openAt('/password-reset#a-value');
+
+  await save(user, GOOD_PASSWORD);
+
+  expect(await screen.findByRole('button', { name: 'Saving…' })).toBeDisabled();
+  answer();
+  expect(await screen.findByRole('status')).toBeVisible();
+});
+
+it('leaves a failure of the server to the common handler and keeps the form', async () => {
+  silenceTheErrorLog();
+  theServerAnswers(() => refusal(500, problem(500, 'common.internal-error')));
+  const { user } = openAt('/password-reset#a-value');
+
+  await save(user, GOOD_PASSWORD);
+
+  expect(await screen.findByRole('button', { name: 'Save password' })).toBeEnabled();
+  expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+  expect(screen.getByLabelText('New password')).toBeVisible();
+});

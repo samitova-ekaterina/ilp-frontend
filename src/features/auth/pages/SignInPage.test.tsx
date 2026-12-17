@@ -2,6 +2,7 @@ import { MutationCache, QueryClient } from '@tanstack/react-query';
 import { act, render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { delay, http, HttpResponse } from 'msw';
+import { MemoryRouter } from 'react-router';
 import { afterEach, expect, it, vi } from 'vitest';
 import type { Problem } from '../../../shared/models/api';
 import { withRequests } from '../../../shared/testing/render';
@@ -41,7 +42,7 @@ function openThePage() {
       },
     }),
   });
-  render(withRequests(<SignInPage />, requests));
+  render(<MemoryRouter>{withRequests(<SignInPage />, requests)}</MemoryRouter>);
   return { requests, user: userEvent.setup() };
 }
 
@@ -100,7 +101,7 @@ it('keeps the button busy until the new answer "who am I" is there', async () =>
     }),
   );
   const requests = new QueryClient({ defaultOptions: { queries: { retry: false } } });
-  render(withRequests(<SignInPage />, requests));
+  render(<MemoryRouter>{withRequests(<SignInPage />, requests)}</MemoryRouter>);
   const user = userEvent.setup();
 
   await signInAs(user, 'anna@example.com', 'a long password of the teacher');
@@ -225,4 +226,12 @@ it('leaves a failure of the server to the common handler', async () => {
   await waitFor(() => expect(marks).toHaveLength(1));
   expect(screen.queryByRole('alert')).not.toBeInTheDocument();
   expect(screen.getByRole('button', { name: 'Sign in' })).toBeEnabled();
+});
+
+it('leads a user who forgot the password to the page that sends a link', async () => {
+  openThePage();
+
+  const link = await screen.findByRole('link', { name: 'Forgot password?' });
+
+  expect(link).toHaveAttribute('href', '/forgot-password');
 });

@@ -16,12 +16,18 @@ function keptReturn(search: string): string {
   return address === null ? '' : `?${new URLSearchParams({ [RETURN_PARAMETER]: address })}`;
 }
 
-// On a phone the two pages of a guest at the bottom; on a computer one button to the other page, under the form.
-export function GuestMenu() {
+// On a phone the two pages of a guest at the bottom; on a computer one button to another page, under the form.
+type GuestMenuProps = {
+  // A page for everyone offers the sign-in itself where it is needed: a second button would repeat it.
+  other?: boolean;
+};
+
+export function GuestMenu({ other: withOther = true }: GuestMenuProps) {
   const { t } = useTranslation();
   const { pathname, search } = useLocation();
   const kept = keptReturn(search);
-  const other = pathname === CREATE_ACCOUNT_PATH ? ITEMS[0] : ITEMS[1];
+  // From the sign-in page to a new account; from any other page of a guest back to the sign-in.
+  const other = pathname === SIGN_IN_PATH ? ITEMS[1] : ITEMS[0];
   return (
     <nav aria-label={t('guestMenu.label')} className={styles.menu}>
       <ul className={styles.list}>
@@ -34,9 +40,11 @@ export function GuestMenu() {
           </li>
         ))}
       </ul>
-      <div className={styles.other}>
-        <ButtonLink to={{ pathname: other.path, search: kept }}>{t(other.title)}</ButtonLink>
-      </div>
+      {withOther ? (
+        <div className={styles.other}>
+          <ButtonLink to={{ pathname: other.path, search: kept }}>{t(other.title)}</ButtonLink>
+        </div>
+      ) : null}
     </nav>
   );
 }
