@@ -48,6 +48,25 @@ describe('which refusals a form shows itself', () => {
 });
 
 describe('a refusal put into the form', () => {
+  it('puts no field of a refusal that is not about the fields, even when it names fields', () => {
+    const setError = vi.fn();
+    const error = refused(409, 'auth.email-taken', [{ field: 'email', code: 'taken' }]);
+
+    const forTheForm = applyRefusal<Values>(error, setError, FIELDS);
+
+    expect(forTheForm).toEqual({ code: 'auth.email-taken', waitSeconds: null });
+    expect(setError).not.toHaveBeenCalled();
+  });
+
+  it('gives a refusal without a reason when the server sent a text that could not be read', () => {
+    const setError = vi.fn();
+
+    const forTheForm = applyRefusal<Values>(refused(400, null), setError, FIELDS);
+
+    expect(forTheForm).toEqual({ code: null, waitSeconds: null });
+    expect(setError).not.toHaveBeenCalled();
+  });
+
   it('puts each field of the answer under its own field and the focus into the first one', () => {
     const setError = vi.fn();
     const error = refused(400, 'common.bad-request', [

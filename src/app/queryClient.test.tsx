@@ -153,6 +153,7 @@ it('asks two more times when the server fails and then tells to try in a minute'
 
   expect(attempts).toBe(3);
   expect(messages()).toEqual(['errors.server']);
+  expect(useToasts.getState().toasts[0]).toMatchObject({ refusal: undefined });
 });
 
 it('tells nothing above the page when the page shows the failure of its request in place of itself', async () => {

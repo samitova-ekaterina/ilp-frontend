@@ -102,6 +102,8 @@ it('signs out and opens the sign-in page itself, with no address to return to an
   expect(await screen.findByRole('heading', { level: 1, name: 'Sign in' })).toBeVisible();
   expect(ended).toBe(1);
   expect(`${router.state.location.pathname}${router.state.location.search}`).toBe('/sign-in');
+  // The step Back does not bring the page of the user who left.
+  expect(router.state.historyAction).toBe('REPLACE');
   expect(requests.getQueryData(['me'])).toBeNull();
   expect(requests.getQueryData(['lessons'])).toBeUndefined();
   expect(requests.getQueryData(['languages'])).toEqual([{ code: 'en', name: 'English' }]);

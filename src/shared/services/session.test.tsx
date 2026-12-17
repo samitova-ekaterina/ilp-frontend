@@ -4,7 +4,8 @@ import { MemoryRouter } from 'react-router';
 import { expect, it } from 'vitest';
 import { newRequests, withRequests } from '../testing/render';
 import { ME_PATH, problem, server, signedInAs, teacher } from '../testing/server';
-import { useSignIn, useSignOut } from './session';
+import { useToasts } from './toasts';
+import { arrivedAfterTheSignOut, useSignIn, useSignOut, useSigningOut } from './session';
 
 const CURRENT_SESSION_PATH = '/api/v1/sessions/current';
 
@@ -47,4 +48,48 @@ it('asks "who am I" anew after the sign-in, also when no page is waiting for it'
 
   expect(asked).toBe(1);
   await waitFor(() => expect(requests.getQueryData(['me'])).toEqual(teacher));
+});
+
+it('is on the way to the sign-in page after the sign-out until the frame says it has arrived, with no message', async () => {
+  server.use(
+    signedInAs(teacher),
+    http.delete(CURRENT_SESSION_PATH, () => new HttpResponse(null, { status: 204 })),
+  );
+  const requests = newRequests();
+  requests.setQueryData(['me'], teacher);
+  const { result } = renderHook(() => ({ signOut: useSignOut(), leaving: useSigningOut() }), {
+    wrapper: ({ children }) => <MemoryRouter>{withRequests(children, requests)}</MemoryRouter>,
+  });
+  expect(result.current.leaving).toBe(false);
+
+  await act(() => result.current.signOut.mutateAsync());
+
+  expect(result.current.leaving).toBe(true);
+  expect(requests.getQueryData(['me'])).toBeNull();
+  expect(useToasts.getState().toasts).toEqual([]);
+  act(() => arrivedAfterTheSignOut());
+  expect(result.current.leaving).toBe(false);
+});
+
+it('sends the e-mail and the password of a sign-in as JSON', async () => {
+  let sent: { type: string | null; body: unknown } | null = null;
+  server.use(
+    http.post('/api/v1/sessions', async ({ request }) => {
+      sent = { type: request.headers.get('Content-Type'), body: await request.json() };
+      return new HttpResponse(null, { status: 201 });
+    }),
+    signedInAs(teacher),
+  );
+  const { result } = renderHook(() => useSignIn(), {
+    wrapper: ({ children }) => withRequests(children),
+  });
+
+  await act(() =>
+    result.current.mutateAsync({ email: 'anna@example.com', password: 'a password' }),
+  );
+
+  expect(sent).toEqual({
+    type: 'application/json',
+    body: { email: 'anna@example.com', password: 'a password' },
+  });
 });

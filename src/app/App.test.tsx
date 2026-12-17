@@ -5,6 +5,7 @@ import { delay, http, HttpResponse } from 'msw';
 import { afterEach, expect, it } from 'vitest';
 import type { MeResponse } from '../shared/models/api';
 import { request } from '../shared/services/request';
+import { useToasts } from '../shared/services/toasts';
 import { silenceTheErrorLog } from '../shared/testing/log';
 import {
   LANGUAGES_PATH,
@@ -228,6 +229,7 @@ it('says that the page did not open when the server cannot tell who has signed i
   const message = await screen.findByText('This page failed to open');
   expect(message.closest('[role="alert"]')).toHaveTextContent('It did not work.');
   expect(screen.getByRole('button', { name: 'Try again' })).toBeVisible();
+  expect(useToasts.getState().toasts).toEqual([]);
   expect(screen.queryByRole('navigation')).not.toBeInTheDocument();
 });
 

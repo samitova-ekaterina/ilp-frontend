@@ -8,7 +8,6 @@ const TOKEN_REFUSED = 'auth.csrf';
 // The server gives the cookie with the token in its answer to any request; this address is open to everyone.
 const TOKEN_SOURCE = '/api/v1/languages';
 const READING_METHOD = 'GET';
-const NO_CONTENT = 204;
 
 export class ApiError extends Error {
   readonly status: number;
@@ -108,10 +107,7 @@ async function tokenFromTheServer(): Promise<string> {
 }
 
 async function bodyOf<T>(response: Response): Promise<T> {
-  if (response.status === NO_CONTENT) {
-    return undefined as T;
-  }
-  // An answer may have no body at all, as 201 of a sign-in, which only sets the cookie of the session.
+  // An answer may have no body at all, as 204 or 201 of a sign-in, which only sets the cookie of the session.
   const text = await response.text();
   return (text === '' ? undefined : JSON.parse(text)) as T;
 }
