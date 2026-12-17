@@ -1,5 +1,9 @@
 {
   "task": {
     "title": "Task and answer result"
+  },
+  "empty": {
+    "withTeacher": "No tasks for today",
+    "none": "Nothing to practise yet"
   }
 }

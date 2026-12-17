@@ -1,6 +1,7 @@
 import type { Problem } from '../models/api';
 
 export const NETWORK_FAILURE = 0;
+const SERVER_ERROR = 500;
 
 const TOKEN_COOKIE = 'XSRF-TOKEN';
 const TOKEN_HEADER = 'X-XSRF-TOKEN';
@@ -36,6 +37,16 @@ export class ApiError extends Error {
 
 export function isApiError(error: unknown): error is ApiError {
   return error instanceof ApiError;
+}
+
+// The words for a failed request: no connection, the server failed, or anything else.
+export function failureKey(
+  error: unknown,
+): 'errors.network' | 'errors.server' | 'errors.unexpected' {
+  if (isApiError(error) && error.status === NETWORK_FAILURE) {
+    return 'errors.network';
+  }
+  return isApiError(error) && error.status >= SERVER_ERROR ? 'errors.server' : 'errors.unexpected';
 }
 
 function isProblem(body: unknown): body is Problem {

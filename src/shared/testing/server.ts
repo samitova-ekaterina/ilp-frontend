@@ -5,6 +5,7 @@ import type { FindAllResponse, MeResponse, Problem } from '../models/api';
 
 export const LANGUAGES_PATH = '/api/v1/languages';
 export const ME_PATH = '/api/v1/users/me';
+export const LEARNING_LINKS_PATH = '/api/v1/learning-links';
 
 export const languages: FindAllResponse = [
   { code: 'en', name: 'English' },
@@ -76,4 +77,6 @@ export const server = setupServer(
     document.cookie = 'XSRF-TOKEN=token-of-the-prepared-server; Path=/';
     return HttpResponse.json(languages);
   }),
+  // A learner without links: a test of the links prepares its own answer.
+  http.get(LEARNING_LINKS_PATH, () => HttpResponse.json([])),
 );

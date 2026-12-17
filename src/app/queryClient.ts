@@ -3,7 +3,7 @@ import { logError } from '../shared/services/logger';
 import { isShownByTheForm } from '../shared/services/formRefusals';
 import { forgetTheUser, SESSION_ENDED } from '../shared/services/me';
 import { refusalOf } from '../shared/services/refusals';
-import { type ApiError, isApiError, NETWORK_FAILURE } from '../shared/services/request';
+import { type ApiError, failureKey, isApiError, NETWORK_FAILURE } from '../shared/services/request';
 import { useToasts } from '../shared/services/toasts';
 
 const UNAUTHORIZED = 401;
@@ -18,16 +18,6 @@ function isShownInPlaceOfThePage(error: unknown): boolean {
 
 function isWorthAnotherAttempt(error: unknown): boolean {
   return isApiError(error) && (error.status === NETWORK_FAILURE || error.status >= SERVER_ERROR);
-}
-
-// The words for a failed request: no connection, the server failed, or anything else.
-export function failureKey(
-  error: unknown,
-): 'errors.network' | 'errors.server' | 'errors.unexpected' {
-  if (isApiError(error) && error.status === NETWORK_FAILURE) {
-    return 'errors.network';
-  }
-  return isApiError(error) && error.status >= SERVER_ERROR ? 'errors.server' : 'errors.unexpected';
 }
 
 function tell(error: ApiError, shownByThePage: boolean): void {

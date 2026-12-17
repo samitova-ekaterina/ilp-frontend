@@ -443,6 +443,24 @@ test('a cloud waits unseen while its element is out of the block and shows again
   await expect(cloud).toBeHidden();
 });
 
+test('the icon of the current role is pressed: a light fill, a thin line and the main colour', async ({
+  page,
+}) => {
+  await openTheShowcase(page);
+  const roles = page.getByRole('group', { name: 'Role' }).first();
+  const look = (name: string) =>
+    roles.getByRole('button', { name }).evaluate((button) => {
+      const style = getComputedStyle(button);
+      return [style.backgroundColor, style.borderTopColor, style.borderTopWidth, style.color];
+    });
+
+  const pressed = await look('Teaching');
+  const other = await look('Learning');
+
+  expect(pressed).toEqual(['rgb(239, 246, 255)', 'rgb(199, 212, 234)', '1px', 'rgb(35, 72, 122)']);
+  expect(other).toEqual(['rgba(0, 0, 0, 0)', 'rgba(0, 0, 0, 0)', '1px', 'rgb(71, 85, 105)']);
+});
+
 test('the showcase has no accessibility errors, also with both messages and a cloud shown', async ({
   page,
 }) => {

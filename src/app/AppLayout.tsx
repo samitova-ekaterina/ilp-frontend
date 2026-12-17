@@ -7,13 +7,14 @@ import { LoadingPlaceholder } from '../shared/components/LoadingPlaceholder';
 import { UnderTheHeading } from '../shared/components/PageHeading';
 import { ToastList } from '../shared/components/ToastList';
 import { chooseLanguage } from '../shared/i18n/i18n';
+import { useCurrentRole } from '../shared/services/currentRole';
 import { useMe } from '../shared/services/me';
+import { failureKey } from '../shared/services/request';
 import { arrivedAfterTheSignOut, useSigningOut } from '../shared/services/session';
 import { EMAIL_CONFIRMATION_PATH, redirectFor } from './access';
 import styles from './AppLayout.module.css';
 import { EmailConfirmationLine } from './EmailConfirmationLine';
 import { GuestMenu } from './GuestMenu';
-import { failureKey } from './queryClient';
 import { MainMenu } from './MainMenu';
 import { useOpenedRoute } from './openedRoute';
 import { StartPlaceholder } from './StartPlaceholder';
@@ -30,6 +31,8 @@ export function AppLayout() {
   const guestLook = forGuest || (forEveryone && me.data === null);
   const unconfirmed = me.data?.emailConfirmed === false && pathname !== EMAIL_CONFIRMATION_PATH;
   const signingOut = useSigningOut();
+  const rememberedRole = useCurrentRole((state) => state.role);
+  const rememberedSection = useCurrentRole((state) => state.section);
   const language = me.data?.interfaceLanguage;
 
   useEffect(() => {
@@ -61,7 +64,11 @@ export function AppLayout() {
     // A user who signs out is already on the way to the sign-in page: no return address is added on the way.
     page = <LoadingPlaceholder />;
   } else {
-    const address = redirectFor(me.data, { pathname, search, hash, forGuest, forEveryone, role });
+    const address = redirectFor(
+      me.data,
+      { pathname, search, hash, forGuest, forEveryone, role },
+      { role: rememberedRole, section: rememberedSection },
+    );
     page =
       address === null ? (
         <>

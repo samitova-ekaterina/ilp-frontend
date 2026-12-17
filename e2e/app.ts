@@ -48,6 +48,8 @@ export const test = base.extend<Fixtures>({
         return route.abort();
       });
       await page.route('**/api/v1/languages', (route) => route.fulfill({ json: languages }));
+      // A learner without learning links: a test of the links prepares its own answer after this one.
+      await page.route('**/api/v1/learning-links', (route) => route.fulfill({ json: [] }));
       await page.route('**/api/v1/users/me', (route) =>
         user === GUEST
           ? route.fulfill({ status: 401, json: nobodySignedIn })

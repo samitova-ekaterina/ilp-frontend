@@ -13,6 +13,8 @@
     "src/shared/services/linkValue.ts",
     "src/shared/services/shownRefusal.ts",
     "src/shared/services/emailConfirmation.ts",
+    "src/shared/services/currentRole.ts",
+    "src/shared/services/learningLinks.ts",
     "src/features/auth/services/passwordReset.ts",
     "src/app/access.ts",
     "src/app/openedRoute.ts",

@@ -12,6 +12,7 @@
   --color-primary-hover: #1b3963;
   --color-text-on-primary: #ffffff;
   --color-tint: #eff6ff;
+  --color-tint-line: #c7d4ea;
   --color-second: #0f766e;
   --color-second-tint: #f0fdfa;
   --color-correct: #15803d;
@@ -41,6 +42,7 @@
 
   --font-heading: 'Inter Variable', system-ui, sans-serif;
   --font-body: 'Inter Variable', system-ui, sans-serif;
+  --font-weight-light: 300;
   --font-weight-regular: 400;
   --font-weight-medium: 500;
   --font-weight-semibold: 600;
@@ -48,6 +50,7 @@
   --font-size-text: 1rem;
   --font-size-card-title: 1.125rem;
   --font-size-dialog-title: 1.25rem;
+  --font-size-divider: 1.375rem;
   --font-size-section-title: 1.5rem;
   --font-size-page-title: 1.75rem;
   --line-height-text: 1.5;

@@ -10,6 +10,7 @@ import { z } from 'zod';
 import { BackLink } from '../../src/shared/components/BackLink';
 import { Button } from '../../src/shared/components/Button';
 import { ButtonLink } from '../../src/shared/components/ButtonLink';
+import { EmptyText } from '../../src/shared/components/EmptyText';
 import { IconButton } from '../../src/shared/components/IconButton';
 import { FormRefusal } from '../../src/shared/components/FormRefusal';
 import { LanguageSwitcher } from '../../src/shared/components/LanguageSwitcher';
@@ -19,6 +20,7 @@ import { NewPasswordField } from '../../src/shared/components/NewPasswordField';
 import { PageHeading } from '../../src/shared/components/PageHeading';
 import { PasswordField } from '../../src/shared/components/PasswordField';
 import { QuestionDialog } from '../../src/shared/components/QuestionDialog';
+import { RoleIcons } from '../../src/shared/components/RoleSwitch';
 import { Select } from '../../src/shared/components/Select';
 import {
   SettingsAction,
@@ -271,6 +273,17 @@ function Showcase() {
         <LoadingPlaceholder />
         <LoadingPlaceholder shape="control" />
         <LoadingPlaceholder label="Checking the link…" />
+        <EmptyText>Nothing to practise yet</EmptyText>
+      </section>
+
+      <section aria-labelledby="roles" className={styles.card}>
+        <h2 id="roles" className={styles.heading}>
+          Icons of the roles: the current one pressed
+        </h2>
+        <div className={styles.row}>
+          <RoleIcons current="teacher" onChoose={nothing} />
+          <RoleIcons current="learner" onChoose={nothing} />
+        </div>
       </section>
 
       <section aria-labelledby="language" className={styles.card}>

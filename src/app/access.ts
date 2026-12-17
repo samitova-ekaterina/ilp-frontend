@@ -1,7 +1,9 @@
 import type { MeResponse } from '../shared/models/api';
 import type { Role } from '../shared/models/role';
+import { currentRoleOf, HOME_OF_ROLE, type RoleMemory } from '../shared/services/currentRole';
 import { rolesOf } from '../shared/services/me';
 import { SIGN_IN_PATH } from '../shared/services/session';
+import { MENU } from './sections';
 
 export { SIGN_IN_PATH };
 export {
@@ -13,7 +15,6 @@ export const CREATE_ACCOUNT_PATH = '/create-account';
 
 export const RETURN_PARAMETER = 'from';
 
-const HOME: Record<Role, string> = { teacher: '/lessons', learner: '/today' };
 const HOME_WITHOUT_A_ROLE = '/profile';
 
 export type OpenedPage = {
@@ -25,9 +26,16 @@ export type OpenedPage = {
   role: Role | null;
 };
 
-export function homeOf(user: MeResponse): string {
-  const [role] = rolesOf(user);
-  return role === undefined ? HOME_WITHOUT_A_ROLE : HOME[role];
+// A user with both roles comes back to the section of the last time, if the menu of the current role has it.
+export function homeOf(user: MeResponse, memory: RoleMemory): string {
+  const role = currentRoleOf(user, memory.role);
+  if (role === null) {
+    return HOME_WITHOUT_A_ROLE;
+  }
+  const remembered = MENU[role].find((section) => section.path === memory.section);
+  return remembered !== undefined && rolesOf(user).length > 1
+    ? remembered.path
+    : HOME_OF_ROLE[role];
 }
 
 // The address is judged as the browser reads it: only an address inside the application is taken.
@@ -52,7 +60,11 @@ function signInFrom(page: OpenedPage): string {
 }
 
 // The one place that decides who may see a page. Null: the page is shown; an address: the user is sent there.
-export function redirectFor(user: MeResponse | null, page: OpenedPage): string | null {
+export function redirectFor(
+  user: MeResponse | null,
+  page: OpenedPage,
+  memory: RoleMemory,
+): string | null {
   if (page.forEveryone) {
     return null;
   }
@@ -60,7 +72,7 @@ export function redirectFor(user: MeResponse | null, page: OpenedPage): string |
     return page.forGuest ? null : signInFrom(page);
   }
   if (page.forGuest) {
-    return addressToReturnTo(page.search) ?? homeOf(user);
+    return addressToReturnTo(page.search) ?? homeOf(user, memory);
   }
-  return page.role !== null && !rolesOf(user).includes(page.role) ? homeOf(user) : null;
+  return page.role !== null && !rolesOf(user).includes(page.role) ? homeOf(user, memory) : null;
 }

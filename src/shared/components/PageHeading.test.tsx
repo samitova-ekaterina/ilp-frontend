@@ -20,3 +20,17 @@ it('puts nothing under the heading without a frame', () => {
 
   expect(screen.getByRole('heading', { level: 1, name: 'Lessons' }).nextElementSibling).toBeNull();
 });
+
+it('puts in one row with the heading what stands at its end, and under the row the line of the frame', () => {
+  render(
+    <UnderTheHeading value={<p>Confirm your e-mail</p>}>
+      <PageHeading aside={<button type="button">Learning</button>}>Today</PageHeading>
+    </UnderTheHeading>,
+  );
+
+  const heading = screen.getByRole('heading', { level: 1, name: 'Today' });
+  const row = heading.parentElement;
+
+  expect(heading.nextElementSibling).toBe(screen.getByRole('button', { name: 'Learning' }));
+  expect(row?.nextElementSibling).toBe(screen.getByText('Confirm your e-mail'));
+});

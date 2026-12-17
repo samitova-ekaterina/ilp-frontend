@@ -23,6 +23,13 @@
   background: var(--color-surface-muted);
 }
 
+/* A button that is on, as the current role: a light fill of the main colour and a thin line. */
+.button[aria-pressed='true'] {
+  border-color: var(--color-tint-line);
+  background: var(--color-tint);
+  color: var(--color-primary);
+}
+
 /* Last, so that a button that cannot be pressed does not change under the pointer. */
 .button[aria-disabled='true'] {
   background: var(--color-surface);

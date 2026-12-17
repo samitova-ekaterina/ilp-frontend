@@ -4,11 +4,11 @@ import { http, HttpResponse } from 'msw';
 import { Component, type ReactNode } from 'react';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { ME_KEY } from '../shared/services/me';
-import { ApiError, request } from '../shared/services/request';
+import { request } from '../shared/services/request';
 import { useToasts } from '../shared/services/toasts';
 import { silenceTheErrorLog } from '../shared/testing/log';
 import { problem, server, teacher } from '../shared/testing/server';
-import { failureKey, queryClient } from './queryClient';
+import { queryClient } from './queryClient';
 
 const PATH = '/api/v1/things';
 const PAUSE_BETWEEN_ATTEMPTS = 1000;
@@ -169,13 +169,6 @@ it('tells nothing above the page when the page shows the failure of its request 
 
   expect(attempts).toBe(3);
   expect(messages()).toEqual([]);
-});
-
-it('names the words of a failure: no connection, a failed server, anything else', () => {
-  expect(failureKey(new ApiError(0, null))).toBe('errors.network');
-  expect(failureKey(new ApiError(500, null))).toBe('errors.server');
-  expect(failureKey(new ApiError(499, null))).toBe('errors.unexpected');
-  expect(failureKey(new Error('broken'))).toBe('errors.unexpected');
 });
 
 it('asks two more times when there is no answer and then tells about the connection', async () => {

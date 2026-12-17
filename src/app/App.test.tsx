@@ -4,6 +4,7 @@ import i18n from 'i18next';
 import { delay, http, HttpResponse } from 'msw';
 import { afterEach, expect, it } from 'vitest';
 import type { MeResponse } from '../shared/models/api';
+import { useCurrentRole } from '../shared/services/currentRole';
 import { request } from '../shared/services/request';
 import { useToasts } from '../shared/services/toasts';
 import { silenceTheErrorLog } from '../shared/testing/log';
@@ -68,20 +69,12 @@ it.each([
 
 it.each([
   ['/lessons', 'teacher', 'en', 'Lessons'],
-  ['/students', 'teacher', 'en', 'Students'],
-  ['/library', 'teacher', 'en', 'Library'],
   ['/profile', 'teacher', 'en', 'Profile'],
   ['/today', 'learner', 'en', 'Today'],
-  ['/library', 'learner', 'en', 'Library'],
-  ['/level', 'learner', 'en', 'Level'],
   ['/profile', 'learner', 'en', 'Profile'],
   ['/lessons', 'teacher', 'ru', 'Занятия'],
-  ['/students', 'teacher', 'ru', 'Ученики'],
-  ['/library', 'teacher', 'ru', 'Полка'],
   ['/profile', 'teacher', 'ru', 'Профиль'],
   ['/today', 'learner', 'ru', 'Сегодня'],
-  ['/library', 'learner', 'ru', 'Полка'],
-  ['/level', 'learner', 'ru', 'Уровень'],
   ['/profile', 'learner', 'ru', 'Профиль'],
 ] as const)(
   'names the section %s of a user with the role %s in the language %s "%s" in the menu and in the heading',
@@ -98,6 +91,39 @@ it.each([
     expect(chosen).toHaveAccessibleName(name);
   },
 );
+
+it.each([
+  ['/students', teacher, 'Students'],
+  ['/library', learner, 'Полка'],
+  ['/level', learner, 'Уровень'],
+] as const)(
+  'opens the page %s by its address, though its section is not in the menu yet',
+  async (path, user, name) => {
+    await openAppAt(path, user);
+
+    const heading = await screen.findByRole('heading', { level: 1, name });
+    const menu = screen.getByRole('navigation');
+
+    expect(heading).toBeVisible();
+    expect(within(menu).queryByRole('link', { name })).not.toBeInTheDocument();
+  },
+);
+
+it('opens for a user with both roles the section of the last time on the device', async () => {
+  useCurrentRole.setState({ role: 'learner', section: '/profile' });
+
+  await openAppAt('/sign-in');
+
+  expect(await screen.findByRole('heading', { level: 1, name: 'Profile' })).toBeVisible();
+  expect(address()).toBe('/profile');
+});
+
+it('opens for a user with both roles the lessons on a new device', async () => {
+  await openAppAt('/sign-in');
+
+  expect(await screen.findByRole('heading', { level: 1, name: 'Lessons' })).toBeVisible();
+  expect(address()).toBe('/lessons');
+});
 
 it('opens the sign-in page for a guest, without an address to return to', async () => {
   await openAppAt('/sign-in', GUEST);
@@ -305,14 +331,11 @@ it('opens the section a user has chosen in the menu', async () => {
   const user = userEvent.setup();
   await openAppAt('/lessons');
   const menu = await screen.findByRole('navigation', { name: 'Sections' });
-  const students = within(menu)
-    .getAllByRole('link')
-    .find((link) => link.getAttribute('href') === '/students');
 
-  await user.click(students!);
+  await user.click(within(menu).getByRole('link', { name: 'Profile' }));
 
-  expect(await screen.findByRole('heading', { level: 1, name: 'Students' })).toBeVisible();
-  expect(router.state.location.pathname).toBe('/students');
+  expect(await screen.findByRole('heading', { level: 1, name: 'Profile' })).toBeVisible();
+  expect(router.state.location.pathname).toBe('/profile');
 });
 
 it('says that nothing is found at an unknown address and keeps the menu', async () => {

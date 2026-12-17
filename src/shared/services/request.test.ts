@@ -1,7 +1,7 @@
 import { http, HttpResponse } from 'msw';
 import { expect, it } from 'vitest';
 import { LANGUAGES_PATH, languages, problem, server } from '../testing/server';
-import { ApiError, isApiError, NETWORK_FAILURE, request } from './request';
+import { ApiError, failureKey, isApiError, NETWORK_FAILURE, request } from './request';
 
 const PATH = '/api/v1/things';
 
@@ -452,4 +452,11 @@ it('keeps no time to wait in an error that is made without it', () => {
   const error = new ApiError(500, null);
 
   expect(error.retryAfterSeconds).toBeNull();
+});
+
+it('names the words of a failure: no connection, a failed server, anything else', () => {
+  expect(failureKey(new ApiError(0, null))).toBe('errors.network');
+  expect(failureKey(new ApiError(500, null))).toBe('errors.server');
+  expect(failureKey(new ApiError(499, null))).toBe('errors.unexpected');
+  expect(failureKey(new Error('broken'))).toBe('errors.unexpected');
 });

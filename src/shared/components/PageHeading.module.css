@@ -7,3 +7,19 @@
   /* A long name, as of a material, breaks anywhere, also where the heading stands in a row or a grid. */
   overflow-wrap: anywhere;
 }
+
+/* As high as the icons beside it, also when they are not shown, so the text under it stays in its place. */
+.row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-16);
+  min-height: var(--control-height);
+  margin: 0 0 var(--space-8);
+}
+
+.row > .heading {
+  flex: 1;
+  min-width: 0;
+  margin: 0;
+}

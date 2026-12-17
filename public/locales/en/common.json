@@ -80,5 +80,10 @@
     "text": "Confirm your e-mail",
     "send": "Send again",
     "sent": "Letter sent."
+  },
+  "role": {
+    "label": "Role",
+    "teacher": "Teaching",
+    "learner": "Learning"
   }
 }
