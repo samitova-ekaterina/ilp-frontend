@@ -251,3 +251,21 @@ it.each([
   expect(await screen.findByRole('heading', { level: 1, name })).toBeVisible();
   expect(screen.queryByText('Confirm your e-mail')).not.toBeInTheDocument();
 });
+
+it('asks a user who has turned 18 about the statistics on any page of the frame', async () => {
+  server.use(signedInAs({ ...teacher, statisticsConsentQuestionPending: true }));
+  openAPageForEveryone('/lessons');
+
+  const dialog = await screen.findByRole('dialog', { name: 'Count how you use ILP?' });
+
+  expect(dialog).toHaveAttribute('open');
+});
+
+it('has no question about the statistics for a user the server does not ask', async () => {
+  server.use(signedInAs(teacher));
+  openAPageForEveryone('/lessons');
+
+  await screen.findByRole('heading', { level: 1, name: 'Lessons' });
+
+  expect(screen.queryByRole('dialog', { hidden: true })).not.toBeInTheDocument();
+});

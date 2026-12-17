@@ -28,3 +28,25 @@ it('turns from the keyboard as a card of its own', async () => {
 
   expect(change).toHaveBeenCalledExactlyOnceWith(false);
 });
+
+it('keeps its focus and its state while it waits and does not turn when pressed', async () => {
+  const user = userEvent.setup();
+  const change = vi.fn();
+  render(<SwitchRow label="Statistics" on onChange={change} disabled />);
+
+  const row = screen.getByRole('switch', { name: 'Statistics' });
+  await user.click(row);
+  row.focus();
+  await user.keyboard(' ');
+
+  expect(row).toHaveAttribute('aria-disabled', 'true');
+  expect(row).toHaveAttribute('aria-checked', 'true');
+  expect(row).toHaveFocus();
+  expect(change).not.toHaveBeenCalled();
+});
+
+it('is not marked as waiting when it can be pressed', () => {
+  render(<SwitchRow label="Statistics" on={false} onChange={() => {}} />);
+
+  expect(screen.getByRole('switch', { name: 'Statistics' })).not.toHaveAttribute('aria-disabled');
+});

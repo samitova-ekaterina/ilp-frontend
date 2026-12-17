@@ -1,13 +1,172 @@
+import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { LanguageSwitcher } from '../../../shared/components/LanguageSwitcher';
+import { Button } from '../../../shared/components/Button';
+import { MainActions } from '../../../shared/components/MainActions';
 import { PageHeading } from '../../../shared/components/PageHeading';
+import { QuestionDialog } from '../../../shared/components/QuestionDialog';
+import {
+  SettingsAction,
+  SettingsInfo,
+  SettingsLink,
+  SettingsList,
+} from '../../../shared/components/Settings';
+import { SwitchRow } from '../../../shared/components/SwitchRow';
+import type { MeResponse } from '../../../shared/models/api';
+import { useLanguages } from '../../../shared/services/languages';
+import { useLearningLinks } from '../../../shared/services/learningLinks';
+import { rolesOf, useMe } from '../../../shared/services/me';
+import { useSignOut } from '../../../shared/services/session';
+import { useGiveStatisticsConsent } from '../../../shared/services/statisticsConsent';
+import { GROUPS_PATH, PROFILE_PATH } from '../paths';
+import { useStartRole } from '../services/profile';
+import styles from './ProfilePage.module.css';
+
+function StatisticsRow({ user }: { user: MeResponse }) {
+  const { t } = useTranslation('profile');
+  const consent = useGiveStatisticsConsent();
+  // The switch shows the new choice at once and goes back to the saved one when the server refuses.
+  const on = consent.isPending ? consent.variables : user.statisticsConsent;
+  return (
+    <SwitchRow
+      label={t('rows.statistics')}
+      on={on}
+      disabled={consent.isPending}
+      onChange={(given) => consent.mutate(given)}
+    />
+  );
+}
+
+function GroupsRow() {
+  const { t } = useTranslation('profile');
+  const links = useLearningLinks();
+  const count = links.data
+    ?.filter((link) => link.kind === 'with_teacher')
+    .flatMap((link) => link.groups).length;
+  return (
+    <SettingsLink
+      to={GROUPS_PATH}
+      label={t('rows.groups')}
+      value={count === undefined ? undefined : t('rows.groupCount', { count })}
+    />
+  );
+}
+
+type Kind = 'teaching' | 'learning';
+
+type RoleRowProps = {
+  kind: Kind;
+  has: boolean;
+  onAsk: (kind: Kind) => void;
+};
+
+// A role the user has is marked and cannot be pressed: the server has no way to take it back.
+function RoleRow({ kind, has, onAsk }: RoleRowProps) {
+  const { t } = useTranslation('profile');
+  const label = t(kind === 'teaching' ? 'rows.teach' : 'rows.learn');
+  return has ? (
+    <SettingsInfo label={label} value={t('rows.on')} checkMark />
+  ) : (
+    <SettingsAction onClick={() => onAsk(kind)}>{label}</SettingsAction>
+  );
+}
+
+type RoleQuestionProps = {
+  kind: Kind | null;
+  start: ReturnType<typeof useStartRole>;
+  onClose: () => void;
+};
+
+// Cancel closes the window also while the server answers; the message still comes with the answer.
+function RoleQuestion({ kind, start, onClose }: RoleQuestionProps) {
+  const { t } = useTranslation(['profile', 'common']);
+  const texts = kind === 'learning' ? 'learn' : 'teach';
+  return (
+    <QuestionDialog
+      open={kind !== null}
+      question={t(`${texts}.title`)}
+      consequence={t(`${texts}.text`)}
+      action={start.isPending ? t('common:busy.start') : t(`${texts}.confirm`)}
+      busy={start.isPending}
+      onConfirm={() => start.mutate(undefined, { onSuccess: onClose })}
+      onCancel={onClose}
+    />
+  );
+}
 
 export default function ProfilePage() {
-  const { t } = useTranslation();
+  const { t } = useTranslation(['profile', 'common']);
+  const me = useMe();
+  const languages = useLanguages();
+  const signOut = useSignOut();
+  const startTeaching = useStartRole('teaching');
+  const startLearning = useStartRole('learning');
+  const [asking, setAsking] = useState<Kind | null>(null);
+  const user = me.data;
+  if (!user) {
+    return <PageHeading>{t('common:menu.profile')}</PageHeading>;
+  }
+  const roles = rolesOf(user);
+  const language = languages.data?.find((known) => known.code === user.interfaceLanguage);
   return (
     <>
-      <PageHeading>{t('menu.profile')}</PageHeading>
-      <LanguageSwitcher />
+      <PageHeading>{t('common:menu.profile')}</PageHeading>
+      <div className={styles.columns}>
+        <div className={styles.column}>
+          <SettingsList>
+            <SettingsLink
+              to={`${PROFILE_PATH}/name`}
+              label={t('rows.name')}
+              value={user.displayName ?? t('rows.nameEmpty')}
+            />
+            {user.emailConfirmed ? (
+              <SettingsInfo label={t('rows.email')} value={user.email} />
+            ) : (
+              <SettingsLink
+                to={`${PROFILE_PATH}/email`}
+                label={t('rows.email')}
+                value={user.email}
+              />
+            )}
+            <SettingsLink to={`${PROFILE_PATH}/password`} label={t('rows.password')} />
+          </SettingsList>
+        </div>
+        <div className={styles.column}>
+          <SettingsList>
+            <SettingsLink
+              to={`${PROFILE_PATH}/language`}
+              label={t('rows.language')}
+              value={language?.name ?? user.interfaceLanguage}
+            />
+            <SettingsLink
+              to={`${PROFILE_PATH}/time-zone`}
+              label={t('rows.timeZone')}
+              value={user.timeZone}
+            />
+            <StatisticsRow user={user} />
+          </SettingsList>
+          {(roles.length > 0 || user.ageGroup === 'adult') && (
+            <SettingsList>
+              {roles.includes('learner') && <GroupsRow />}
+              {user.ageGroup === 'adult' && (
+                <RoleRow kind="teaching" has={roles.includes('teacher')} onAsk={setAsking} />
+              )}
+              {roles.includes('teacher') && (
+                <RoleRow kind="learning" has={roles.includes('learner')} onAsk={setAsking} />
+              )}
+            </SettingsList>
+          )}
+        </div>
+      </div>
+      <RoleQuestion
+        kind={asking}
+        start={asking === 'learning' ? startLearning : startTeaching}
+        onClose={() => setAsking(null)}
+      />
+      <MainActions>
+        <Button variant="secondary" disabled={signOut.isPending} onClick={() => signOut.mutate()}>
+          {t('rows.signOut')}
+        </Button>
+      </MainActions>
     </>
   );
 }

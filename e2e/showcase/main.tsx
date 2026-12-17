@@ -135,6 +135,8 @@ function Settings() {
       <SwitchRow label="Statistics" on={statistics} onChange={setStatistics} />
       <SettingsLink to="/profile/language" label="Language" value="English" />
       <SettingsAction onClick={nothing}>Start teaching</SettingsAction>
+      <SettingsInfo label="I learn" value="On" checkMark />
+      <SwitchRow label="Daily reminder" on onChange={nothing} disabled />
     </SettingsList>
   );
 }

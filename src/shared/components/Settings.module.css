@@ -51,6 +51,14 @@
   stroke-width: var(--icon-stroke-row);
 }
 
+.check {
+  flex-shrink: 0;
+  width: var(--icon-size);
+  height: var(--icon-size);
+  color: var(--color-primary);
+  stroke-width: var(--icon-stroke-row);
+}
+
 .action {
   width: 100%;
   padding-inline-end: var(--space-16);

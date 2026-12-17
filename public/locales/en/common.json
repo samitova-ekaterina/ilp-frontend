@@ -66,7 +66,9 @@
   "busy": {
     "signIn": "Signing in…",
     "send": "Sending…",
-    "save": "Saving…"
+    "save": "Saving…",
+    "start": "Starting…",
+    "leave": "Leaving…"
   },
   "guestMenu": {
     "label": "Account",
@@ -85,5 +87,6 @@
     "label": "Role",
     "teacher": "Teaching",
     "learner": "Learning"
-  }
+  },
+  "save": "Save"
 }

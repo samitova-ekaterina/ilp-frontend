@@ -36,6 +36,14 @@ export const learner: MeResponse = {
   timeZone: 'Europe/Vilnius',
 };
 
+// A learner of 14-17: no role of a teacher can be asked for.
+export const minorLearner: MeResponse = {
+  ...learner,
+  email: 'minor@example.com',
+  ageGroup: '14-17',
+  interfaceLanguage: 'en',
+};
+
 export const teacherAndLearner: MeResponse = {
   ...teacher,
   email: 'both@example.com',

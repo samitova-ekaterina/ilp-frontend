@@ -107,6 +107,11 @@ export const router = createBrowserRouter([
           },
           { path: 'level', lazy: page(() => import('../features/level/pages/MyLevelPage')) },
           { path: 'profile', lazy: page(() => import('../features/profile/pages/ProfilePage')) },
+          {
+            path: 'profile/groups',
+            lazy: page(() => import('../features/profile/pages/GroupsPage')),
+            handle: { role: 'learner' },
+          },
           { path: '*', Component: NotFoundPage },
         ]),
       },

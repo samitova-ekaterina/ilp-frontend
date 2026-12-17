@@ -94,6 +94,7 @@ export const PAGES = [
   { path: '/today/tasks/4', heading: 'Task and answer result' },
   { path: '/level', heading: 'Level' },
   { path: '/profile', heading: 'Profile' },
+  { path: '/profile/groups', heading: 'My groups' },
   ...PAGES_FOR_EVERYONE,
 ] as const;
 

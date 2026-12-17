@@ -16,6 +16,7 @@ import styles from './AppLayout.module.css';
 import { EmailConfirmationLine } from './EmailConfirmationLine';
 import { GuestMenu } from './GuestMenu';
 import { MainMenu } from './MainMenu';
+import { StatisticsQuestion } from './StatisticsQuestion';
 import { useOpenedRoute } from './openedRoute';
 import { StartPlaceholder } from './StartPlaceholder';
 
@@ -110,6 +111,12 @@ export function AppLayout() {
           </main>
         </div>
         {guestLook ? <GuestMenu other={forGuest} /> : null}
+        {/* Its texts come with the profile, so the frame does not wait for them. */}
+        {me.data?.statisticsConsentQuestionPending ? (
+          <Suspense fallback={null}>
+            <StatisticsQuestion />
+          </Suspense>
+        ) : null}
         {/* Inside the frame: the messages take from it the width of the side menu. */}
         <ToastList />
       </div>

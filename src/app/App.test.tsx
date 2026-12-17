@@ -58,6 +58,7 @@ it.each([
   ['/today/tasks/4', 'Task and answer result'],
   ['/level', 'Level'],
   ['/profile', 'Profile'],
+  ['/profile/groups', 'My groups'],
 ])('opens at the address %s the page with the heading "%s"', async (path, heading) => {
   await openAppAt(path);
 

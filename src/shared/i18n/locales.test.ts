@@ -7,10 +7,16 @@ const BASE = 'en';
 
 type Texts = { [name: string]: string | Texts };
 
+// The forms of a text with a number differ by language (one, few, many), so they count as one text.
+const PLURAL_FORM = /_(zero|one|two|few|many|other)$/;
+
 function namesIn(texts: Texts, prefix = ''): string[] {
-  return Object.entries(texts).flatMap(([name, inner]) =>
-    typeof inner === 'string' ? [`${prefix}${name}`] : namesIn(inner, `${prefix}${name}.`),
+  const names = Object.entries(texts).flatMap(([name, inner]) =>
+    typeof inner === 'string'
+      ? [`${prefix}${name.replace(PLURAL_FORM, '')}`]
+      : namesIn(inner, `${prefix}${name}.`),
   );
+  return [...new Set(names)];
 }
 
 function namesOf(language: string): string[] {
@@ -30,6 +36,18 @@ it('finds the name of every text, also of a text inside a group', () => {
   const names = namesIn(texts);
 
   expect(names).toEqual(['title', 'upload.title', 'upload.hint']);
+});
+
+it('counts the forms of a text with a number as one text', () => {
+  const texts: Texts = {
+    count_one: '{{count}} group',
+    count_few: '',
+    count_other: '{{count}} groups',
+  };
+
+  const names = namesIn(texts);
+
+  expect(names).toEqual(['count']);
 });
 
 it('has at least one language besides English', () => {
