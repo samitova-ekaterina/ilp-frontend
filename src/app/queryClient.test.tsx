@@ -1,13 +1,19 @@
-import { MutationObserver, QueryClientProvider, useQuery } from '@tanstack/react-query';
-import { cleanup, render, screen } from '@testing-library/react';
+import {
+  MutationObserver,
+  QueryClientProvider,
+  useMutation,
+  useQuery,
+} from '@tanstack/react-query';
+import { act, cleanup, render, renderHook, screen } from '@testing-library/react';
 import { http, HttpResponse } from 'msw';
 import { Component, type ReactNode } from 'react';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
-import { ME_KEY } from '../shared/services/me';
+import { forgetTheUser, ME_KEY } from '../shared/services/me';
 import { request } from '../shared/services/request';
+import { aNewUserHasSignedIn } from '../shared/services/session';
 import { useToasts } from '../shared/services/toasts';
 import { silenceTheErrorLog } from '../shared/testing/log';
-import { problem, server, teacher } from '../shared/testing/server';
+import { learner, problem, server, teacher } from '../shared/testing/server';
 import { queryClient } from './queryClient';
 
 const PATH = '/api/v1/things';
@@ -412,4 +418,116 @@ it('tells the refusal 409 of an action that is not marked as shown by its form',
   await untilItFails(action());
 
   expect(messages()).toEqual(['errors.unexpected']);
+});
+
+// The server holds the first answer until the user has changed; a later attempt is answered at once.
+function theFirstAnswerIsHeldBack(first: () => Response, later: () => Response = first) {
+  let letItGo = () => {};
+  const held = new Promise<void>((resolve) => {
+    letItGo = resolve;
+  });
+  server.use(
+    http.all(PATH, async () => {
+      attempts += 1;
+      if (attempts === 1) {
+        await held;
+        return first();
+      }
+      return later();
+    }),
+  );
+  return letItGo;
+}
+
+async function untilAsked(times: number): Promise<void> {
+  while (attempts < times) {
+    await new Promise((resolve) => setImmediate(resolve));
+  }
+}
+
+// The user signs out and another one signs in on the same tab.
+function anotherUserSignsIn(): void {
+  forgetTheUser(queryClient, { tellThatTheSessionEnded: false });
+  aNewUserHasSignedIn();
+  queryClient.setQueryData(ME_KEY, learner);
+}
+
+it.each([
+  ['a request of a page', pageRequest],
+  ['an action of a user', action],
+])(
+  'keeps the next user and tells nothing when %s of the earlier user gets the answer 401 late',
+  async (_, ask) => {
+    queryClient.setQueryData(ME_KEY, teacher);
+    const letItGo = theFirstAnswerIsHeldBack(
+      () => HttpResponse.json(problem(401, 'auth.unauthenticated'), { status: 401 }),
+      () => HttpResponse.json(['a thing of the next user']),
+    );
+    const late = ask().catch(() => undefined);
+    await untilAsked(1);
+
+    anotherUserSignsIn();
+    letItGo();
+    await late;
+
+    expect(theSignedInUser()).toEqual(learner);
+    expect(messages()).toEqual([]);
+  },
+);
+
+it('still forgets the user when the answer 401 comes to a request of the user there is now', async () => {
+  queryClient.setQueryData(ME_KEY, teacher);
+  anotherUserSignsIn();
+  theServerAnswers(401, 'auth.unauthenticated');
+
+  await untilItFails(action());
+
+  expect(theSignedInUser()).toBeNull();
+  expect(useToasts.getState().toasts).toMatchObject([
+    { refusal: { code: 'auth.unauthenticated' } },
+  ]);
+});
+
+it('asks again for a page of a guest whose answer came after the sign-in, now for the user there is', async () => {
+  queryClient.setQueryData(ME_KEY, null);
+  const letItGo = theFirstAnswerIsHeldBack(
+    () => HttpResponse.json(['the answer for the guest']),
+    () => HttpResponse.json(['the answer for the user']),
+  );
+  let answer: unknown;
+  const page = pageRequest().then((body) => (answer = body));
+  await untilAsked(1);
+
+  aNewUserHasSignedIn();
+  letItGo();
+  while (answer === undefined) {
+    await vi.advanceTimersByTimeAsync(PAUSE_BETWEEN_ATTEMPTS);
+  }
+  await page;
+
+  expect(answer).toEqual(['the answer for the user']);
+  expect(attempts).toBe(2);
+  expect(messages()).toEqual([]);
+});
+
+it('forgets an ended action that is on no screen at once, with what it sent', async () => {
+  server.use(http.all(PATH, () => new HttpResponse(null, { status: 204 })));
+  const { result, unmount } = renderHook(
+    () =>
+      useMutation({
+        mutationFn: (password: string) => request(PATH, { method: 'POST', body: password }),
+      }),
+    {
+      wrapper: ({ children }) => (
+        <QueryClientProvider client={queryClient}>{children}</QueryClientProvider>
+      ),
+    },
+  );
+  await act(() => result.current.mutateAsync('a long secret password'));
+  expect(queryClient.getMutationCache().getAll()).toHaveLength(1);
+
+  unmount();
+  await vi.advanceTimersByTimeAsync(1);
+
+  expect(queryClient.getMutationCache().getAll()).toEqual([]);
 });

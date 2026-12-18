@@ -2,7 +2,7 @@ import { type QueryClient, type QueryFunctionContext, useQuery } from '@tanstack
 import type { MeResponse } from '../models/api';
 import { type Role, ROLES } from '../models/role';
 import { LANGUAGES_KEY } from './languages';
-import { isApiError, request } from './request';
+import { isAnswerOfAnEarlierSession, isApiError, request, startAnotherSession } from './request';
 import { useToasts } from './toasts';
 
 const UNAUTHORIZED = 401;
@@ -10,50 +10,79 @@ const UNAUTHORIZED = 401;
 export const SESSION_ENDED = 'auth.unauthenticated';
 export const ME_KEY = ['me'];
 
-// A user who was signed in is told that the session has ended; a guest is told nothing.
-function tellThatTheSessionHasEnded(client: QueryClient): void {
-  if (client.getQueryData(ME_KEY)) {
-    useToasts.getState().show('errors.unexpected', { code: SESSION_ENDED, waitSeconds: null });
+function showTheEndOfTheSession(): void {
+  useToasts.getState().show('errors.unexpected', { code: SESSION_ENDED, waitSeconds: null });
+}
+
+// Only these whole keys stay: the answer "who am I", set to nobody, and the list of languages, the same for everyone.
+const KEPT_FOR_THE_NEXT_USER = new Set([ME_KEY, LANGUAGES_KEY].map((key) => JSON.stringify(key)));
+
+// What was received or sent for one user must not reach the next one on the same tab.
+function forgetWhatWasReceivedAndSent(client: QueryClient): void {
+  client.removeQueries({
+    predicate: (query) => !KEPT_FOR_THE_NEXT_USER.has(JSON.stringify(query.queryKey)),
+  });
+  // A finished action keeps what was sent, a password too; an action on its way goes when it ends.
+  const actions = client.getMutationCache();
+  for (const action of actions.getAll()) {
+    if (action.state.status !== 'pending') {
+      actions.remove(action);
+    }
   }
 }
 
-const KEPT_FOR_THE_NEXT_USER = new Set([ME_KEY[0], LANGUAGES_KEY[0]]);
-
-// What was received for one user must not be seen by the next one on the same tab.
-function forgetTheDataOfTheUser(client: QueryClient): void {
-  client.removeQueries({
-    predicate: (query) => !KEPT_FOR_THE_NEXT_USER.has(String(query.queryKey[0])),
-  });
+// Only a user who was signed in ends a session: a guest is told nothing, and the requests of a guest stay valid.
+function endTheSession(client: QueryClient, tell: boolean): void {
+  if (client.getQueryData(ME_KEY)) {
+    if (tell) {
+      showTheEndOfTheSession();
+    }
+    startAnotherSession();
+  }
+  forgetWhatWasReceivedAndSent(client);
 }
 
 export function forgetTheUser(
   client: QueryClient,
   { tellThatTheSessionEnded = true }: { tellThatTheSessionEnded?: boolean } = {},
 ): void {
-  if (tellThatTheSessionEnded) {
-    tellThatTheSessionHasEnded(client);
-  }
   // An answer "who am I" still on its way was asked before the session ended and must not bring the user back.
-  void client.cancelQueries({ queryKey: ME_KEY, exact: true });
+  void client.cancelQueries({ queryKey: ME_KEY });
+  endTheSession(client, tellThatTheSessionEnded);
   client.setQueryData(ME_KEY, null);
-  forgetTheDataOfTheUser(client);
 }
 
+type Question = Pick<QueryFunctionContext, 'client' | 'signal'>;
+
 // The answer "nobody has signed in" is a state of the application, not a failure of the request.
-export async function fetchMe({
-  client,
-  signal,
-}: QueryFunctionContext): Promise<MeResponse | null> {
+export async function fetchMe({ client, signal }: Question): Promise<MeResponse | null> {
   try {
     return await request<MeResponse>('/api/v1/users/me');
   } catch (error) {
-    // The answer to a question that has been withdrawn says nothing about the session there is now.
-    if (!signal.aborted && isApiError(error) && error.status === UNAUTHORIZED) {
-      tellThatTheSessionHasEnded(client);
-      forgetTheDataOfTheUser(client);
+    // The user has changed while the question was on its way: it is asked again, of the session there is now.
+    if (!signal.aborted && isAnswerOfAnEarlierSession(error)) {
+      return fetchMe({ client, signal });
+    }
+    if (isApiError(error) && error.status === UNAUTHORIZED) {
+      endTheSession(client, true);
       return null;
     }
     throw error;
+  }
+}
+
+// Another tab has signed in or out: this tab forgets the user and asks anew, and its open page starts again.
+export async function askAfterAnotherTab(client: QueryClient): Promise<void> {
+  const wasSignedIn = Boolean(client.getQueryData(ME_KEY));
+  startAnotherSession();
+  forgetWhatWasReceivedAndSent(client);
+  await client.resetQueries({ queryKey: ME_KEY });
+  // A failure of the question is shown by the frame in place of the page, with Try again.
+  const now = await client
+    .fetchQuery({ queryKey: ME_KEY, queryFn: fetchMe })
+    .catch(() => undefined);
+  if (wasSignedIn && now === null) {
+    showTheEndOfTheSession();
   }
 }
 

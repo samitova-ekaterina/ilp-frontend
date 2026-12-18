@@ -3,9 +3,16 @@ import { useNavigate } from 'react-router';
 import { create } from 'zustand';
 import type { SignInRequest } from '../models/api';
 import { fetchMe, forgetTheUser, ME_KEY } from './me';
-import { request } from './request';
+import { tellTheOtherTabs } from './otherTabs';
+import { request, startAnotherSession } from './request';
 
 export const SIGN_IN_PATH = '/sign-in';
+
+// The server has opened the session of a new user: answers to the earlier session are not used, other tabs ask anew.
+export function aNewUserHasSignedIn(): void {
+  startAnotherSession();
+  tellTheOtherTabs();
+}
 
 const SESSIONS_PATH = '/api/v1/sessions';
 const CURRENT_SESSION_PATH = '/api/v1/sessions/current';
@@ -20,6 +27,7 @@ export function useSignIn() {
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(form),
       });
+      aNewUserHasSignedIn();
       // Asked anew also when no page is waiting for the answer: the next page must find the new user.
       await client.fetchQuery({ queryKey: ME_KEY, queryFn: fetchMe, staleTime: 0 });
     },
@@ -48,6 +56,7 @@ export function useSignOut() {
     onSuccess: () => {
       signingOut.setState({ leaving: true });
       forgetTheUser(client, { tellThatTheSessionEnded: false });
+      tellTheOtherTabs();
       void navigate(SIGN_IN_PATH, { replace: true });
     },
   });

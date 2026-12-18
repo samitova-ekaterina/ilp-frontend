@@ -3,7 +3,13 @@ import { logError } from '../shared/services/logger';
 import { isShownByTheForm } from '../shared/services/formRefusals';
 import { forgetTheUser, SESSION_ENDED } from '../shared/services/me';
 import { refusalOf } from '../shared/services/refusals';
-import { type ApiError, failureKey, isApiError, NETWORK_FAILURE } from '../shared/services/request';
+import {
+  type ApiError,
+  failureKey,
+  isAnswerOfAnEarlierSession,
+  isApiError,
+  NETWORK_FAILURE,
+} from '../shared/services/request';
 import { useToasts } from '../shared/services/toasts';
 
 const UNAUTHORIZED = 401;
@@ -16,8 +22,12 @@ function isShownInPlaceOfThePage(error: unknown): boolean {
   return isApiError(error) && (error.status === FORBIDDEN || error.status === NOT_FOUND);
 }
 
+// A page whose answer came for the earlier user asks again, now for the user there is.
 function isWorthAnotherAttempt(error: unknown): boolean {
-  return isApiError(error) && (error.status === NETWORK_FAILURE || error.status >= SERVER_ERROR);
+  return (
+    isAnswerOfAnEarlierSession(error) ||
+    (isApiError(error) && (error.status === NETWORK_FAILURE || error.status >= SERVER_ERROR))
+  );
 }
 
 function tell(error: ApiError, shownByThePage: boolean): void {
@@ -44,6 +54,10 @@ function report(
   shownByThePage: boolean,
   toldThere: (error: ApiError) => boolean,
 ): void {
+  // Neither a failure nor a success asked by the earlier user is told to the user there is now.
+  if (isAnswerOfAnEarlierSession(error)) {
+    return;
+  }
   if (!isApiError(error)) {
     logError('A request failed before its answer could be used', error);
     useToasts.getState().show('errors.unexpected');
@@ -79,6 +93,8 @@ export const queryClient = new QueryClient({
       ),
   }),
   defaultOptions: {
+    // An action that has ended and is on no screen is forgotten at once, with what it sent: a password, an e-mail.
+    mutations: { gcTime: 0 },
     queries: {
       throwOnError: isShownInPlaceOfThePage,
       retry: (failures, error) =>

@@ -1,4 +1,5 @@
-import { type ReactNode, Suspense, useEffect } from 'react';
+import { useQueryClient } from '@tanstack/react-query';
+import { type ReactNode, Suspense, useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Navigate, Outlet, useLocation, useNavigation } from 'react-router';
 import { ErrorMessage } from '../shared/components/ErrorMessage';
@@ -8,7 +9,8 @@ import { UnderTheHeading } from '../shared/components/PageHeading';
 import { ToastList } from '../shared/components/ToastList';
 import { chooseLanguage } from '../shared/i18n/i18n';
 import { useCurrentRole } from '../shared/services/currentRole';
-import { useMe } from '../shared/services/me';
+import { askAfterAnotherTab, useMe } from '../shared/services/me';
+import { listenToTheOtherTabs } from '../shared/services/otherTabs';
 import { failureKey } from '../shared/services/request';
 import { arrivedAfterTheSignOut, useSigningOut } from '../shared/services/session';
 import { EMAIL_CONFIRMATION_PATH, redirectFor } from './access';
@@ -35,6 +37,18 @@ export function AppLayout() {
   const rememberedRole = useCurrentRole((state) => state.role);
   const rememberedSection = useCurrentRole((state) => state.section);
   const language = me.data?.interfaceLanguage;
+  const client = useQueryClient();
+  // Each sign-in or sign-out in another tab opens the page anew: a form keeps nothing typed for the earlier user.
+  const [otherTabChanges, setOtherTabChanges] = useState(0);
+
+  useEffect(
+    () =>
+      listenToTheOtherTabs(() => {
+        setOtherTabChanges((changes) => changes + 1);
+        void askAfterAnotherTab(client);
+      }),
+    [client],
+  );
 
   useEffect(() => {
     if (signingOut && forGuest) {
@@ -75,7 +89,7 @@ export function AppLayout() {
         <>
           {navigation.state === 'loading' ? <LoadingPlaceholder /> : null}
           <Suspense fallback={<LoadingPlaceholder />}>
-            <Outlet />
+            <Outlet key={otherTabChanges} />
           </Suspense>
         </>
       ) : (

@@ -2,6 +2,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import type { CountryResponse, RegistrationRequest } from '../../../shared/models/api';
 import { fetchMe, ME_KEY } from '../../../shared/services/me';
 import { request } from '../../../shared/services/request';
+import { aNewUserHasSignedIn } from '../../../shared/services/session';
 
 export const COUNTRIES_KEY = ['countries'];
 
@@ -30,6 +31,7 @@ export function useRegister() {
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(form),
       });
+      aNewUserHasSignedIn();
       await client.fetchQuery({ queryKey: ME_KEY, queryFn: fetchMe, staleTime: 0 });
     },
     meta: { refusalShownByForm: true },

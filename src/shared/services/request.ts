@@ -39,6 +39,25 @@ export function isApiError(error: unknown): error is ApiError {
   return error instanceof ApiError;
 }
 
+// The session of this tab: a new mark each time a user signs in or out and when the session ends.
+let session = Symbol('session');
+
+export function startAnotherSession(): void {
+  session = Symbol('session');
+}
+
+// The answer to a request asked before the user changed says nothing to the user there is now.
+export class AnswerOfAnEarlierSession extends Error {
+  constructor() {
+    super('The answer came after the user had changed.');
+    this.name = 'AnswerOfAnEarlierSession';
+  }
+}
+
+export function isAnswerOfAnEarlierSession(error: unknown): error is AnswerOfAnEarlierSession {
+  return error instanceof AnswerOfAnEarlierSession;
+}
+
 // The words for a failed request: no connection, the server failed, or anything else.
 export function failureKey(
   error: unknown,
@@ -124,6 +143,20 @@ async function bodyOf<T>(response: Response): Promise<T> {
 }
 
 export async function request<T>(path: string, init?: RequestInit): Promise<T> {
+  const asked = session;
+  let answer: T;
+  try {
+    answer = await ask<T>(path, init);
+  } catch (error) {
+    throw asked === session ? error : new AnswerOfAnEarlierSession();
+  }
+  if (asked !== session) {
+    throw new AnswerOfAnEarlierSession();
+  }
+  return answer;
+}
+
+async function ask<T>(path: string, init?: RequestInit): Promise<T> {
   const changing = (init?.method ?? READING_METHOD).toUpperCase() !== READING_METHOD;
   const token = changing ? (tokenInTheBrowser() ?? (await tokenFromTheServer())) : null;
   let response = await answerTo(path, init, token);

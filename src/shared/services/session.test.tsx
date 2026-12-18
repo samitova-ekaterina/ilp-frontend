@@ -4,6 +4,8 @@ import { MemoryRouter } from 'react-router';
 import { expect, it } from 'vitest';
 import { newRequests, withRequests } from '../testing/render';
 import { ME_PATH, problem, server, signedInAs, teacher } from '../testing/server';
+import { aTurnForTheMessages, anotherTab } from '../testing/otherTab';
+import { AnswerOfAnEarlierSession, request } from './request';
 import { useToasts } from './toasts';
 import { arrivedAfterTheSignOut, useSignIn, useSignOut, useSigningOut } from './session';
 
@@ -92,4 +94,100 @@ it('sends the e-mail and the password of a sign-in as JSON', async () => {
     type: 'application/json',
     body: { email: 'anna@example.com', password: 'a password' },
   });
+});
+
+function signInHook(requests = newRequests()) {
+  return renderHook(() => useSignIn(), {
+    wrapper: ({ children }) => withRequests(children, requests),
+  });
+}
+
+const FORM = { email: 'anna@example.com', password: 'a password' };
+
+it('tells the other tabs of the browser after the sign-in', async () => {
+  const tab = anotherTab();
+  server.use(
+    http.post('/api/v1/sessions', () => new HttpResponse(null, { status: 201 })),
+    signedInAs(teacher),
+  );
+  const { result } = signInHook();
+
+  await act(() => result.current.mutateAsync(FORM));
+
+  await waitFor(() => expect(tab.heard).toEqual(['user-changed']));
+  tab.close();
+});
+
+it('tells the other tabs nothing when the sign-in is refused', async () => {
+  const tab = anotherTab();
+  server.use(
+    http.post('/api/v1/sessions', () =>
+      HttpResponse.json(problem(401, 'auth.invalid-credentials'), { status: 401 }),
+    ),
+  );
+  const { result } = signInHook();
+
+  await act(() => result.current.mutateAsync(FORM).catch(() => undefined));
+  await aTurnForTheMessages();
+
+  expect(tab.heard).toEqual([]);
+  tab.close();
+});
+
+it('does not use an answer asked before the sign-in for the user who has signed in', async () => {
+  let letItGo = () => {};
+  const untilTheSignIn = new Promise<void>((resolve) => {
+    letItGo = resolve;
+  });
+  let asked = false;
+  server.use(
+    http.get('/api/v1/things', async () => {
+      asked = true;
+      await untilTheSignIn;
+      return HttpResponse.json(['a thing of the guest']);
+    }),
+    http.post('/api/v1/sessions', () => new HttpResponse(null, { status: 201 })),
+    signedInAs(teacher),
+  );
+  const earlier = request('/api/v1/things').catch((error: unknown) => error);
+  await waitFor(() => expect(asked).toBe(true));
+  const { result } = signInHook();
+
+  await act(() => result.current.mutateAsync(FORM));
+  letItGo();
+
+  await expect(earlier).resolves.toBeInstanceOf(AnswerOfAnEarlierSession);
+});
+
+it('tells the other tabs of the browser after the sign-out', async () => {
+  const tab = anotherTab();
+  server.use(http.delete(CURRENT_SESSION_PATH, () => new HttpResponse(null, { status: 204 })));
+  const requests = newRequests();
+  requests.setQueryData(['me'], teacher);
+  const { result } = renderHook(() => useSignOut(), {
+    wrapper: ({ children }) => <MemoryRouter>{withRequests(children, requests)}</MemoryRouter>,
+  });
+
+  await act(() => result.current.mutateAsync());
+
+  await waitFor(() => expect(tab.heard).toEqual(['user-changed']));
+  tab.close();
+});
+
+it('tells the other tabs nothing when the sign-out is refused', async () => {
+  const tab = anotherTab();
+  server.use(
+    http.delete(CURRENT_SESSION_PATH, () =>
+      HttpResponse.json(problem(500, 'common.internal-error'), { status: 500 }),
+    ),
+  );
+  const { result } = renderHook(() => useSignOut(), {
+    wrapper: ({ children }) => <MemoryRouter>{withRequests(children)}</MemoryRouter>,
+  });
+
+  await act(() => result.current.mutateAsync().catch(() => undefined));
+  await aTurnForTheMessages();
+
+  expect(tab.heard).toEqual([]);
+  tab.close();
 });

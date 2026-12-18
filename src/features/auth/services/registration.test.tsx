@@ -4,7 +4,8 @@ import { expect, it } from 'vitest';
 import type { CountryResponse, RegistrationRequest } from '../../../shared/models/api';
 import { ME_KEY } from '../../../shared/services/me';
 import { newRequests, withRequests } from '../../../shared/testing/render';
-import { learner, ME_PATH, server } from '../../../shared/testing/server';
+import { aTurnForTheMessages, anotherTab } from '../../../shared/testing/otherTab';
+import { learner, ME_PATH, problem, server } from '../../../shared/testing/server';
 import { COUNTRIES_KEY, useCountries, useRegister } from './registration';
 
 const COUNTRIES: CountryResponse[] = [{ code: 'LT', consentAge: 14, name: 'Lithuania' }];
@@ -58,4 +59,34 @@ it('sends the form as JSON and waits for the new answer "who am I"', async () =>
   expect(sent).toEqual([{ type: 'application/json', body: FORM }]);
   expect(requests.getQueryData(ME_KEY)).toEqual(learner);
   expect(requests.getMutationCache().getAll()[0].meta).toEqual({ refusalShownByForm: true });
+});
+
+it('tells the other tabs of the browser that a new user has signed in', async () => {
+  const tab = anotherTab();
+  server.use(
+    http.post('/api/v1/users', () => new HttpResponse(null, { status: 201 })),
+    http.get(ME_PATH, () => HttpResponse.json(learner)),
+  );
+  const { result } = renderWith(() => useRegister());
+
+  await result.current.mutateAsync(FORM);
+
+  await waitFor(() => expect(tab.heard).toEqual(['user-changed']));
+  tab.close();
+});
+
+it('tells the other tabs nothing when the account is not created', async () => {
+  const tab = anotherTab();
+  server.use(
+    http.post('/api/v1/users', () =>
+      HttpResponse.json(problem(409, 'user.email-taken'), { status: 409 }),
+    ),
+  );
+  const { result } = renderWith(() => useRegister());
+
+  await result.current.mutateAsync(FORM).catch(() => undefined);
+  await aTurnForTheMessages();
+
+  expect(tab.heard).toEqual([]);
+  tab.close();
 });

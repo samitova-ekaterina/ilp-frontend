@@ -3,17 +3,20 @@ import userEvent from '@testing-library/user-event';
 import { http, HttpResponse } from 'msw';
 import { createMemoryRouter } from 'react-router';
 import { RouterProvider } from 'react-router/dom';
-import { expect, it } from 'vitest';
+import { expect, it, vi } from 'vitest';
 import { PageHeading } from '../shared/components/PageHeading';
+import { useMe } from '../shared/services/me';
 import { useSignOut } from '../shared/services/session';
 import { useToasts } from '../shared/services/toasts';
 import { silenceTheErrorLog } from '../shared/testing/log';
+import { anotherTab } from '../shared/testing/otherTab';
 import { newRequests, withRequests } from '../shared/testing/render';
 import {
   ME_PATH,
   nobodySignedIn,
   problem,
   server,
+  learner,
   signedInAs,
   teacher,
 } from '../shared/testing/server';
@@ -268,4 +271,102 @@ it('has no question about the statistics for a user the server does not ask', as
   await screen.findByRole('heading', { level: 1, name: 'Lessons' });
 
   expect(screen.queryByRole('dialog', { hidden: true })).not.toBeInTheDocument();
+});
+
+// A form of the name: it starts with the name of the user who is signed in and keeps what is typed into it.
+function NameForm() {
+  const me = useMe();
+  return (
+    <>
+      <h1>Name</h1>
+      <input aria-label="Name" defaultValue={me.data?.displayName ?? undefined} />
+    </>
+  );
+}
+
+function openTheNameFormOf(requests = newRequests()) {
+  const router = createMemoryRouter(
+    [
+      {
+        path: '/',
+        Component: AppLayout,
+        children: [
+          { path: 'sign-in', handle: { guest: true }, Component: () => <h1>Sign in</h1> },
+          { path: 'profile/name', Component: NameForm },
+        ],
+      },
+    ],
+    { initialEntries: ['/profile/name'] },
+  );
+  render(withRequests(<RouterProvider router={router} />, requests));
+  return router;
+}
+
+it('opens the page anew for the user who has signed in in another tab, without what was typed for the earlier one', async () => {
+  const tab = anotherTab();
+  server.use(signedInAs(teacher));
+  const user = userEvent.setup();
+  const requests = newRequests();
+  openTheNameFormOf(requests);
+  const field = await screen.findByRole('textbox', { name: 'Name' });
+  await user.clear(field);
+  await user.type(field, 'A name typed for the teacher');
+  requests.setQueryData(['groups'], ['a group of the teacher']);
+  server.use(signedInAs({ ...learner, displayName: 'Bob Learner' }));
+
+  tab.signsInOrOut();
+
+  expect(await screen.findByDisplayValue('Bob Learner')).toBeVisible();
+  expect(screen.queryByDisplayValue('A name typed for the teacher')).not.toBeInTheDocument();
+  expect(requests.getQueryData(['groups'])).toBeUndefined();
+  expect(useToasts.getState().toasts).toEqual([]);
+  tab.close();
+});
+
+it('opens the sign-in page with the address to return to when the user has signed out in another tab', async () => {
+  const tab = anotherTab();
+  server.use(signedInAs(teacher));
+  const requests = newRequests();
+  const router = openTheNameFormOf(requests);
+  await screen.findByRole('textbox', { name: 'Name' });
+  server.use(nobodySignedIn);
+
+  tab.signsInOrOut();
+
+  expect(await screen.findByRole('heading', { level: 1, name: 'Sign in' })).toBeVisible();
+  expect(`${router.state.location.pathname}${router.state.location.search}`).toBe(
+    '/sign-in?from=%2Fprofile%2Fname',
+  );
+  expect(useToasts.getState().toasts).toMatchObject([
+    { refusal: { code: 'auth.unauthenticated' } },
+  ]);
+  tab.close();
+});
+
+it('stops hearing the other tabs when the frame is gone', async () => {
+  const tab = anotherTab();
+  let asked = 0;
+  server.use(
+    http.get(ME_PATH, () => {
+      asked += 1;
+      return HttpResponse.json(teacher);
+    }),
+  );
+  const { unmount } = render(
+    withRequests(
+      <RouterProvider
+        router={createMemoryRouter([{ path: '/', Component: AppLayout }], {
+          initialEntries: ['/'],
+        })}
+      />,
+    ),
+  );
+  await vi.waitFor(() => expect(asked).toBe(1));
+  unmount();
+
+  tab.signsInOrOut();
+  await new Promise((resolve) => setTimeout(resolve, 20));
+
+  expect(asked).toBe(1);
+  tab.close();
 });
