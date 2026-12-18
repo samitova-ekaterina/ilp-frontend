@@ -193,7 +193,7 @@ test('the check of the size finds a button too low and a button too narrow to pr
   expect(tooSmall(pressables)).toEqual(['Too low', 'Too narrow']);
 });
 
-test('the check of the gaps finds buttons 4 px apart, touching and overlapping', async ({
+test('the check of the gaps finds buttons 4 px apart, touching and overlapping, and checkbox lines touching outside a list', async ({
   page,
 }) => {
   await openTheShowcase(page, 'close-buttons');
@@ -201,7 +201,12 @@ test('the check of the gaps finds buttons 4 px apart, touching and overlapping',
   const pressables = await pressablesOn(page);
 
   expect(tooSmall(pressables)).toEqual([]);
-  expect(tooClose(pressables)).toEqual(['First / Second', 'Third / Fourth', 'Fifth / Sixth']);
+  expect(tooClose(pressables)).toEqual([
+    'First / Second',
+    'Third / Fourth',
+    'Fifth / Sixth',
+    'Seventh / Eighth',
+  ]);
 });
 
 test('every element a user reaches with the keyboard shows the focus outline, the close button of an error too', async ({

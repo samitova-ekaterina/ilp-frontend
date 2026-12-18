@@ -520,6 +520,11 @@ function TooClose() {
           Sixth
         </button>
       </div>
+      {/* Lines with a checkbox that touch outside a named list: the check has to find them. */}
+      <div className={styles.checkboxes}>
+        <Checkbox label="Seventh" checked={false} onChange={nothing} />
+        <Checkbox label="Eighth" checked={false} onChange={nothing} />
+      </div>
     </main>
   );
 }
