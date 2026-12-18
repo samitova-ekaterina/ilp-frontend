@@ -69,7 +69,8 @@
     "send": "Sending…",
     "save": "Saving…",
     "start": "Starting…",
-    "leave": "Leaving…"
+    "leave": "Leaving…",
+    "create": "Creating…"
   },
   "guestMenu": {
     "label": "Account",

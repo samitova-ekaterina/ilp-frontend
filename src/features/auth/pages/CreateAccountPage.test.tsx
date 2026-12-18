@@ -1,7 +1,7 @@
 import { act, render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import i18n from 'i18next';
-import { http, HttpResponse } from 'msw';
+import { delay, http, HttpResponse } from 'msw';
 import { createMemoryRouter } from 'react-router';
 import { RouterProvider } from 'react-router/dom';
 import { expect, it, vi } from 'vitest';
@@ -27,6 +27,7 @@ type Answer = () => Response;
 function prepare(answer?: Answer, policies: PolicyVersionResponse[] = [POLICY]) {
   const sent: Record<string, unknown>[] = [];
   let asksWhoAmI = 0;
+  let slow = false;
   let policyAsked = 0;
   server.use(
     http.get('/api/v1/countries', () => HttpResponse.json(COUNTRIES)),
@@ -37,6 +38,9 @@ function prepare(answer?: Answer, policies: PolicyVersionResponse[] = [POLICY]) 
     }),
     http.post('/api/v1/users', async ({ request }) => {
       sent.push((await request.json()) as Record<string, unknown>);
+      if (slow) {
+        await delay(200);
+      }
       return answer?.() ?? new HttpResponse(null, { status: 201 });
     }),
     http.get(ME_PATH, () => {
@@ -44,7 +48,14 @@ function prepare(answer?: Answer, policies: PolicyVersionResponse[] = [POLICY]) 
       return HttpResponse.json(learner);
     }),
   );
-  return { sent, whoAmI: () => asksWhoAmI, policyAsked: () => policyAsked };
+  return {
+    sent,
+    whoAmI: () => asksWhoAmI,
+    policyAsked: () => policyAsked,
+    slow: () => {
+      slow = true;
+    },
+  };
 }
 
 function open(path = '/create-account') {
@@ -244,6 +255,19 @@ it('sends an adult with the role, the version of the terms, the language and the
       timeZone: Intl.DateTimeFormat().resolvedOptions().timeZone,
     },
   ]);
+});
+
+it('says that the account is being created and keeps the button closed until the answer', async () => {
+  const server = prepare();
+  server.slow();
+  const { user } = open();
+  await fillTheFirstScreen(user);
+  await asAnAdult(user);
+
+  await user.click(screen.getByRole('button', { name: 'Create account' }));
+
+  expect(await screen.findByRole('button', { name: 'Creating…' })).toBeDisabled();
+  await waitFor(() => expect(server.whoAmI()).toBe(1));
 });
 
 it('sends a user up to 17 as a learner with the year and the month of birth', async () => {

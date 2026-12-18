@@ -432,7 +432,7 @@ export default function CreateAccountPage() {
             type="submit"
             disabled={!agreed || register.isPending || shown.waiting}
           >
-            {t('createAccount.submit')}
+            {register.isPending ? t('common:busy.create') : t('createAccount.submit')}
           </Button>
         </MainActions>
       </form>
