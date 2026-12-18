@@ -51,3 +51,45 @@ test('a learner opens the groups from the profile and goes back', async ({ page 
   await page.getByRole('link', { name: 'Back' }).click();
   await expect(page.getByRole('heading', { level: 1, name: 'Profile' })).toBeVisible();
 });
+
+test('a learner corrects the name and reads it in the profile', async ({ page }) => {
+  await withTheToken(page);
+  let name = 'Liza';
+  await page.route('**/api/v1/users/me', (route) =>
+    route.request().method() === 'PATCH'
+      ? ((name = (route.request().postDataJSON() as { displayName: string }).displayName),
+        route.fulfill({ status: 204 }))
+      : route.fulfill({ json: { ...learner, displayName: name } }),
+  );
+  await page.goto('/profile');
+
+  await page.getByRole('link', { name: 'Name Liza' }).click();
+  await page.getByRole('textbox', { name: 'Name' }).fill('Liza K.');
+  await page.getByRole('button', { name: 'Save' }).click();
+
+  await expect(page.getByRole('heading', { level: 1, name: 'Profile' })).toBeVisible();
+  await expect(page.getByRole('link', { name: 'Name Liza K.' })).toBeVisible();
+  await expect(page.getByText('Saved.')).toBeVisible();
+});
+
+test('the password is changed on a screen of its own on a phone and in the row of the profile on a computer', async ({
+  page,
+}, testInfo) => {
+  await page.goto('/profile');
+
+  await page.getByRole('link', { name: 'Change password' }).click();
+
+  await expect(page).toHaveURL(/\/profile\/password$/);
+  if (testInfo.project.name.endsWith('computer')) {
+    await expect(page.getByRole('heading', { level: 1, name: 'Profile' })).toBeVisible();
+    const form = page.getByRole('form', { name: 'Change password' });
+    await expect(form.getByLabel('Current password')).toBeVisible();
+    await form.getByRole('button', { name: 'Cancel' }).click();
+    await expect(page).toHaveURL(/\/profile$/);
+    await expect(page.getByRole('form')).toHaveCount(0);
+  } else {
+    await expect(page.getByRole('heading', { level: 1, name: 'Change password' })).toBeVisible();
+    await page.getByRole('link', { name: 'Back' }).click();
+    await expect(page).toHaveURL(/\/profile$/);
+  }
+});

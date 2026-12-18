@@ -1,5 +1,6 @@
 import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
+import { useLocation } from 'react-router';
 import { Button } from '../../../shared/components/Button';
 import { MainActions } from '../../../shared/components/MainActions';
 import { PageHeading } from '../../../shared/components/PageHeading';
@@ -17,7 +18,16 @@ import { useLearningLinks } from '../../../shared/services/learningLinks';
 import { rolesOf, useMe } from '../../../shared/services/me';
 import { useSignOut } from '../../../shared/services/session';
 import { useGiveStatisticsConsent } from '../../../shared/services/statisticsConsent';
-import { GROUPS_PATH, PROFILE_PATH } from '../paths';
+import { useWideScreen } from '../../../shared/services/wideScreen';
+import { PasswordForm } from '../components/PasswordForm';
+import {
+  EMAIL_PATH,
+  GROUPS_PATH,
+  LANGUAGE_PATH,
+  NAME_PATH,
+  PASSWORD_PATH,
+  TIME_ZONE_PATH,
+} from '../paths';
 import { useStartRole } from '../services/profile';
 import styles from './ProfilePage.module.css';
 
@@ -101,6 +111,8 @@ export default function ProfilePage() {
   const startTeaching = useStartRole('teaching');
   const startLearning = useStartRole('learning');
   const [asking, setAsking] = useState<Kind | null>(null);
+  const { pathname } = useLocation();
+  const passwordInTheRow = useWideScreen() && pathname === PASSWORD_PATH;
   const user = me.data;
   if (!user) {
     return <PageHeading>{t('common:menu.profile')}</PageHeading>;
@@ -114,34 +126,30 @@ export default function ProfilePage() {
         <div className={styles.column}>
           <SettingsList>
             <SettingsLink
-              to={`${PROFILE_PATH}/name`}
+              to={NAME_PATH}
               label={t('rows.name')}
               value={user.displayName ?? t('rows.nameEmpty')}
             />
             {user.emailConfirmed ? (
               <SettingsInfo label={t('rows.email')} value={user.email} />
             ) : (
-              <SettingsLink
-                to={`${PROFILE_PATH}/email`}
-                label={t('rows.email')}
-                value={user.email}
-              />
+              <SettingsLink to={EMAIL_PATH} label={t('rows.email')} value={user.email} />
             )}
-            <SettingsLink to={`${PROFILE_PATH}/password`} label={t('rows.password')} />
+            {passwordInTheRow ? (
+              <PasswordForm inline />
+            ) : (
+              <SettingsLink to={PASSWORD_PATH} label={t('rows.password')} />
+            )}
           </SettingsList>
         </div>
         <div className={styles.column}>
           <SettingsList>
             <SettingsLink
-              to={`${PROFILE_PATH}/language`}
+              to={LANGUAGE_PATH}
               label={t('rows.language')}
               value={language?.name ?? user.interfaceLanguage}
             />
-            <SettingsLink
-              to={`${PROFILE_PATH}/time-zone`}
-              label={t('rows.timeZone')}
-              value={user.timeZone}
-            />
+            <SettingsLink to={TIME_ZONE_PATH} label={t('rows.timeZone')} value={user.timeZone} />
             <StatisticsRow user={user} />
           </SettingsList>
           {(roles.length > 0 || user.ageGroup === 'adult') && (

@@ -14,9 +14,18 @@ import {
 } from '../../../shared/testing/server';
 import { useLearningLinks } from '../../../shared/services/learningLinks';
 import { useToasts } from '../../../shared/services/toasts';
-import { useLeaveGroup, useStartRole } from './profile';
+import {
+  useChangePassword,
+  useChangeProfile,
+  useCorrectEmail,
+  useLeaveGroup,
+  useStartRole,
+} from './profile';
 
 const MEMBERSHIP_PATH = '/api/v1/groups/:id/membership';
+
+// The three changes of the account take different bodies; the tests send each its own.
+type Sending = () => { mutateAsync: (value: object) => Promise<void> };
 
 beforeAll(async () => {
   await i18n.loadNamespaces('profile');
@@ -148,3 +157,103 @@ it.each([
   expect(asked()).toBe(0);
   expect(doneTexts()).toEqual([]);
 });
+
+it.each([
+  ['the name', { displayName: 'Liza' }],
+  ['the language', { interfaceLanguage: 'ru' }],
+  ['the time zone', { timeZone: 'Asia/Tokyo' }],
+])('sends a change of %s as JSON and asks "who am I" anew', async (_, change) => {
+  let sent: { method: string; type: string | null; body: unknown } | null = null;
+  let asked = 0;
+  server.use(
+    http.patch(ME_PATH, async ({ request }) => {
+      sent = {
+        method: request.method,
+        type: request.headers.get('Content-Type'),
+        body: await request.json(),
+      };
+      return new HttpResponse(null, { status: 204 });
+    }),
+    http.get(ME_PATH, () => {
+      asked += 1;
+      return HttpResponse.json({ ...learner, ...change });
+    }),
+  );
+  const requests = newRequests();
+  const { result } = renderHook(() => useChangeProfile(), {
+    wrapper: ({ children }) => withRequests(children, requests),
+  });
+
+  await act(() => result.current.mutateAsync(change));
+
+  expect(sent).toEqual({ method: 'PATCH', type: 'application/json', body: change });
+  expect(asked).toBe(1);
+  expect(requests.getQueryData(['me'])).toEqual({ ...learner, ...change });
+});
+
+it.each([
+  [
+    'the correction of the e-mail',
+    '/api/v1/users/me/email',
+    (() => useCorrectEmail()) as Sending,
+    { email: 'new@example.com', currentPassword: 'the old one' },
+  ],
+  [
+    'the change of the password',
+    '/api/v1/users/me/password',
+    (() => useChangePassword()) as Sending,
+    { currentPassword: 'the old one', password: 'a new long password' },
+  ],
+] as const)('sends %s with PUT as JSON and asks "who am I" anew', async (_, path, hook, body) => {
+  let sent: { type: string | null; body: unknown } | null = null;
+  let asked = 0;
+  server.use(
+    http.put(path, async ({ request }) => {
+      sent = { type: request.headers.get('Content-Type'), body: await request.json() };
+      return new HttpResponse(null, { status: 204 });
+    }),
+    http.get(ME_PATH, () => {
+      asked += 1;
+      return HttpResponse.json(learner);
+    }),
+  );
+  const { result } = renderHook(hook, { wrapper: ({ children }) => withRequests(children) });
+
+  await act(() => result.current.mutateAsync(body));
+
+  expect(sent).toEqual({ type: 'application/json', body });
+  expect(asked).toBe(1);
+});
+
+it.each([
+  ['the profile', (() => useChangeProfile()) as Sending],
+  ['the e-mail', (() => useCorrectEmail()) as Sending],
+  ['the password', (() => useChangePassword()) as Sending],
+])(
+  'marks a change of %s as shown by its form and asks nothing anew after a refusal',
+  async (_, hook) => {
+    silenceTheErrorLog();
+    let asked = 0;
+    server.use(
+      http.patch(ME_PATH, () =>
+        HttpResponse.json(problem(400, 'common.bad-request'), { status: 400 }),
+      ),
+      http.put('/api/v1/users/me/:what', () =>
+        HttpResponse.json(problem(400, 'common.bad-request'), { status: 400 }),
+      ),
+      http.get(ME_PATH, () => {
+        asked += 1;
+        return HttpResponse.json(learner);
+      }),
+    );
+    const requests = newRequests();
+    const { result } = renderHook(hook, {
+      wrapper: ({ children }) => withRequests(children, requests),
+    });
+
+    await act(() => result.current.mutateAsync({}).catch(() => undefined));
+
+    expect(requests.getMutationCache().getAll()[0]?.meta).toEqual({ refusalShownByForm: true });
+    expect(asked).toBe(0);
+  },
+);

@@ -1,0 +1,110 @@
+import { screen, waitFor } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import { delay, http, HttpResponse } from 'msw';
+import { expect, it } from 'vitest';
+import { useToasts } from '../../../shared/services/toasts';
+import { silenceTheErrorLog } from '../../../shared/testing/log';
+import { openPageAt } from '../../../shared/testing/pageAt';
+import { liza, ME_PATH, problem, server, signedInAs } from '../../../shared/testing/server';
+import NamePage from './NamePage';
+
+function openTheName(user = liza) {
+  return openPageAt('/profile/name', NamePage, user, '/profile');
+}
+
+it('shows Back, the heading and the saved name in its field', async () => {
+  openTheName();
+
+  expect(await screen.findByRole('heading', { level: 1, name: 'Name' })).toBeVisible();
+  expect(screen.getByRole('link', { name: 'Back' })).toHaveAttribute('href', '/profile');
+  await waitFor(() => expect(screen.getByRole('textbox', { name: 'Name' })).toHaveValue('Liza'));
+  expect(screen.getByRole('button', { name: 'Save' })).toBeVisible();
+});
+
+it('starts with an empty field when the user has no name', async () => {
+  openTheName({ ...liza, displayName: null });
+
+  expect(await screen.findByRole('textbox', { name: 'Name' })).toHaveValue('');
+});
+
+it.each([
+  ['spaces only', '   ', 'Enter a name'],
+  ['101 signs', 'a'.repeat(101), 'At most 100 characters'],
+])('does not send a name of %s and says why under the field', async (_, name, why) => {
+  const user = userEvent.setup();
+  openTheName();
+  const field = await screen.findByRole('textbox', { name: 'Name' });
+  await waitFor(() => expect(field).toHaveValue('Liza'));
+
+  await user.clear(field);
+  await user.type(field, name);
+  await user.click(screen.getByRole('button', { name: 'Save' }));
+
+  expect(await screen.findByText(why)).toBeVisible();
+  expect(field).toHaveAttribute('aria-invalid', 'true');
+});
+
+it('saves the name, goes back to the profile and says it is saved', async () => {
+  const user = userEvent.setup();
+  let sent: unknown = null;
+  server.use(
+    http.patch(ME_PATH, async ({ request }) => {
+      sent = await request.json();
+      await delay(50);
+      return new HttpResponse(null, { status: 204 });
+    }),
+  );
+  const router = openTheName();
+  const field = await screen.findByRole('textbox', { name: 'Name' });
+  await waitFor(() => expect(field).toHaveValue('Liza'));
+  server.use(signedInAs({ ...liza, displayName: 'Liza K.' }));
+
+  await user.clear(field);
+  await user.type(field, 'Liza K.');
+  await user.click(screen.getByRole('button', { name: 'Save' }));
+
+  expect(await screen.findByRole('button', { name: 'Saving…' })).toBeDisabled();
+  await waitFor(() => expect(router.state.location.pathname).toBe('/profile'));
+  expect(sent).toEqual({ displayName: 'Liza K.' });
+  expect(useToasts.getState().toasts).toMatchObject([{ kind: 'done', text: 'Saved.' }]);
+});
+
+it('puts the refusal of the server about the name under the field', async () => {
+  silenceTheErrorLog();
+  const user = userEvent.setup();
+  server.use(
+    http.patch(ME_PATH, () =>
+      HttpResponse.json(
+        { ...problem(400, 'common.bad-request'), errors: [{ field: 'displayName', code: 'size' }] },
+        { status: 400 },
+      ),
+    ),
+  );
+  openTheName();
+  await waitFor(() => expect(screen.getByRole('textbox', { name: 'Name' })).toHaveValue('Liza'));
+
+  await user.click(screen.getByRole('button', { name: 'Save' }));
+
+  expect(await screen.findByText('At most 100 characters')).toBeVisible();
+});
+
+it('says a refusal without a field under the field, with the field marked by it', async () => {
+  silenceTheErrorLog();
+  const user = userEvent.setup();
+  server.use(
+    http.patch(ME_PATH, () =>
+      HttpResponse.json(problem(400, 'common.bad-request'), { status: 400 }),
+    ),
+  );
+  openTheName();
+  const field = await screen.findByRole('textbox', { name: 'Name' });
+  await waitFor(() => expect(field).toHaveValue('Liza'));
+
+  await user.click(screen.getByRole('button', { name: 'Save' }));
+
+  const line = await screen.findByText('The text has a hidden character. Type it again.');
+  expect(field).toHaveAttribute(
+    'aria-describedby',
+    expect.stringContaining(line.closest('[id]')!.id),
+  );
+});

@@ -79,9 +79,14 @@ The table lists what is in the repository now.
 | Today    | `/today/tasks/:taskId`                        | Task and answer result             | A learner            |
 | Level    | `/level`                                      | Level                              | A learner            |
 | Profile  | `/profile`                                    | Profile                            | A teacher, a learner |
+| Profile  | `/profile/name`                               | Name                               | A teacher, a learner |
+| Profile  | `/profile/email`                              | E-mail, while it is not confirmed  | A teacher, a learner |
+| Profile  | `/profile/password`                           | Change password                    | A teacher, a learner |
+| Profile  | `/profile/language`                           | Language                           | A teacher, a learner |
+| Profile  | `/profile/time-zone`                          | Time zone                          | A teacher, a learner |
 | Profile  | `/profile/groups`                             | My groups                          | A learner            |
 
-Any other address shows the message "Nothing found" to a user who has signed in; a guest gets to the Sign in page from it, as from every closed page. Every page shows its heading; the content of a page arrives together with its feature. The first page of a section is headed with the name of the section in the menu, one text for both: `menu.<section>` in `common.json`. Every page of a guest also holds the choice of the interface language; in Profile the language is a row of the settings.
+Any other address shows the message "Nothing found" to a user who has signed in; a guest gets to the Sign in page from it, as from every closed page. Every page shows its heading; the content of a page arrives together with its feature. The first page of a section is headed with the name of the section in the menu, one text for both: `menu.<section>` in `common.json`. Every page of a guest also holds the choice of the interface language; in Profile the language is a row of the settings. On a computer, from 768 px, the address `/profile/password` opens Profile with the form of the password in its row, as on the frame; Cancel closes it.
 
 ## Who has signed in and where a user gets to
 

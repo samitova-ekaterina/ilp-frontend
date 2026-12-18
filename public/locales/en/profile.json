@@ -41,5 +41,35 @@
   "statisticsQuestion": {
     "title": "Count how you use ILP?",
     "text": "You have turned 18, so we ask again. You can change this later in Profile."
+  },
+  "saved": "Saved.",
+  "fields": {
+    "displayName": {
+      "not-blank": "Enter a name",
+      "size": "At most 100 characters"
+    },
+    "currentPassword": {
+      "not-blank": "Enter your current password",
+      "incorrect": "Current password is incorrect"
+    },
+    "password": {
+      "compromised": "Found among leaked passwords"
+    },
+    "email": {
+      "not-blank": "Enter an e-mail address",
+      "email": "Enter an e-mail address",
+      "size": "At most 254 characters"
+    }
+  },
+  "email": {
+    "text": "You can correct the address while it is not confirmed. A new letter will come to the new address.",
+    "field": "New e-mail",
+    "saved": "E-mail changed. Confirm it with the link from the new letter."
+  },
+  "currentPassword": "Current password",
+  "password": {
+    "new": "New password",
+    "submit": "Save password",
+    "saved": "Password changed. Other devices are signed out."
   }
 }

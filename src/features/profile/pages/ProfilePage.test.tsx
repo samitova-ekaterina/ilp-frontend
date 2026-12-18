@@ -10,7 +10,7 @@ import { silenceTheErrorLog } from '../../../shared/testing/log';
 import { withRequests } from '../../../shared/testing/render';
 import {
   LEARNING_LINKS_PATH,
-  learner,
+  liza,
   ME_PATH,
   minorLearner,
   server,
@@ -21,14 +21,6 @@ import {
 import ProfilePage from './ProfilePage';
 
 const CONSENT_PATH = '/api/v1/users/me/statistics-consent';
-
-const liza: MeResponse = {
-  ...learner,
-  displayName: 'Liza',
-  email: 'liza@example.com',
-  emailConfirmed: true,
-  interfaceLanguage: 'en',
-};
 
 function linkWith(...names: string[]): LearningLinkResponse {
   return {

@@ -108,6 +108,26 @@ export const router = createBrowserRouter([
           { path: 'level', lazy: page(() => import('../features/level/pages/MyLevelPage')) },
           { path: 'profile', lazy: page(() => import('../features/profile/pages/ProfilePage')) },
           {
+            path: 'profile/name',
+            lazy: page(() => import('../features/profile/pages/NamePage')),
+          },
+          {
+            path: 'profile/email',
+            lazy: page(() => import('../features/profile/pages/EmailPage')),
+          },
+          {
+            path: 'profile/password',
+            lazy: page(() => import('../features/profile/pages/PasswordPage')),
+          },
+          {
+            path: 'profile/language',
+            lazy: page(() => import('../features/profile/pages/LanguagePage')),
+          },
+          {
+            path: 'profile/time-zone',
+            lazy: page(() => import('../features/profile/pages/TimeZonePage')),
+          },
+          {
             path: 'profile/groups',
             lazy: page(() => import('../features/profile/pages/GroupsPage')),
             handle: { role: 'learner' },

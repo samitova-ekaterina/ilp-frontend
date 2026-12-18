@@ -36,6 +36,15 @@ export const learner: MeResponse = {
   timeZone: 'Europe/Vilnius',
 };
 
+// A learner with a name and a confirmed address, as on the frames of the profile.
+export const liza: MeResponse = {
+  ...learner,
+  displayName: 'Liza',
+  email: 'liza@example.com',
+  emailConfirmed: true,
+  interfaceLanguage: 'en',
+};
+
 // A learner of 14-17: no role of a teacher can be asked for.
 export const minorLearner: MeResponse = {
   ...learner,

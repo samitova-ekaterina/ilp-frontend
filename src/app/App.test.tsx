@@ -58,6 +58,10 @@ it.each([
   ['/today/tasks/4', 'Task and answer result'],
   ['/level', 'Level'],
   ['/profile', 'Profile'],
+  ['/profile/name', 'Name'],
+  ['/profile/password', 'Change password'],
+  ['/profile/language', 'Language'],
+  ['/profile/time-zone', 'Time zone'],
   ['/profile/groups', 'My groups'],
 ])('opens at the address %s the page with the heading "%s"', async (path, heading) => {
   await openAppAt(path);
@@ -109,6 +113,12 @@ it.each([
     expect(within(menu).queryByRole('link', { name })).not.toBeInTheDocument();
   },
 );
+
+it('opens the correction of the e-mail to a user whose address is not confirmed', async () => {
+  await openAppAt('/profile/email', { ...teacherAndLearner, emailConfirmed: false });
+
+  expect(await screen.findByRole('heading', { level: 1, name: 'E-mail' })).toBeVisible();
+});
 
 it('opens for a user with both roles the section of the last time on the device', async () => {
   useCurrentRole.setState({ role: 'learner', section: '/profile' });

@@ -26,6 +26,11 @@ const KINDS: Record<string, string> = {
   'today/tasks/:taskId': 'learner',
   level: 'learner',
   profile: 'signed in',
+  'profile/name': 'signed in',
+  'profile/email': 'signed in',
+  'profile/password': 'signed in',
+  'profile/language': 'signed in',
+  'profile/time-zone': 'signed in',
   'profile/groups': 'learner',
   '*': 'signed in',
 };

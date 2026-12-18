@@ -1,6 +1,5 @@
 import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { BackLink } from '../../../shared/components/BackLink';
 import { EmptyText } from '../../../shared/components/EmptyText';
 import { ErrorMessage } from '../../../shared/components/ErrorMessage';
 import { LoadingPlaceholder } from '../../../shared/components/LoadingPlaceholder';
@@ -12,7 +11,7 @@ import type { LinkGroupResponse } from '../../../shared/models/api';
 import { useLanguages } from '../../../shared/services/languages';
 import { useLearningLinks } from '../../../shared/services/learningLinks';
 import { failureKey } from '../../../shared/services/request';
-import { PROFILE_PATH } from '../paths';
+import { BackToTheProfile } from '../components/ChangeScreen';
 import { useLeaveGroup } from '../services/profile';
 import styles from './GroupsPage.module.css';
 
@@ -46,7 +45,7 @@ export default function GroupsPage() {
     );
   return (
     <>
-      <BackLink to={PROFILE_PATH} />
+      <BackToTheProfile />
       <PageHeading>{t('rows.groups')}</PageHeading>
       {links.data === undefined && <LoadingPlaceholder />}
       {links.data !== undefined && groups.length === 0 && (

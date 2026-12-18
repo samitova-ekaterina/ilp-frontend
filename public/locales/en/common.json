@@ -60,7 +60,8 @@
       "bad-request": "The text has a hidden character. Type it again."
     },
     "user": {
-      "email-already-confirmed": "Your e-mail is already confirmed."
+      "email-already-confirmed": "Your e-mail is already confirmed.",
+      "email-taken": "An account with this e-mail already exists."
     }
   },
   "busy": {
