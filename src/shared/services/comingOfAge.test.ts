@@ -4,7 +4,7 @@ import { type BirthMonth, monthsForAgeGroup, nameOfMonth } from './comingOfAge';
 const TODAY = new Date(Date.UTC(2026, 11, 18, 12));
 
 afterEach(() => {
-  vi.unstubAllEnvs();
+  vi.restoreAllMocks();
 });
 
 // The rule of the server, class ComingOfAge: an adult from the first day of the month after the 18th birthday;
@@ -67,12 +67,13 @@ describe('the months of birth of the group from the age of consent to 17', () =>
     }
   });
 
-  it('count by the date in UTC, as the server does', () => {
-    vi.stubEnv('TZ', 'Europe/Vilnius');
-    const lateInVilnius = new Date('2027-01-01T01:00:00+02:00');
+  // The zone of the machine is not changed: in some runners of the tests a change of TZ does not reach the clock.
+  it('count by the date in UTC, as the server does, wherever the user is', () => {
+    const lastHourOf2026 = new Date(Date.UTC(2026, 11, 31, 23));
+    vi.spyOn(Date.prototype, 'getFullYear').mockReturnValue(2027);
+    vi.spyOn(Date.prototype, 'getMonth').mockReturnValue(0);
 
-    expect(lateInVilnius.getMonth()).toBe(0);
-    expect(monthsForAgeGroup(14, lateInVilnius).at(-1)).toEqual({ year: 2012, month: 12 });
+    expect(monthsForAgeGroup(14, lastHourOf2026).at(-1)).toEqual({ year: 2012, month: 12 });
   });
 });
 
@@ -85,9 +86,11 @@ describe('the name of a month in the list', () => {
     expect(nameOfMonth({ year: 2011, month: 3 }, 'ru')).toBe('Март 2011');
   });
 
-  it('is the month asked for in every time zone', () => {
-    vi.stubEnv('TZ', 'America/New_York');
+  it('is the month asked for in every time zone: the browser names it by UTC', () => {
+    const named = vi.spyOn(Intl, 'DateTimeFormat');
+
     expect(nameOfMonth({ year: 2011, month: 1 }, 'en')).toBe('January 2011');
     expect(nameOfMonth({ year: 2011, month: 12 }, 'en')).toBe('December 2011');
+    expect(named).toHaveBeenCalledWith('en', expect.objectContaining({ timeZone: 'UTC' }));
   });
 });
