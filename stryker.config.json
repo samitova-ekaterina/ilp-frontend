@@ -21,6 +21,8 @@
     "src/features/profile/services/timeZones.ts",
     "src/features/profile/services/refusalLine.ts",
     "src/shared/services/wideScreen.ts",
+    "src/shared/services/comingOfAge.ts",
+    "src/shared/services/policy.ts",
     "src/features/auth/services/passwordReset.ts",
     "src/app/access.ts",
     "src/app/openedRoute.ts",

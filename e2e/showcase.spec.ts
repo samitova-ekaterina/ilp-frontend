@@ -43,8 +43,11 @@ async function pressablesOn(page: Page, within = 'body'): Promise<Pressable[]> {
             ? (element as HTMLInputElement).labels?.[0]?.textContent
             : null;
           const name = element.getAttribute('aria-label') ?? label ?? element.textContent ?? '';
-          // A list of settings is a named section, and its rows are the elements right in it.
-          const parent = element.parentElement;
+          // A list is a named section, and its rows are the elements right in it; a checkbox is its whole line.
+          const row = element.matches('input[type="checkbox"]')
+            ? element.parentElement?.parentElement
+            : element;
+          const parent = row?.parentElement ?? null;
           const inList = parent !== null && parent.matches('section[aria-label]');
           if (inList && !lists.includes(parent)) {
             lists.push(parent);
@@ -70,7 +73,7 @@ function tooSmall(pressables: Pressable[]): string[] {
     .map(({ name }) => name);
 }
 
-// Rows of one list of settings touch one under another with a line between them, as in the design.
+// Rows of one list touch one under another, as in the design: rows of settings with a line between them, lines with a checkbox without.
 function rowsOfOneList(one: Pressable, other: Pressable, down: number): boolean {
   return (
     one.list !== null &&
@@ -626,7 +629,7 @@ test('the link Terms in the window about the rights is a row as wide as the wind
   expect(pressed).toBe('Terms');
 });
 
-test('a long name, address or name of a file breaks inside its card, window or message', async ({
+test('a long name, address or name of a file breaks inside its card, window, message or the terms', async ({
   page,
 }) => {
   await openTheShowcase(page, 'long-texts');
@@ -660,6 +663,18 @@ test('a long name, address or name of a file breaks inside its card, window or m
         found.push(`the window: ${element.textContent}`);
       }
     }
+    const terms = document.querySelector('[role="region"]')!;
+    for (const element of terms.querySelectorAll('*')) {
+      if (
+        !within(element.getBoundingClientRect(), terms.getBoundingClientRect()) ||
+        textOut(element)
+      ) {
+        found.push(`the terms: ${element.textContent}`);
+      }
+    }
+    if (terms.scrollWidth > terms.clientWidth) {
+      found.push('the terms scroll sideways');
+    }
     const screen = new DOMRect(0, 0, document.documentElement.clientWidth, 1);
     for (const element of document.querySelectorAll('h1, [role="status"] p')) {
       if (!within(element.getBoundingClientRect(), screen) || textOut(element)) {
@@ -673,6 +688,46 @@ test('a long name, address or name of a file breaks inside its card, window or m
   });
 
   expect(outside).toEqual([]);
+});
+
+test('the checkboxes under the terms open only when the text has been scrolled to its end', async ({
+  page,
+}) => {
+  await openTheShowcase(page);
+  const agree = page.getByRole('checkbox', { name: 'I agree to the Terms and policy' });
+  const terms = page.getByRole('region', { name: 'Terms and policy' });
+  await terms.scrollIntoViewIfNeeded();
+
+  await expect(agree).toBeDisabled();
+  await terms.evaluate((element) => element.scrollTo(0, element.scrollHeight / 2));
+  await expect(agree).toBeDisabled();
+  await terms.evaluate((element) => element.scrollTo(0, element.scrollHeight));
+
+  await expect(agree).toBeEnabled();
+  await expect(page.getByRole('checkbox', { name: 'Statistics' })).toBeEnabled();
+  // The box lies over its whole line, so a press anywhere on the line, the words too, ticks it.
+  const line = (await agree.boundingBox())!;
+  await agree.click({ position: { x: line.width - 8, y: line.height / 2 } });
+  await expect(agree).toBeChecked();
+});
+
+test('the checkboxes under terms shorter than their box open at once', async ({ page }) => {
+  await openTheShowcase(page, 'short-terms');
+
+  await expect(
+    page.getByRole('checkbox', { name: 'I agree to the Terms and policy' }),
+  ).toBeEnabled();
+  await expect(page.getByRole('checkbox', { name: 'Statistics' })).toBeEnabled();
+});
+
+test('the terms scroll from the keyboard, and the checkboxes open at the end', async ({ page }) => {
+  await openTheShowcase(page);
+  const terms = page.getByRole('region', { name: 'Terms and policy' });
+  await terms.focus();
+
+  await page.keyboard.press('End');
+
+  await expect(page.getByRole('checkbox', { name: 'Statistics' })).toBeEnabled();
 });
 
 test('the showcase has no accessibility errors with a switch on and the question window open', async ({

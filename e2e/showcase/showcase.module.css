@@ -142,3 +142,8 @@
   display: grid;
   gap: var(--space-6);
 }
+
+/* Lines with a checkbox right in one named list touch one under another, as on the frames of the registration. */
+.checkboxes {
+  display: grid;
+}

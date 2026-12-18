@@ -7,6 +7,7 @@ import { useCurrentRole } from '../services/currentRole';
 import { useToasts } from '../services/toasts';
 import { installScreenWidth, setWideScreen } from './screenWidth';
 import { server } from './server';
+import { installSight } from './sight';
 
 // A slow machine gets time to draw a page; a fast one does not wait: the tests go on as soon as the page is there.
 configure({ asyncUtilTimeout: 2000 });
@@ -25,6 +26,7 @@ if (!('showModal' in HTMLDialogElement.prototype)) {
 }
 
 installScreenWidth();
+installSight();
 
 let unpreparedRequests: string[] = [];
 
