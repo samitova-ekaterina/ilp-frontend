@@ -71,7 +71,6 @@ function withTerms(policy: PolicyVersionResponse): QueryClient {
   client.setQueryData(CURRENT_POLICY_KEY, policy);
   return client;
 }
-queryClient.setQueryDefaults(CURRENT_POLICY_KEY, { staleTime: Infinity });
 queryClient.setQueryData(CURRENT_POLICY_KEY, POLICY);
 const shortTermsClient = withTerms(SHORT_POLICY);
 // A request for the terms that failed: the box shows its failure and does not ask again by itself.

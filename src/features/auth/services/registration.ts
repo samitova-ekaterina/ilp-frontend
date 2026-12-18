@@ -1,0 +1,37 @@
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import type { CountryResponse, RegistrationRequest } from '../../../shared/models/api';
+import { fetchMe, ME_KEY } from '../../../shared/services/me';
+import { request } from '../../../shared/services/request';
+
+export const COUNTRIES_KEY = ['countries'];
+
+function fetchCountries(): Promise<CountryResponse[]> {
+  return request<CountryResponse[]>('/api/v1/countries');
+}
+
+// The list of countries is the same for every user and changes with a release of the server.
+export function useCountries() {
+  return useQuery({
+    queryKey: COUNTRIES_KEY,
+    queryFn: fetchCountries,
+    staleTime: Infinity,
+    throwOnError: false,
+    meta: { failureShownByThePage: true },
+  });
+}
+
+// The server opens a session at once, so the page waits for the new answer "who am I", as after a sign-in.
+export function useRegister() {
+  const client = useQueryClient();
+  return useMutation({
+    mutationFn: async (form: RegistrationRequest) => {
+      await request<void>('/api/v1/users', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(form),
+      });
+      await client.fetchQuery({ queryKey: ME_KEY, queryFn: fetchMe, staleTime: 0 });
+    },
+    meta: { refusalShownByForm: true },
+  });
+}

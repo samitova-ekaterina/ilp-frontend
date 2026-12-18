@@ -1,0 +1,61 @@
+import { renderHook, waitFor } from '@testing-library/react';
+import { http, HttpResponse } from 'msw';
+import { expect, it } from 'vitest';
+import type { CountryResponse, RegistrationRequest } from '../../../shared/models/api';
+import { ME_KEY } from '../../../shared/services/me';
+import { newRequests, withRequests } from '../../../shared/testing/render';
+import { learner, ME_PATH, server } from '../../../shared/testing/server';
+import { COUNTRIES_KEY, useCountries, useRegister } from './registration';
+
+const COUNTRIES: CountryResponse[] = [{ code: 'LT', consentAge: 14, name: 'Lithuania' }];
+
+const FORM: RegistrationRequest = {
+  email: 'anna@example.com',
+  password: 'a password long enough',
+  countryCode: 'LT',
+  ageGroup: 'adult',
+  role: 'learner',
+  acceptedPolicyVersion: '1.1',
+  statisticsConsent: false,
+  interfaceLanguage: 'en',
+  timeZone: 'Europe/Vilnius',
+};
+
+function renderWith<T>(hook: () => T) {
+  const requests = newRequests();
+  const rendered = renderHook(hook, {
+    wrapper: ({ children }) => withRequests(children, requests),
+  });
+  return { requests, ...rendered };
+}
+
+it('gives the countries under the name "countries", once, and the page shows its failure', async () => {
+  server.use(http.get('/api/v1/countries', () => HttpResponse.json(COUNTRIES)));
+  const { requests, result } = renderWith(() => useCountries());
+
+  await waitFor(() => expect(result.current.isSuccess).toBe(true));
+
+  expect(result.current.data).toEqual(COUNTRIES);
+  expect(COUNTRIES_KEY).toEqual(['countries']);
+  const query = requests.getQueryCache().find({ queryKey: COUNTRIES_KEY });
+  expect(query?.meta).toEqual({ failureShownByThePage: true });
+  expect(query?.isStale()).toBe(false);
+});
+
+it('sends the form as JSON and waits for the new answer "who am I"', async () => {
+  const sent: { type: string | null; body: unknown }[] = [];
+  server.use(
+    http.post('/api/v1/users', async ({ request }) => {
+      sent.push({ type: request.headers.get('Content-Type'), body: await request.json() });
+      return new HttpResponse(null, { status: 201 });
+    }),
+    http.get(ME_PATH, () => HttpResponse.json(learner)),
+  );
+  const { requests, result } = renderWith(() => useRegister());
+
+  await result.current.mutateAsync(FORM);
+
+  expect(sent).toEqual([{ type: 'application/json', body: FORM }]);
+  expect(requests.getQueryData(ME_KEY)).toEqual(learner);
+  expect(requests.getMutationCache().getAll()[0].meta).toEqual({ refusalShownByForm: true });
+});

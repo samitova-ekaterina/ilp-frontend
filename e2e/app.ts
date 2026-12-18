@@ -1,10 +1,31 @@
 import { test as base, expect, type Page } from '@playwright/test';
-import type { FindAllResponse, MeResponse, Problem } from '../src/shared/models/api/index.ts';
+import type {
+  CountryResponse,
+  FindAllResponse,
+  MeResponse,
+  PolicyVersionResponse,
+  Problem,
+} from '../src/shared/models/api/index.ts';
 
 const languages: FindAllResponse = [
   { code: 'en', name: 'English' },
   { code: 'ru', name: 'Russian' },
 ];
+
+export const countries: CountryResponse[] = [
+  { code: 'LT', consentAge: 14, name: 'Lithuania' },
+  { code: 'PL', consentAge: 16, name: 'Poland' },
+];
+
+// Long enough to scroll in its box on a phone and on a computer.
+export const policy: PolicyVersionResponse = {
+  versionNumber: '1.1',
+  effectiveFrom: '2026-12-10',
+  policyText: Array.from(
+    { length: 8 },
+    (_, index) => `${index + 1}. A section of the terms of use and of the personal data policy.`,
+  ).join('\n\n'),
+};
 
 // A user with both roles may open every page, so a test of a page needs no user of its own.
 export const teacherAndLearner: MeResponse = {
@@ -50,6 +71,10 @@ export const test = base.extend<Fixtures>({
       await page.route('**/api/v1/languages', (route) => route.fulfill({ json: languages }));
       // A learner without learning links: a test of the links prepares its own answer after this one.
       await page.route('**/api/v1/learning-links', (route) => route.fulfill({ json: [] }));
+      await page.route('**/api/v1/countries', (route) => route.fulfill({ json: countries }));
+      await page.route('**/api/v1/policy-versions/current', (route) =>
+        route.fulfill({ json: policy }),
+      );
       await page.route('**/api/v1/users/me', (route) =>
         user === GUEST
           ? route.fulfill({ status: 401, json: nobodySignedIn })

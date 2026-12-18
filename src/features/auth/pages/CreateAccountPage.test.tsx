@@ -1,0 +1,433 @@
+import { act, render, screen, waitFor } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import i18n from 'i18next';
+import { http, HttpResponse } from 'msw';
+import { createMemoryRouter } from 'react-router';
+import { RouterProvider } from 'react-router/dom';
+import { expect, it, vi } from 'vitest';
+import type { CountryResponse, PolicyVersionResponse, Problem } from '../../../shared/models/api';
+import { withRequests } from '../../../shared/testing/render';
+import { learner, ME_PATH, problem, server } from '../../../shared/testing/server';
+import { setInSight, watched } from '../../../shared/testing/sight';
+import CreateAccountPage from './CreateAccountPage';
+
+const COUNTRIES: CountryResponse[] = [
+  { code: 'LT', consentAge: 14, name: 'Lithuania' },
+  { code: 'PL', consentAge: 16, name: 'Poland' },
+];
+const POLICY: PolicyVersionResponse = {
+  versionNumber: '1.1',
+  effectiveFrom: '2026-12-10',
+  policyText: 'Your account.\n\nStatistics.',
+};
+const PASSWORD = 'a password long enough';
+
+type Answer = () => Response;
+
+function prepare(answer?: Answer, policies: PolicyVersionResponse[] = [POLICY]) {
+  const sent: Record<string, unknown>[] = [];
+  let asksWhoAmI = 0;
+  let policyAsked = 0;
+  server.use(
+    http.get('/api/v1/countries', () => HttpResponse.json(COUNTRIES)),
+    http.get('/api/v1/policy-versions/current', () => {
+      const policy = policies[Math.min(policyAsked, policies.length - 1)];
+      policyAsked += 1;
+      return HttpResponse.json(policy);
+    }),
+    http.post('/api/v1/users', async ({ request }) => {
+      sent.push((await request.json()) as Record<string, unknown>);
+      return answer?.() ?? new HttpResponse(null, { status: 201 });
+    }),
+    http.get(ME_PATH, () => {
+      asksWhoAmI += 1;
+      return HttpResponse.json(learner);
+    }),
+  );
+  return { sent, whoAmI: () => asksWhoAmI, policyAsked: () => policyAsked };
+}
+
+function open(path = '/create-account') {
+  const router = createMemoryRouter(
+    [
+      { path: '/create-account', Component: CreateAccountPage },
+      { path: '/sign-in', Component: () => <h1>Sign in page</h1> },
+    ],
+    { initialEntries: [path] },
+  );
+  render(withRequests(<RouterProvider router={router} />));
+  return { router, user: userEvent.setup() };
+}
+
+type User = ReturnType<typeof userEvent.setup>;
+
+async function fillTheFirstScreen(user: User, country = 'LT') {
+  await user.type(await screen.findByLabelText('E-mail'), 'anna@example.com');
+  await user.type(screen.getByLabelText('Password'), PASSWORD);
+  await user.selectOptions(screen.getByLabelText('Country'), country);
+  await user.click(screen.getByRole('button', { name: 'Next' }));
+  await screen.findByLabelText('Age');
+}
+
+async function readTheTerms() {
+  await screen.findByRole('region', { name: 'Terms and policy' });
+  act(() => setInSight(watched().at(-1)!, true));
+}
+
+async function asAnAdult(user: User, role = 'teacher') {
+  await user.selectOptions(screen.getByLabelText('Age'), 'adult');
+  await user.selectOptions(screen.getByLabelText('Role'), role);
+  await readTheTerms();
+  await user.click(screen.getByRole('checkbox', { name: 'I agree to the Terms and policy' }));
+}
+
+function refused(status: number, body: Problem, headers?: Record<string, string>): Answer {
+  return () => HttpResponse.json(body, { status, headers });
+}
+
+function badRequest(...pairs: [string, string][]): Answer {
+  return refused(400, {
+    ...problem(400, 'common.bad-request'),
+    errors: pairs.map(([field, code]) => ({ field, code })),
+  });
+}
+
+it('shows the first screen of the frame RegisterPhone, ready for the manager of passwords', async () => {
+  prepare();
+  open();
+
+  expect(await screen.findByRole('heading', { level: 1, name: 'Create account' })).toBeVisible();
+  expect(screen.getByText('1/2')).toBeInTheDocument();
+  expect(await screen.findByLabelText('E-mail')).toHaveAttribute('autocomplete', 'username');
+  expect(screen.getByLabelText('Password')).toHaveAttribute('autocomplete', 'new-password');
+  const country = screen.getByLabelText('Country');
+  expect(country).toHaveDisplayValue('Not chosen');
+  expect(screen.getByRole('option', { name: 'Poland' })).toBeInTheDocument();
+});
+
+it('does not go on while a field of the first screen is empty, and says why under each', async () => {
+  prepare();
+  const { router, user } = open();
+
+  await user.click(await screen.findByRole('button', { name: 'Next' }));
+
+  expect(await screen.findByText('Enter an e-mail address')).toBeInTheDocument();
+  expect(screen.getByText('At least 15 characters')).toBeInTheDocument();
+  expect(screen.getByText('Choose a country')).toBeInTheDocument();
+  expect(screen.getByLabelText('E-mail')).toHaveFocus();
+  expect(router.state.location.search).toBe('');
+});
+
+it('goes to the second screen with Next and back with Back, keeping what was filled in', async () => {
+  prepare();
+  const { router, user } = open('/create-account?from=%2Ftoday');
+
+  await fillTheFirstScreen(user);
+  expect(router.state.location.search).toBe('?from=%2Ftoday&step=2');
+  expect(screen.getByText('2/2')).toBeInTheDocument();
+  await user.click(screen.getByRole('link', { name: 'Back' }));
+
+  expect(await screen.findByLabelText('E-mail')).toHaveValue('anna@example.com');
+  expect(screen.getByLabelText('Country')).toHaveValue('LT');
+  expect(router.state.location.search).toBe('?from=%2Ftoday');
+});
+
+it('opens the first screen when the second is opened before it', async () => {
+  prepare();
+  const { router } = open('/create-account?step=2');
+
+  expect(await screen.findByLabelText('E-mail')).toBeInTheDocument();
+  expect(router.state.location.search).toBe('');
+  expect(router.state.historyAction).toBe('REPLACE');
+});
+
+it('names the ages by the age of consent of the chosen country', async () => {
+  prepare();
+  const { user } = open();
+  await fillTheFirstScreen(user, 'PL');
+
+  const ages = screen.getAllByRole('option').map((option) => option.textContent);
+
+  expect(ages).toEqual(['Not chosen', 'Under 16', '16-17', '18 or older']);
+});
+
+it('tells at once that a user under the age of consent cannot create an account', async () => {
+  prepare();
+  const { user } = open();
+  await fillTheFirstScreen(user);
+
+  await user.selectOptions(screen.getByLabelText('Age'), 'below-consent-age');
+
+  expect(
+    await screen.findByText('In your country, you can create an account from the age of 14.'),
+  ).toBeInTheDocument();
+  expect(screen.queryByLabelText('Role')).not.toBeInTheDocument();
+  expect(screen.queryByLabelText('Birth month and year')).not.toBeInTheDocument();
+});
+
+it('asks the role only of an adult and the month of birth only of the group up to 17', async () => {
+  vi.useFakeTimers({ toFake: ['Date'] });
+  vi.setSystemTime(new Date(Date.UTC(2026, 11, 18, 12)));
+  prepare();
+  const { user } = open();
+  await fillTheFirstScreen(user);
+
+  await user.selectOptions(screen.getByLabelText('Age'), 'adult');
+  expect(screen.getByLabelText('Role')).toHaveDisplayValue('Not chosen');
+  expect(screen.queryByLabelText('Birth month and year')).not.toBeInTheDocument();
+  await user.selectOptions(screen.getByLabelText('Age'), '14-17');
+
+  expect(screen.queryByLabelText('Role')).not.toBeInTheDocument();
+  const months = screen.getByLabelText('Birth month and year');
+  const names = [...(months as HTMLSelectElement).options].map((option) => option.textContent);
+  expect(names[0]).toBe('Not chosen');
+  expect(names[1]).toBe('December 2008');
+  expect(names.at(-1)).toBe('December 2012');
+  expect(names).toHaveLength(50);
+});
+
+it('says what is missing on the second screen', async () => {
+  prepare();
+  const { user } = open();
+  await fillTheFirstScreen(user);
+  await readTheTerms();
+  await user.click(screen.getByRole('checkbox', { name: 'I agree to the Terms and policy' }));
+
+  await user.click(screen.getByRole('button', { name: 'Create account' }));
+  expect(await screen.findByText('Choose your age')).toBeInTheDocument();
+  await user.selectOptions(screen.getByLabelText('Age'), 'adult');
+  await user.click(screen.getByRole('button', { name: 'Create account' }));
+  expect(await screen.findByText('Choose a role')).toBeInTheDocument();
+  await user.selectOptions(screen.getByLabelText('Age'), '14-17');
+  await user.click(screen.getByRole('button', { name: 'Create account' }));
+
+  expect(await screen.findByText('Choose the month and year of birth')).toBeInTheDocument();
+});
+
+it('opens the checkboxes when the terms are read and the button when the user agrees', async () => {
+  prepare();
+  const { user } = open();
+  await fillTheFirstScreen(user);
+  const agree = screen.getByRole('checkbox', { name: 'I agree to the Terms and policy' });
+  const create = screen.getByRole('button', { name: 'Create account' });
+
+  expect(agree).toBeDisabled();
+  expect(screen.getByRole('checkbox', { name: 'Statistics' })).toBeDisabled();
+  expect(create).toBeDisabled();
+  await readTheTerms();
+  await user.click(agree);
+
+  expect(screen.getByRole('checkbox', { name: 'Statistics' })).toBeEnabled();
+  expect(create).toBeEnabled();
+});
+
+it('sends an adult with the role, the version of the terms, the language and the time zone, then asks "who am I"', async () => {
+  const server = prepare();
+  const { user } = open();
+  await fillTheFirstScreen(user);
+  await asAnAdult(user);
+  await user.click(screen.getByRole('checkbox', { name: 'Statistics' }));
+
+  await user.click(screen.getByRole('button', { name: 'Create account' }));
+
+  await waitFor(() => expect(server.whoAmI()).toBe(1));
+  expect(server.sent).toEqual([
+    {
+      email: 'anna@example.com',
+      password: PASSWORD,
+      countryCode: 'LT',
+      ageGroup: 'adult',
+      role: 'teacher',
+      acceptedPolicyVersion: '1.1',
+      statisticsConsent: true,
+      interfaceLanguage: 'en',
+      timeZone: Intl.DateTimeFormat().resolvedOptions().timeZone,
+    },
+  ]);
+});
+
+it('sends a user up to 17 as a learner with the year and the month of birth', async () => {
+  vi.useFakeTimers({ toFake: ['Date'] });
+  vi.setSystemTime(new Date(Date.UTC(2026, 11, 18, 12)));
+  const server = prepare();
+  const { user } = open();
+  await fillTheFirstScreen(user);
+  await user.selectOptions(screen.getByLabelText('Age'), '14-17');
+  await user.selectOptions(screen.getByLabelText('Birth month and year'), 'March 2011');
+  await readTheTerms();
+  await user.click(screen.getByRole('checkbox', { name: 'I agree to the Terms and policy' }));
+
+  await user.click(screen.getByRole('button', { name: 'Create account' }));
+
+  await waitFor(() => expect(server.sent).toHaveLength(1));
+  expect(server.sent[0]).toMatchObject({
+    ageGroup: '14-17',
+    role: 'learner',
+    birthYear: 2011,
+    birthMonth: 3,
+    statisticsConsent: false,
+  });
+});
+
+it('clears a month of birth when another country is chosen', async () => {
+  vi.useFakeTimers({ toFake: ['Date'] });
+  vi.setSystemTime(new Date(Date.UTC(2026, 11, 18, 12)));
+  prepare();
+  const { user } = open();
+  await fillTheFirstScreen(user);
+  await user.selectOptions(screen.getByLabelText('Age'), '14-17');
+  await user.selectOptions(screen.getByLabelText('Birth month and year'), 'March 2012');
+  await user.click(screen.getByRole('link', { name: 'Back' }));
+
+  await user.selectOptions(await screen.findByLabelText('Country'), 'PL');
+  await user.click(screen.getByRole('button', { name: 'Next' }));
+
+  expect(await screen.findByLabelText('Birth month and year')).toHaveDisplayValue('Not chosen');
+});
+
+it('brings the user back to the e-mail when an account has it, with the ways to sign in', async () => {
+  prepare(refused(409, problem(409, 'user.email-taken')));
+  const { router, user } = open();
+  await fillTheFirstScreen(user);
+  await asAnAdult(user);
+
+  await user.click(screen.getByRole('button', { name: 'Create account' }));
+
+  expect(
+    await screen.findByText('An account with this e-mail already exists.'),
+  ).toBeInTheDocument();
+  expect(router.state.location.search).toBe('');
+  await waitFor(() => expect(screen.getByLabelText('E-mail')).toHaveFocus());
+  expect(screen.getByRole('link', { name: 'Sign in' })).toHaveAttribute('href', '/sign-in');
+  expect(screen.getByRole('link', { name: 'Forgot password?' })).toHaveAttribute(
+    'href',
+    '/forgot-password',
+  );
+});
+
+it('brings the user back to the first refused field of the first screen', async () => {
+  prepare(badRequest(['password', 'compromised'], ['countryCode', 'unknown']));
+  const { user } = open();
+  await fillTheFirstScreen(user);
+  await asAnAdult(user);
+
+  await user.click(screen.getByRole('button', { name: 'Create account' }));
+
+  expect(await screen.findByText('Found among leaked passwords')).toBeInTheDocument();
+  await waitFor(() => expect(screen.getByLabelText('Password')).toHaveFocus());
+});
+
+it('tells the refusals of the second screen under their fields, the year of birth under the month', async () => {
+  vi.useFakeTimers({ toFake: ['Date'] });
+  vi.setSystemTime(new Date(Date.UTC(2026, 11, 18, 12)));
+  prepare(badRequest(['birthYear', 'out-of-range']));
+  const { router, user } = open();
+  await fillTheFirstScreen(user);
+  await user.selectOptions(screen.getByLabelText('Age'), '14-17');
+  await user.selectOptions(screen.getByLabelText('Birth month and year'), 'March 2011');
+  await readTheTerms();
+  await user.click(screen.getByRole('checkbox', { name: 'I agree to the Terms and policy' }));
+
+  await user.click(screen.getByRole('button', { name: 'Create account' }));
+
+  expect(
+    await screen.findByText(
+      'This month does not fit the age you chose. Choose another month or another age.',
+    ),
+  ).toBeInTheDocument();
+  expect(screen.getByLabelText('Birth month and year')).toHaveFocus();
+  expect(router.state.location.search).toBe('?step=2');
+});
+
+it('tells a teacher under 18 under the role', async () => {
+  prepare(badRequest(['role', 'teacher-under-18']));
+  const { user } = open();
+  await fillTheFirstScreen(user);
+  await asAnAdult(user);
+
+  await user.click(screen.getByRole('button', { name: 'Create account' }));
+
+  expect(await screen.findByText('Teaching is available from the age of 18.')).toBeInTheDocument();
+});
+
+it('loads the terms again when they have changed, and asks to read and agree once more', async () => {
+  const newer = { ...POLICY, versionNumber: '1.2' };
+  const server = prepare(badRequest(['acceptedPolicyVersion', 'outdated']), [POLICY, newer]);
+  const { user } = open();
+  await fillTheFirstScreen(user);
+  await asAnAdult(user);
+
+  await user.click(screen.getByRole('button', { name: 'Create account' }));
+
+  expect(
+    await screen.findByText('The terms have changed. Read them again and agree.'),
+  ).toBeInTheDocument();
+  expect(await screen.findByText('Version 1.2')).toBeInTheDocument();
+  expect(server.policyAsked()).toBe(2);
+  const agree = screen.getByRole('checkbox', { name: 'I agree to the Terms and policy' });
+  expect(agree).not.toBeChecked();
+  expect(agree).toBeDisabled();
+  expect(screen.getByRole('button', { name: 'Create account' })).toBeDisabled();
+  await readTheTerms();
+  await user.click(agree);
+
+  expect(
+    screen.queryByText('The terms have changed. Read them again and agree.'),
+  ).not.toBeInTheDocument();
+});
+
+it('reads the terms anew also when the server gives the same version again', async () => {
+  prepare(badRequest(['acceptedPolicyVersion', 'outdated']));
+  const { user } = open();
+  await fillTheFirstScreen(user);
+  await asAnAdult(user);
+
+  await user.click(screen.getByRole('button', { name: 'Create account' }));
+  await screen.findByText('The terms have changed. Read them again and agree.');
+  const agree = screen.getByRole('checkbox', { name: 'I agree to the Terms and policy' });
+  expect(agree).toBeDisabled();
+  await readTheTerms();
+
+  expect(agree).toBeEnabled();
+});
+
+it('tells a pause under the form and keeps the button closed until it ends', async () => {
+  prepare(refused(429, problem(429, 'auth.too-many-attempts'), { 'Retry-After': '30' }));
+  const { user } = open();
+  await fillTheFirstScreen(user);
+  await asAnAdult(user);
+
+  await user.click(screen.getByRole('button', { name: 'Create account' }));
+
+  expect(await screen.findByRole('alert')).toHaveTextContent('Too many attempts.');
+  expect(screen.getByRole('button', { name: 'Create account' })).toBeDisabled();
+});
+
+it('says the page did not open when the countries do not come, and loads them again', async () => {
+  prepare();
+  server.use(http.get('/api/v1/countries', () => HttpResponse.error(), { once: true }));
+  const { user } = open();
+
+  await user.click(await screen.findByRole('button', { name: 'Try again' }));
+
+  expect(await screen.findByLabelText('Country')).toBeInTheDocument();
+});
+
+it('speaks Russian with the forms of the words of the frames', async () => {
+  vi.useFakeTimers({ toFake: ['Date'] });
+  vi.setSystemTime(new Date(Date.UTC(2026, 11, 18, 12)));
+  await i18n.changeLanguage('ru');
+  prepare();
+  const { user } = open();
+
+  expect(await screen.findByLabelText('Страна')).toHaveDisplayValue('Не выбрана');
+  await user.type(screen.getByLabelText('Почта'), 'anna@example.com');
+  await user.type(screen.getByLabelText('Пароль'), PASSWORD);
+  await user.selectOptions(screen.getByLabelText('Страна'), 'LT');
+  await user.click(screen.getByRole('button', { name: 'Далее' }));
+  expect(await screen.findByLabelText('Возраст')).toHaveDisplayValue('Не выбран');
+  await user.selectOptions(screen.getByLabelText('Возраст'), '14-17');
+
+  expect(screen.getByLabelText('Месяц и год рождения')).toHaveDisplayValue('Не выбраны');
+  expect(screen.getByRole('option', { name: 'Март 2011' })).toBeInTheDocument();
+});

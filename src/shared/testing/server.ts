@@ -1,16 +1,35 @@
 import { readFile } from 'node:fs/promises';
 import { http, HttpResponse } from 'msw';
 import { setupServer } from 'msw/node';
-import type { FindAllResponse, MeResponse, Problem } from '../models/api';
+import type {
+  CountryResponse,
+  FindAllResponse,
+  MeResponse,
+  PolicyVersionResponse,
+  Problem,
+} from '../models/api';
 
 export const LANGUAGES_PATH = '/api/v1/languages';
 export const ME_PATH = '/api/v1/users/me';
 export const LEARNING_LINKS_PATH = '/api/v1/learning-links';
+export const COUNTRIES_PATH = '/api/v1/countries';
+export const POLICY_PATH = '/api/v1/policy-versions/current';
 
 export const languages: FindAllResponse = [
   { code: 'en', name: 'English' },
   { code: 'ru', name: 'Russian' },
 ];
+
+export const countries: CountryResponse[] = [
+  { code: 'LT', consentAge: 14, name: 'Lithuania' },
+  { code: 'PL', consentAge: 16, name: 'Poland' },
+];
+
+export const policy: PolicyVersionResponse = {
+  versionNumber: '1.1',
+  effectiveFrom: '2026-12-10',
+  policyText: 'Your account.\n\nStatistics.',
+};
 
 export const teacher: MeResponse = {
   displayName: 'Anna Kowalska',
@@ -96,4 +115,7 @@ export const server = setupServer(
   }),
   // A learner without links: a test of the links prepares its own answer.
   http.get(LEARNING_LINKS_PATH, () => HttpResponse.json([])),
+  // The page Create account asks for both as it opens: a test of that page prepares its own answers.
+  http.get(COUNTRIES_PATH, () => HttpResponse.json(countries)),
+  http.get(POLICY_PATH, () => HttpResponse.json(policy)),
 );

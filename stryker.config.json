@@ -24,6 +24,7 @@
     "src/shared/services/comingOfAge.ts",
     "src/shared/services/policy.ts",
     "src/features/auth/services/passwordReset.ts",
+    "src/features/auth/services/registration.ts",
     "src/app/access.ts",
     "src/app/openedRoute.ts",
     "src/app/queryClient.ts"

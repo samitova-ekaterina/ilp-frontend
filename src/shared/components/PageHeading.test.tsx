@@ -34,3 +34,17 @@ it('puts in one row with the heading what stands at its end, and under the row t
   expect(heading.nextElementSibling).toBe(screen.getByRole('button', { name: 'Learning' }));
   expect(row?.nextElementSibling).toBe(screen.getByText('Confirm your e-mail'));
 });
+
+it('puts a short text at the end of the line of the heading, under the row the line of the frame', () => {
+  render(
+    <UnderTheHeading value={<p>Confirm your e-mail</p>}>
+      <PageHeading note="1/2">Create account</PageHeading>
+    </UnderTheHeading>,
+  );
+
+  const heading = screen.getByRole('heading', { level: 1, name: 'Create account' });
+  const row = heading.parentElement!;
+
+  expect(row).toHaveTextContent('Create account1/2');
+  expect(row.nextElementSibling).toHaveTextContent('Confirm your e-mail');
+});

@@ -12,7 +12,7 @@ const POLICY: PolicyVersionResponse = {
   policyText: 'Terms.',
 };
 
-it('gives the terms in force, under the name "policy-versions", "current", and the page shows its failure', async () => {
+it('gives the terms in force, under the name "policy-versions", "current", once, and the page shows its failure', async () => {
   server.use(http.get('/api/v1/policy-versions/current', () => HttpResponse.json(POLICY)));
   const requests = newRequests();
   const { result } = renderHook(() => useCurrentPolicy(), {
@@ -24,9 +24,10 @@ it('gives the terms in force, under the name "policy-versions", "current", and t
   expect(result.current.data).toEqual(POLICY);
   expect(CURRENT_POLICY_KEY).toEqual(['policy-versions', 'current']);
   expect(requests.getQueryData(CURRENT_POLICY_KEY)).toEqual(POLICY);
-  expect(requests.getQueryCache().find({ queryKey: CURRENT_POLICY_KEY })?.meta).toEqual({
-    failureShownByThePage: true,
-  });
+  const query = requests.getQueryCache().find({ queryKey: CURRENT_POLICY_KEY });
+  expect(query?.meta).toEqual({ failureShownByThePage: true });
+  // Not asked again by itself: the text does not change while the user reads it.
+  expect(query?.isStale()).toBe(false);
 });
 
 it('cuts the text of the terms into paragraphs at every empty line', () => {

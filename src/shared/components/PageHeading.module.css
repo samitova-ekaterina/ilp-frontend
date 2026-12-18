@@ -18,7 +18,23 @@
   margin: 0 0 var(--space-8);
 }
 
-.row > .heading {
+/* A text beside the heading stands on its line, and the heading keeps the place of a heading alone. */
+.noteRow {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: var(--space-16);
+  margin: 0 0 var(--space-16);
+}
+
+.note {
+  flex-shrink: 0;
+  color: var(--color-text-weak-on-surface);
+  font-weight: var(--font-weight-medium);
+}
+
+.row > .heading,
+.noteRow > .heading {
   flex: 1;
   min-width: 0;
   margin: 0;

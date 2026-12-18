@@ -8,11 +8,13 @@ function fetchCurrentPolicy(): Promise<PolicyVersionResponse> {
   return request<PolicyVersionResponse>('/api/v1/policy-versions/current');
 }
 
-// The box with the terms shows its own failure with a button to try again.
+// The box with the terms shows its own failure with a button to try again. The text is not asked again by itself,
+// so it does not change while the user reads it; a refusal of an outdated version asks for the new one.
 export function useCurrentPolicy() {
   return useQuery({
     queryKey: CURRENT_POLICY_KEY,
     queryFn: fetchCurrentPolicy,
+    staleTime: Infinity,
     throwOnError: false,
     meta: { failureShownByThePage: true },
   });
