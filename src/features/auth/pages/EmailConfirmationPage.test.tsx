@@ -1,10 +1,11 @@
-import { render, screen, waitFor } from '@testing-library/react';
+import { cleanup, render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { http, HttpResponse } from 'msw';
 import { StrictMode } from 'react';
 import { createMemoryRouter, RouterProvider } from 'react-router';
 import { afterEach, expect, it } from 'vitest';
 import type { MeResponse } from '../../../shared/models/api';
+import { forgetTheUser } from '../../../shared/services/me';
 import { useToasts } from '../../../shared/services/toasts';
 import { silenceTheErrorLog } from '../../../shared/testing/log';
 import { newRequests, withRequests } from '../../../shared/testing/render';
@@ -37,7 +38,7 @@ function linkRefused(code: string) {
   return () => HttpResponse.json(problem(409, code), { status: 409 });
 }
 
-function openAt(address: string) {
+function openAt(address: string, requests = newRequests()) {
   const router = createMemoryRouter(
     [
       { path: '/email-confirmation', Component: EmailConfirmationPage },
@@ -45,9 +46,7 @@ function openAt(address: string) {
     ],
     { initialEntries: [address] },
   );
-  render(
-    <StrictMode>{withRequests(<RouterProvider router={router} />, newRequests())}</StrictMode>,
-  );
+  render(<StrictMode>{withRequests(<RouterProvider router={router} />, requests)}</StrictMode>);
   return { router, user: userEvent.setup() };
 }
 
@@ -184,4 +183,47 @@ it('checks the same link again after a failure of the server', async () => {
 
   expect(await screen.findByText('Your e-mail is confirmed.')).toBeVisible();
   expect(sent).toEqual([{ value: 'a-value' }, { value: 'a-value' }]);
+});
+
+it('keeps the result of a used link when "who am I" fails after it and when the page opens anew without the link', async () => {
+  silenceTheErrorLog();
+  let failing = true;
+  server.use(
+    http.get(ME_PATH, () =>
+      failing
+        ? HttpResponse.json(problem(503, 'common.internal-error'), { status: 503 })
+        : HttpResponse.json(null, { status: 401 }),
+    ),
+  );
+  theServerAnswers(() => new HttpResponse(null, { status: 204 }));
+  const requests = newRequests();
+  const first = openAt('/email-confirmation#a-value-from-the-letter', requests);
+
+  expect(await screen.findByText('Your e-mail is confirmed.')).toBeVisible();
+  expect(requests.getQueryState(['me'])?.status).toBe('error');
+  first.router.dispose();
+  cleanup();
+  failing = false;
+  server.use(nobodySignedIn);
+
+  openAt('/email-confirmation', requests);
+
+  expect(await screen.findByText('Your e-mail is confirmed.')).toBeVisible();
+  expect(screen.queryByText('Open the link from the letter again.')).not.toBeInTheDocument();
+  expect(sent).toEqual([{ value: 'a-value-from-the-letter' }]);
+});
+
+it('forgets the result of a used link when the user changes', async () => {
+  server.use(signedInAs(learner));
+  theServerAnswers(() => new HttpResponse(null, { status: 204 }));
+  const requests = newRequests();
+  openAt('/email-confirmation#a-value-from-the-letter', requests);
+  expect(await screen.findByText('Your e-mail is confirmed.')).toBeVisible();
+  cleanup();
+
+  forgetTheUser(requests, { tellThatTheSessionEnded: false });
+  server.use(nobodySignedIn);
+  openAt('/email-confirmation', requests);
+
+  expect(await screen.findByText(/Open the link from the letter again/)).toBeVisible();
 });

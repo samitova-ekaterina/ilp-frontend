@@ -1,3 +1,4 @@
+import { useQueryClient } from '@tanstack/react-query';
 import { useEffect, useRef } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Button } from '../../../shared/components/Button';
@@ -7,6 +8,7 @@ import { LoadingPlaceholder } from '../../../shared/components/LoadingPlaceholde
 import { MainActions } from '../../../shared/components/MainActions';
 import { PageHeading } from '../../../shared/components/PageHeading';
 import {
+  EMAIL_CONFIRMED_KEY,
   useConfirmEmail,
   useSendConfirmationLetter,
 } from '../../../shared/services/emailConfirmation';
@@ -39,6 +41,23 @@ function useReason(error: unknown, confirmed: boolean | undefined): string | nul
   return refusalText(refusalOf(error) ?? { code: null, waitSeconds: null }, common, i18n.language);
 }
 
+function Confirmed() {
+  const { t } = useTranslation('auth');
+  const user = useMe().data ?? null;
+  return (
+    <>
+      <FormRefusal text={t('emailConfirmation.done')} done />
+      {user === null ? (
+        <MainActions>
+          <ButtonLink to={SIGN_IN_PATH} main>
+            {t('emailConfirmation.signIn')}
+          </ButtonLink>
+        </MainActions>
+      ) : null}
+    </>
+  );
+}
+
 function Confirmation({ value }: { value: string }) {
   const { t } = useTranslation('auth');
   const confirm = useConfirmEmail();
@@ -59,18 +78,7 @@ function Confirmation({ value }: { value: string }) {
   const reason = useReason(confirm.error, user?.emailConfirmed);
 
   if (confirm.isSuccess) {
-    return (
-      <>
-        <FormRefusal text={t('emailConfirmation.done')} done />
-        {user === null ? (
-          <MainActions>
-            <ButtonLink to={SIGN_IN_PATH} main>
-              {t('emailConfirmation.signIn')}
-            </ButtonLink>
-          </MainActions>
-        ) : null}
-      </>
-    );
+    return <Confirmed />;
   }
   if (confirm.isError && reason !== null) {
     return (
@@ -112,14 +120,18 @@ function Confirmation({ value }: { value: string }) {
 export default function EmailConfirmationPage() {
   const { t } = useTranslation('auth');
   const value = useLinkValue();
+  // The link is used: after the page has opened anew without it, its result is still shown.
+  const confirmed = useQueryClient().getQueryData(EMAIL_CONFIRMED_KEY) === true;
+  let content = <p className={styles.text}>{t('link.missing')}</p>;
+  if (value !== null) {
+    content = <Confirmation value={value} />;
+  } else if (confirmed) {
+    content = <Confirmed />;
+  }
   return (
     <div className={styles.form}>
       <PageHeading>{t('emailConfirmation.title')}</PageHeading>
-      {value === null ? (
-        <p className={styles.text}>{t('link.missing')}</p>
-      ) : (
-        <Confirmation value={value} />
-      )}
+      {content}
     </div>
   );
 }

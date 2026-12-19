@@ -455,3 +455,26 @@ it('speaks Russian with the forms of the words of the frames', async () => {
   expect(screen.getByLabelText('Месяц и год рождения')).toHaveDisplayValue('Не выбраны');
   expect(screen.getByRole('option', { name: 'Март 2011' })).toBeInTheDocument();
 });
+
+it('tells that the account is created but the session is not kept, and lets the form not be sent again', async () => {
+  const sent = prepare();
+  server.use(
+    http.get(ME_PATH, () =>
+      HttpResponse.json(problem(401, 'auth.unauthenticated'), { status: 401 }),
+    ),
+  );
+  const { user } = open('/create-account?from=%2Fprofile%2Fname');
+  await fillTheFirstScreen(user);
+  await asAnAdult(user);
+
+  await user.click(screen.getByRole('button', { name: 'Create account' }));
+
+  expect(
+    await screen.findByText(
+      'Your account has been created, but the browser did not keep the session. Allow cookies for this site and sign in.',
+    ),
+  ).toBeVisible();
+  expect(screen.queryByRole('button', { name: 'Create account' })).not.toBeInTheDocument();
+  expect(screen.getByRole('heading', { level: 1 })).toHaveTextContent('Create account');
+  expect(sent.sent).toHaveLength(1);
+});

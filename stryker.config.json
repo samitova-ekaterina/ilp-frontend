@@ -27,6 +27,7 @@
     "src/features/auth/services/passwordReset.ts",
     "src/features/auth/services/registration.ts",
     "src/app/access.ts",
+    "src/shared/services/returnAddress.ts",
     "src/app/openedRoute.ts",
     "src/app/queryClient.ts"
   ],

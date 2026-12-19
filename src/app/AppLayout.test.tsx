@@ -5,6 +5,7 @@ import { createMemoryRouter } from 'react-router';
 import { RouterProvider } from 'react-router/dom';
 import { expect, it, vi } from 'vitest';
 import { PageHeading } from '../shared/components/PageHeading';
+import EmailConfirmationPage from '../features/auth/pages/EmailConfirmationPage';
 import { useMe } from '../shared/services/me';
 import { useSignOut } from '../shared/services/session';
 import { useToasts } from '../shared/services/toasts';
@@ -369,4 +370,46 @@ it('stops hearing the other tabs when the frame is gone', async () => {
 
   expect(asked).toBe(1);
   tab.close();
+});
+
+it('shows the result of a used link again after Try again, when "who am I" failed after the confirmation', async () => {
+  silenceTheErrorLog();
+  // As the review found: after the confirmation "who am I" fails until the server is back.
+  let asked = 0;
+  let serverBack = false;
+  server.use(
+    http.get(ME_PATH, () => {
+      asked += 1;
+      return asked > 1 && !serverBack
+        ? HttpResponse.json(problem(503, 'common.internal-error'), { status: 503 })
+        : HttpResponse.json(problem(401, 'auth.unauthenticated'), { status: 401 });
+    }),
+    http.post('/api/v1/email-confirmations', () => new HttpResponse(null, { status: 204 })),
+  );
+  const router = createMemoryRouter(
+    [
+      {
+        path: '/',
+        Component: AppLayout,
+        children: [
+          {
+            path: 'email-confirmation',
+            handle: { forEveryone: true },
+            Component: EmailConfirmationPage,
+          },
+        ],
+      },
+    ],
+    { initialEntries: ['/email-confirmation#a-value-from-the-letter'] },
+  );
+  render(withRequests(<RouterProvider router={router} />));
+  const user = userEvent.setup();
+
+  const tryAgain = await screen.findByRole('button', { name: 'Try again' });
+  serverBack = true;
+  await user.click(tryAgain);
+
+  expect(await screen.findByText('Your e-mail is confirmed.')).toBeVisible();
+  expect(screen.queryByText('Open the link from the letter again.')).not.toBeInTheDocument();
+  expect(screen.getAllByRole('alert').length).toBeLessThanOrEqual(1);
 });

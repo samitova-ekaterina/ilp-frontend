@@ -84,13 +84,14 @@ it('asks "who am I" anew when the address was confirmed in the meantime, so the 
   });
   requests.setQueryData(['me'], learner);
   requests.setQueryData(['lessons'], ['a lesson']);
-  const observer = requests.getQueryCache().build(requests, { queryKey: ['me'] });
 
   await act(() => result.current.mutateAsync().catch(() => undefined));
 
-  expect(observer.state.isInvalidated).toBe(true);
+  await waitFor(() =>
+    expect(requests.getQueryData(['me'])).toEqual({ ...learner, emailConfirmed: true }),
+  );
+  expect(asked).toBe(1);
   expect(requests.getQueryState(['lessons'])?.isInvalidated).toBe(false);
-  expect(asked).toBe(0);
 });
 
 it('leaves "who am I" as it is after another refusal of a new letter', async () => {
@@ -110,4 +111,22 @@ it('leaves "who am I" as it is after another refusal of a new letter', async () 
 
   expect(requests.getQueryState(['me'])?.isInvalidated).toBe(false);
   expect(useToasts.getState().toasts).toEqual([]);
+});
+
+it('keeps the result of a used link under its own name for as long as the user stays', async () => {
+  server.use(
+    http.post(CONFIRMATIONS_PATH, () => new HttpResponse(null, { status: 204 })),
+    http.get(ME_PATH, () => HttpResponse.json({ ...learner, emailConfirmed: true })),
+  );
+  const requests = newRequests();
+  requests.setQueryData(['me'], learner);
+  const { result } = renderHook(() => useConfirmEmail(), {
+    wrapper: ({ children }) => withRequests(children, requests),
+  });
+
+  await act(() => result.current.mutateAsync('a-value'));
+
+  const kept = requests.getQueryCache().find({ queryKey: ['email-confirmation', 'done'] });
+  expect(kept?.state.data).toBe(true);
+  expect(kept?.gcTime).toBe(Infinity);
 });

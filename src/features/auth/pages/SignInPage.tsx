@@ -1,5 +1,5 @@
 import { zodResolver } from '@hookform/resolvers/zod';
-import { useId } from 'react';
+import { useId, useState } from 'react';
 import { useForm } from 'react-hook-form';
 import { useTranslation } from 'react-i18next';
 import { z } from 'zod';
@@ -47,8 +47,12 @@ export default function SignInPage() {
     defaultValues: { email: '', password: '' },
   });
 
+  // The server has signed the user in, but the browser has not kept the session: the user is told what to do.
+  const [notKept, setNotKept] = useState(false);
+
   const send = handleSubmit((values) => {
     signIn.mutate(values, {
+      onSuccess: (me) => setNotKept(me === null),
       onError: (error) => {
         const refusal = applyRefusal(error, setError, FIELDS);
         if (refusal === null) {
@@ -64,7 +68,9 @@ export default function SignInPage() {
     });
   });
 
-  const line = shown.refusal && refusalText(shown.refusal, common, i18n.language);
+  const line =
+    (shown.refusal && refusalText(shown.refusal, common, i18n.language)) ||
+    (notKept ? t('signIn.notKept') : null);
   const marked = shown.refusal?.code === WRONG_DATA ? refusalId : undefined;
   const emailField = register('email');
   const passwordField = register('password');
@@ -78,6 +84,7 @@ export default function SignInPage() {
         onSubmit={(event) => {
           // A new try starts without the refusal of the last one.
           shown.clear();
+          setNotKept(false);
           void send(event);
         }}
       >

@@ -2,6 +2,7 @@ import type { MeResponse } from '../shared/models/api';
 import type { Role } from '../shared/models/role';
 import { currentRoleOf, HOME_OF_ROLE, type RoleMemory } from '../shared/services/currentRole';
 import { rolesOf } from '../shared/services/me';
+import { RETURN_PARAMETER } from '../shared/services/returnAddress';
 import { SIGN_IN_PATH } from '../shared/services/session';
 import { MENU } from './sections';
 
@@ -12,8 +13,6 @@ export {
   PASSWORD_RESET_PATH,
 } from '../features/auth/paths';
 export const CREATE_ACCOUNT_PATH = '/create-account';
-
-export const RETURN_PARAMETER = 'from';
 
 const HOME_WITHOUT_A_ROLE = '/profile';
 

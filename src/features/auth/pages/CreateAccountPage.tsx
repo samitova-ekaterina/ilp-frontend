@@ -109,6 +109,8 @@ export default function CreateAccountPage() {
   const shown = useShownRefusal();
   // The first screen is passed by "Next"; the second screen opened without it goes back to the first.
   const [firstDone, setFirstDone] = useState(false);
+  // The account is created, but the browser has not kept the session: the form is not sent a second time.
+  const [notKept, setNotKept] = useState(false);
   const [read, setRead] = useState(false);
   const [outdated, setOutdated] = useState(false);
   // A new reading of the terms starts the box anew, also when the server gives the same version again.
@@ -207,6 +209,7 @@ export default function CreateAccountPage() {
         timeZone: Intl.DateTimeFormat().resolvedOptions().timeZone,
       },
       {
+        onSuccess: (me) => setNotKept(me === null),
         onError: (error) => {
           const refusal = applyRefusal<ServerValues>(error, fromTheServer, SERVER_FIELDS);
           if (refusal === null) {
@@ -249,6 +252,17 @@ export default function CreateAccountPage() {
   }
   if (second && !firstDone) {
     return <Navigate to={{ search: firstSearch.toString() }} replace />;
+  }
+  if (notKept) {
+    return (
+      <>
+        {heading(2)}
+        {/* The way to the sign-in, with the address to return to, is the menu of a guest under the line. */}
+        <div className={styles.form}>
+          <FormRefusal text={t('createAccount.notKept')} done />
+        </div>
+      </>
+    );
   }
 
   const textOf = (name: keyof Values) => {

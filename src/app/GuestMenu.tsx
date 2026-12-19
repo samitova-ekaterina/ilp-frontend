@@ -2,19 +2,14 @@ import { LogIn, UserPlus } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import { NavLink, useLocation } from 'react-router';
 import { ButtonLink } from '../shared/components/ButtonLink';
-import { CREATE_ACCOUNT_PATH, RETURN_PARAMETER, SIGN_IN_PATH } from './access';
+import { keptReturn } from '../shared/services/returnAddress';
+import { CREATE_ACCOUNT_PATH, SIGN_IN_PATH } from './access';
 import styles from './GuestMenu.module.css';
 
 const ITEMS = [
   { path: SIGN_IN_PATH, title: 'guestMenu.signIn', icon: LogIn },
   { path: CREATE_ACCOUNT_PATH, title: 'guestMenu.createAccount', icon: UserPlus },
 ] as const;
-
-// The address to return to after the sign-in goes with the guest from one page of a guest to the other.
-function keptReturn(search: string): string {
-  const address = new URLSearchParams(search).get(RETURN_PARAMETER);
-  return address === null ? '' : `?${new URLSearchParams({ [RETURN_PARAMETER]: address })}`;
-}
 
 // On a phone the two pages of a guest at the bottom; on a computer one button to another page, under the form.
 type GuestMenuProps = {

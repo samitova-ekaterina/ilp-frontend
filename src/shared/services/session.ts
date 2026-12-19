@@ -2,7 +2,7 @@ import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { useNavigate } from 'react-router';
 import { create } from 'zustand';
 import type { SignInRequest } from '../models/api';
-import { fetchMe, forgetTheUser, ME_KEY } from './me';
+import { forgetTheUser, showTheChange } from './me';
 import { tellTheOtherTabs } from './otherTabs';
 import { request, startAnotherSession } from './request';
 
@@ -18,6 +18,7 @@ const SESSIONS_PATH = '/api/v1/sessions';
 const CURRENT_SESSION_PATH = '/api/v1/sessions/current';
 
 // The answer to a sign-in has no body, so the form waits for the new answer "who am I" before it lets the user go.
+// Nobody in that answer means that the browser has not kept the session; no answer at all is shown by the frame.
 export function useSignIn() {
   const client = useQueryClient();
   return useMutation({
@@ -29,7 +30,7 @@ export function useSignIn() {
       });
       aNewUserHasSignedIn();
       // Asked anew also when no page is waiting for the answer: the next page must find the new user.
-      await client.fetchQuery({ queryKey: ME_KEY, queryFn: fetchMe, staleTime: 0 });
+      return showTheChange(client);
     },
     meta: { refusalShownByForm: true },
   });

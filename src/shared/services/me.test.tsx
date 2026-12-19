@@ -1,6 +1,7 @@
 import { renderHook, waitFor } from '@testing-library/react';
-import { http, HttpResponse } from 'msw';
+import { delay, http, HttpResponse } from 'msw';
 import { describe, expect, it } from 'vitest';
+import { silenceTheErrorLog } from '../testing/log';
 import { newRequests, withRequests } from '../testing/render';
 import {
   learner,
@@ -12,7 +13,16 @@ import {
   teacher,
   teacherAndLearner,
 } from '../testing/server';
-import { askAfterAnotherTab, fetchMe, forgetTheUser, ME_KEY, rolesOf, useMe } from './me';
+import {
+  askAfterAnotherTab,
+  askWhoAmIAnew,
+  fetchMe,
+  forgetTheUser,
+  ME_KEY,
+  rolesOf,
+  showTheChange,
+  useMe,
+} from './me';
 import { AnswerOfAnEarlierSession, request, startAnotherSession } from './request';
 import { useToasts } from './toasts';
 
@@ -487,5 +497,116 @@ it('leaves a failure of the new question to the frame and tells nothing about th
   await expect(askAfterAnotherTab(requests)).resolves.toBeUndefined();
 
   expect(requests.getQueryState(ME_KEY)?.status).toBe('error');
+  expect(useToasts.getState().toasts).toEqual([]);
+});
+
+describe('asking "who am I" anew after a change', () => {
+  it('does not take an answer already on its way, asked before the change', async () => {
+    let letTheOldAnswerGo = () => {};
+    const untilTheChange = new Promise<void>((resolve) => {
+      letTheOldAnswerGo = resolve;
+    });
+    let asked = 0;
+    server.use(
+      http.get(ME_PATH, async () => {
+        asked += 1;
+        if (asked === 1) {
+          await untilTheChange;
+          return HttpResponse.json(teacher);
+        }
+        return HttpResponse.json({ ...teacher, displayName: 'Zoe' });
+      }),
+    );
+    const requests = newRequests();
+    const old = requests
+      .fetchQuery({ queryKey: ME_KEY, queryFn: fetchMe, staleTime: 0 })
+      .catch(() => undefined);
+    await waitFor(() => expect(asked).toBe(1));
+
+    const fresh = await askWhoAmIAnew(requests);
+    letTheOldAnswerGo();
+    await old;
+
+    expect(fresh).toMatchObject({ displayName: 'Zoe' });
+    expect(requests.getQueryData(ME_KEY)).toMatchObject({ displayName: 'Zoe' });
+  });
+
+  it('gives a change whose question the next change has withdrawn the answer of the next one, without withdrawing it in turn', async () => {
+    let asked = 0;
+    server.use(
+      http.get(ME_PATH, async () => {
+        asked += 1;
+        const answer = asked;
+        await delay(300);
+        return HttpResponse.json({ ...teacher, displayName: `Answer ${answer}` });
+      }),
+    );
+    const requests = newRequests();
+    const first = askWhoAmIAnew(requests);
+    await waitFor(() => expect(asked).toBe(1));
+
+    const answers = await Promise.all([first, askWhoAmIAnew(requests)]);
+
+    expect(answers).toMatchObject([{ displayName: 'Answer 2' }, { displayName: 'Answer 2' }]);
+    expect(asked).toBe(2);
+  });
+
+  it('withdraws only the question "who am I", not a request of another page on its way', async () => {
+    let sendTheList: (list: string) => void = () => {};
+    const untilSent = new Promise<string>((resolve) => {
+      sendTheList = resolve;
+    });
+    server.use(signedInAs(teacher));
+    const requests = newRequests();
+    const list = requests.fetchQuery({ queryKey: ['languages'], queryFn: () => untilSent });
+
+    await askWhoAmIAnew(requests);
+    sendTheList('the list');
+
+    await expect(list).resolves.toBe('the list');
+  });
+
+  it('passes a failure of the question on', async () => {
+    silenceTheErrorLog();
+    server.use(
+      http.get(ME_PATH, () =>
+        HttpResponse.json(problem(503, 'common.internal-error'), { status: 503 }),
+      ),
+    );
+
+    await expect(askWhoAmIAnew(newRequests())).rejects.toMatchObject({ status: 503 });
+  });
+
+  it('keeps a change done and leaves a failure of the question to the frame', async () => {
+    silenceTheErrorLog();
+    server.use(
+      http.get(ME_PATH, () =>
+        HttpResponse.json(problem(503, 'common.internal-error'), { status: 503 }),
+      ),
+    );
+    const requests = newRequests();
+    requests.setQueryData(ME_KEY, teacher);
+
+    await expect(showTheChange(requests)).resolves.toBeUndefined();
+
+    expect(requests.getQueryState(ME_KEY)?.status).toBe('error');
+  });
+
+  it('gives the answer after a change', async () => {
+    server.use(signedInAs(learner));
+
+    await expect(showTheChange(newRequests())).resolves.toEqual(learner);
+  });
+});
+
+it('keeps what a guest has received when the server answers a guest that nobody has signed in', async () => {
+  server.use(nobodySignedIn);
+  const requests = newRequests();
+  requests.setQueryData(ME_KEY, null);
+  requests.setQueryData(['countries'], ['a country']);
+
+  await requests.fetchQuery({ queryKey: ME_KEY, queryFn: fetchMe, staleTime: 0 });
+
+  expect(requests.getQueryData(['countries'])).toEqual(['a country']);
   expect(useToasts.getState().toasts).toEqual([]);
 });

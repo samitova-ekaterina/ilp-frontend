@@ -5,6 +5,7 @@ import { delay, http, HttpResponse } from 'msw';
 import { MemoryRouter } from 'react-router';
 import { afterEach, expect, it, vi } from 'vitest';
 import type { Problem } from '../../../shared/models/api';
+import { silenceTheErrorLog } from '../../../shared/testing/log';
 import { withRequests } from '../../../shared/testing/render';
 import { ME_PATH, problem, server, teacher } from '../../../shared/testing/server';
 import SignInPage from './SignInPage';
@@ -234,4 +235,48 @@ it('leads a user who forgot the password to the page that sends a link', async (
   const link = await screen.findByRole('link', { name: 'Forgot password?' });
 
   expect(link).toHaveAttribute('href', '/forgot-password');
+});
+
+it('tells that the browser has not kept the session when the server sees nobody after the sign-in, and takes it away at the next try', async () => {
+  server.use(
+    http.post(SESSIONS_PATH, () => new HttpResponse(null, { status: 201 })),
+    http.get(ME_PATH, () => {
+      asksWhoAmI += 1;
+      return HttpResponse.json(problem(401, 'auth.unauthenticated'), { status: 401 });
+    }),
+  );
+  const { requests, user } = openThePage();
+
+  await signInAs(user, 'anna@example.com', 'a long password of the teacher');
+
+  expect(
+    await screen.findByText(
+      'You have signed in, but the browser did not keep the session. Allow cookies for this site and sign in again.',
+    ),
+  ).toBeVisible();
+  expect(requests.getQueryData(['me'])).toBeNull();
+  expect(screen.getByRole('button', { name: 'Sign in' })).toBeEnabled();
+
+  theServerAnswersTheSignIn(() => new HttpResponse(null, { status: 201 }));
+  await user.click(screen.getByRole('button', { name: 'Sign in' }));
+
+  await waitFor(() => expect(requests.getQueryData(['me'])).toEqual(teacher));
+  expect(screen.queryByText(/did not keep the session/)).not.toBeInTheDocument();
+});
+
+it('leaves a failure of "who am I" after the sign-in to the frame and shows no refusal of its own', async () => {
+  silenceTheErrorLog();
+  server.use(
+    http.post(SESSIONS_PATH, () => new HttpResponse(null, { status: 201 })),
+    http.get(ME_PATH, () =>
+      HttpResponse.json(problem(503, 'common.internal-error'), { status: 503 }),
+    ),
+  );
+  const { requests, user } = openThePage();
+
+  await signInAs(user, 'anna@example.com', 'a long password of the teacher');
+
+  await waitFor(() => expect(requests.getQueryState(['me'])?.status).toBe('error'));
+  expect(marks).toEqual([]);
+  expect(screen.queryByText(/did not keep the session/)).not.toBeInTheDocument();
 });

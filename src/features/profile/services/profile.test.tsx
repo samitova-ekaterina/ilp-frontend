@@ -14,6 +14,7 @@ import {
 } from '../../../shared/testing/server';
 import { useLearningLinks } from '../../../shared/services/learningLinks';
 import { useToasts } from '../../../shared/services/toasts';
+import { useGiveStatisticsConsent } from '../../../shared/services/statisticsConsent';
 import {
   useChangePassword,
   useChangeProfile,
@@ -257,3 +258,95 @@ it.each([
     expect(asked).toBe(0);
   },
 );
+
+it('shows the saved name after two changes in a row, also when the first answer "who am I" comes last', async () => {
+  let letTheFirstAnswerGo = () => {};
+  const untilTheNameIsSaved = new Promise<void>((resolve) => {
+    letTheFirstAnswerGo = resolve;
+  });
+  let asked = 0;
+  server.use(
+    http.put('/api/v1/users/me/statistics-consent', () => new HttpResponse(null, { status: 204 })),
+    http.patch(ME_PATH, () => new HttpResponse(null, { status: 204 })),
+    http.get(ME_PATH, async () => {
+      asked += 1;
+      if (asked === 1) {
+        await untilTheNameIsSaved;
+        return HttpResponse.json({ ...learner, displayName: 'Anna' });
+      }
+      return HttpResponse.json({ ...learner, displayName: 'Zoe' });
+    }),
+  );
+  const requests = newRequests();
+  requests.setQueryData(['me'], { ...learner, displayName: 'Anna' });
+  const { result } = renderHook(
+    () => ({ statistics: useGiveStatisticsConsent(), profile: useChangeProfile() }),
+    { wrapper: ({ children }) => withRequests(children, requests) },
+  );
+  const statistics = result.current.statistics.mutateAsync(true);
+  await waitFor(() => expect(asked).toBe(1));
+
+  await act(() => result.current.profile.mutateAsync({ displayName: 'Zoe' }));
+  letTheFirstAnswerGo();
+  await act(() => statistics);
+
+  expect(requests.getQueryData(['me'])).toMatchObject({ displayName: 'Zoe' });
+});
+
+it.each([
+  ['the profile', () => useChangeProfile(), { displayName: 'Zoe' }, 'patch', ME_PATH],
+  [
+    'the e-mail',
+    () => useCorrectEmail(),
+    { email: 'zoe@example.com' },
+    'put',
+    '/api/v1/users/me/email',
+  ],
+  [
+    'the password',
+    () => useChangePassword(),
+    { currentPassword: 'an old password', newPassword: 'a new long password' },
+    'put',
+    '/api/v1/users/me/password',
+  ],
+] as const)(
+  'keeps a change of %s done when "who am I" fails after it, and leaves the failure to the frame',
+  async (_, hook, body, method, path) => {
+    silenceTheErrorLog();
+    server.use(
+      http[method](path, () => new HttpResponse(null, { status: 204 })),
+      http.get(ME_PATH, () =>
+        HttpResponse.json(problem(503, 'common.internal-error'), { status: 503 }),
+      ),
+    );
+    const requests = newRequests();
+    requests.setQueryData(['me'], learner);
+    const { result } = renderHook(() => (hook as Sending)(), {
+      wrapper: ({ children }) => withRequests(children, requests),
+    });
+
+    await act(() => result.current.mutateAsync(body));
+
+    expect(requests.getQueryState(['me'])?.status).toBe('error');
+  },
+);
+
+it('keeps a new role done when "who am I" fails after it', async () => {
+  silenceTheErrorLog();
+  server.use(
+    http.put('/api/v1/users/me/teaching', () => new HttpResponse(null, { status: 204 })),
+    http.get(ME_PATH, () =>
+      HttpResponse.json(problem(503, 'common.internal-error'), { status: 503 }),
+    ),
+  );
+  const requests = newRequests();
+  requests.setQueryData(['me'], learner);
+  const { result } = renderHook(() => useStartRole('teaching'), {
+    wrapper: ({ children }) => withRequests(children, requests),
+  });
+
+  await act(() => result.current.mutateAsync());
+
+  expect(doneTexts()).toEqual(['You can teach now.']);
+  expect(requests.getQueryState(['me'])?.status).toBe('error');
+});

@@ -3,7 +3,7 @@ import { http, HttpResponse } from 'msw';
 import { expect, it } from 'vitest';
 import { silenceTheErrorLog } from '../testing/log';
 import { newRequests, withRequests } from '../testing/render';
-import { learner, ME_PATH, server } from '../testing/server';
+import { learner, ME_PATH, problem, server } from '../testing/server';
 import { useGiveStatisticsConsent } from './statisticsConsent';
 
 const CONSENT_PATH = '/api/v1/users/me/statistics-consent';
@@ -52,4 +52,24 @@ it('does not ask "who am I" when the server refuses the choice', async () => {
 
   await waitFor(() => expect(result.current.isError).toBe(true));
   expect(asked).toBe(0);
+});
+
+it('keeps the choice done when "who am I" fails after it, and leaves the failure to the frame', async () => {
+  silenceTheErrorLog();
+  server.use(
+    http.put(CONSENT_PATH, () => new HttpResponse(null, { status: 204 })),
+    http.get(ME_PATH, () =>
+      HttpResponse.json(problem(503, 'common.internal-error'), { status: 503 }),
+    ),
+  );
+  const requests = newRequests();
+  requests.setQueryData(['me'], learner);
+  const { result } = renderHook(() => useGiveStatisticsConsent(), {
+    wrapper: ({ children }) => withRequests(children, requests),
+  });
+
+  await act(() => result.current.mutateAsync(true));
+
+  await waitFor(() => expect(result.current.isSuccess).toBe(true));
+  expect(requests.getQueryState(['me'])?.status).toBe('error');
 });

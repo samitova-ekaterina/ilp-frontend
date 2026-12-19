@@ -1,4 +1,9 @@
-import { type QueryClient, type QueryFunctionContext, useQuery } from '@tanstack/react-query';
+import {
+  isCancelledError,
+  type QueryClient,
+  type QueryFunctionContext,
+  useQuery,
+} from '@tanstack/react-query';
 import type { MeResponse } from '../models/api';
 import { type Role, ROLES } from '../models/role';
 import { LANGUAGES_KEY } from './languages';
@@ -31,14 +36,15 @@ function forgetWhatWasReceivedAndSent(client: QueryClient): void {
   }
 }
 
-// Only a user who was signed in ends a session: a guest is told nothing, and the requests of a guest stay valid.
+// Only a user who was signed in ends a session: a guest is told nothing and keeps what the guest has received.
 function endTheSession(client: QueryClient, tell: boolean): void {
-  if (client.getQueryData(ME_KEY)) {
-    if (tell) {
-      showTheEndOfTheSession();
-    }
-    startAnotherSession();
+  if (!client.getQueryData(ME_KEY)) {
+    return;
   }
+  if (tell) {
+    showTheEndOfTheSession();
+  }
+  startAnotherSession();
   forgetWhatWasReceivedAndSent(client);
 }
 
@@ -69,6 +75,26 @@ export async function fetchMe({ client, signal }: Question): Promise<MeResponse 
     }
     throw error;
   }
+}
+
+// After a change "who am I" is asked anew: an answer already on its way may have been asked before the change.
+export async function askWhoAmIAnew(client: QueryClient): Promise<MeResponse | null> {
+  await client.cancelQueries({ queryKey: ME_KEY });
+  for (;;) {
+    try {
+      return await client.fetchQuery({ queryKey: ME_KEY, queryFn: fetchMe, staleTime: 0 });
+    } catch (error) {
+      // Another change has asked anew in the meantime: its answer, asked later still, is waited for.
+      if (!isCancelledError(error)) {
+        throw error;
+      }
+    }
+  }
+}
+
+// A change the server has accepted stays done: a failure of the new answer is shown by the frame, in place of the page.
+export function showTheChange(client: QueryClient): Promise<MeResponse | null | undefined> {
+  return askWhoAmIAnew(client).catch(() => undefined);
 }
 
 // Another tab has signed in or out: this tab forgets the user and asks anew, and its open page starts again.

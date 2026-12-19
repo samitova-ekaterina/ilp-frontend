@@ -1,6 +1,6 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import type { CountryResponse, RegistrationRequest } from '../../../shared/models/api';
-import { fetchMe, ME_KEY } from '../../../shared/services/me';
+import { showTheChange } from '../../../shared/services/me';
 import { request } from '../../../shared/services/request';
 import { aNewUserHasSignedIn } from '../../../shared/services/session';
 
@@ -22,6 +22,7 @@ export function useCountries() {
 }
 
 // The server opens a session at once, so the page waits for the new answer "who am I", as after a sign-in.
+// Nobody in that answer means that the account is created but the browser has not kept the session.
 export function useRegister() {
   const client = useQueryClient();
   return useMutation({
@@ -32,7 +33,7 @@ export function useRegister() {
         body: JSON.stringify(form),
       });
       aNewUserHasSignedIn();
-      await client.fetchQuery({ queryKey: ME_KEY, queryFn: fetchMe, staleTime: 0 });
+      return showTheChange(client);
     },
     meta: { refusalShownByForm: true },
   });
