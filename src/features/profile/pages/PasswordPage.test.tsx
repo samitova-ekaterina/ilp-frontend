@@ -168,3 +168,13 @@ it('keeps the button closed during a pause of the server and marks both fields b
     expect.stringContaining(id),
   );
 });
+
+it('opens the form in the row of the profile on a computer also by the address with a slash at the end', async () => {
+  setWideScreen(true);
+  openThePassword('/profile/password/');
+
+  const form = await screen.findByRole('form', { name: 'Change password' });
+
+  expect(screen.getByRole('heading', { level: 1, name: 'Profile' })).toBeVisible();
+  expect(within(form).getByLabelText('Current password')).toBeVisible();
+});

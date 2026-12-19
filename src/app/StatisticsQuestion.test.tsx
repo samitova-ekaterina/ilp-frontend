@@ -89,10 +89,17 @@ it('does not ask a user the server does not ask about', async () => {
       return HttpResponse.json({ ...turned18, statisticsConsentQuestionPending: false });
     }),
   );
-  render(withRequests(<StatisticsQuestion />));
+  const requests = newRequests();
+  render(withRequests(<StatisticsQuestion />, requests));
 
-  await waitFor(() => expect(asked).toBe(true));
-  await act(() => new Promise((resolve) => setTimeout(resolve, 50)));
+  // The answer must have reached the window before the test looks: a closed window before it proves nothing.
+  await waitFor(() =>
+    expect(requests.getQueryData(['me'])).toMatchObject({
+      statisticsConsentQuestionPending: false,
+    }),
+  );
+  await act(() => Promise.resolve());
 
+  expect(asked).toBe(true);
   expect(screen.getByRole('dialog', { hidden: true })).not.toHaveAttribute('open');
 });

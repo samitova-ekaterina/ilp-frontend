@@ -1,4 +1,4 @@
-import { act, render, screen } from '@testing-library/react';
+import { act, render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { createMemoryRouter } from 'react-router';
 import { RouterProvider } from 'react-router/dom';
@@ -6,16 +6,21 @@ import { expect, it, vi } from 'vitest';
 import type { MeResponse } from '../models/api';
 import type { Role } from '../models/role';
 import { useCurrentRole } from '../services/currentRole';
-import { withRequests } from '../testing/render';
+import { newRequests, withRequests } from '../testing/render';
 import { learner, server, signedInAs, teacher, teacherAndLearner } from '../testing/server';
 import { RoleIcons, RoleSwitch } from './RoleSwitch';
 
-function openAt(path: string, role: Role, user: MeResponse = teacherAndLearner) {
+function openAt(
+  path: string,
+  role: Role,
+  user: MeResponse = teacherAndLearner,
+  requests = newRequests(),
+) {
   server.use(signedInAs(user));
   const router = createMemoryRouter([{ path: '*', Component: () => <RoleSwitch role={role} /> }], {
     initialEntries: [path],
   });
-  render(withRequests(<RouterProvider router={router} />));
+  render(withRequests(<RouterProvider router={router} />, requests));
   return router;
 }
 
@@ -73,9 +78,12 @@ it.each([
   ['a teacher', teacher],
   ['a learner', learner],
 ])('shows no icons to %s, who has one role', async (_, user) => {
-  openAt('/lessons', 'teacher', user);
+  const requests = newRequests();
+  openAt('/lessons', 'teacher', user, requests);
 
-  await act(() => new Promise((resolve) => setTimeout(resolve, 50)));
+  // The answer must have reached the icons before the test looks: no icons before it prove nothing.
+  await waitFor(() => expect(requests.getQueryData(['me'])).toEqual(user));
+  await act(() => Promise.resolve());
 
   expect(screen.queryByRole('group')).not.toBeInTheDocument();
 });

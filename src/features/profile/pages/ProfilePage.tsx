@@ -30,6 +30,7 @@ import {
 } from '../paths';
 import { useStartRole } from '../services/profile';
 import styles from './ProfilePage.module.css';
+import { isThePage } from '../../../shared/services/thePage';
 
 function StatisticsRow({ user }: { user: MeResponse }) {
   const { t } = useTranslation('profile');
@@ -112,7 +113,7 @@ export default function ProfilePage() {
   const startLearning = useStartRole('learning');
   const [asking, setAsking] = useState<Kind | null>(null);
   const { pathname } = useLocation();
-  const passwordInTheRow = useWideScreen() && pathname === PASSWORD_PATH;
+  const passwordInTheRow = useWideScreen() && isThePage(pathname, PASSWORD_PATH);
   const user = me.data;
   if (!user) {
     return <PageHeading>{t('common:menu.profile')}</PageHeading>;

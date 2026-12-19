@@ -1,4 +1,4 @@
-import { renderHook, waitFor } from '@testing-library/react';
+import { act, renderHook, waitFor } from '@testing-library/react';
 import { http, HttpResponse } from 'msw';
 import { expect, it } from 'vitest';
 import type { LearningLinkResponse, MeResponse } from '../models/api';
@@ -65,9 +65,12 @@ it('does not ask the server for the links of a teacher', async () => {
       return HttpResponse.json([]);
     }),
   );
-  const { result } = renderLinks(teacher);
+  const requests = newRequests();
+  const { result } = renderLinks(teacher, requests);
 
-  await new Promise((resolve) => setTimeout(resolve, 50));
+  // The answer "who am I" must have reached the hook before the test looks: no request before it proves nothing.
+  await waitFor(() => expect(requests.getQueryData(['me'])).toEqual(teacher));
+  await act(() => Promise.resolve());
 
   expect(asked).toBe(false);
   expect(result.current.fetchStatus).toBe('idle');

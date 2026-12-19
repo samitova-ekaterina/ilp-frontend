@@ -1,10 +1,10 @@
-import { act, render, screen } from '@testing-library/react';
+import { act, render, screen, waitFor } from '@testing-library/react';
 import type { MeResponse } from '../shared/models/api';
 import { createMemoryRouter } from 'react-router';
 import { RouterProvider } from 'react-router/dom';
 import { expect, it } from 'vitest';
 import { useCurrentRole } from '../shared/services/currentRole';
-import { withRequests } from '../shared/testing/render';
+import { newRequests, withRequests } from '../shared/testing/render';
 import {
   learner,
   nobodySignedIn,
@@ -95,12 +95,15 @@ it('makes the role of a page opened by an address the current role', async () =>
   expect(useCurrentRole.getState().role).toBe('learner');
 });
 
-it('remembers on the device the current role and the section the page belongs to', async () => {
-  await renderMenuAt('/today/tasks/4');
+it.each(['/today/tasks/4', '/TODAY', '/today/'])(
+  'remembers on the device the current role and the section of %s, as the router opens it',
+  async (address) => {
+    await renderMenuAt(address);
 
-  expect(localStorage.getItem('ilp.role')).toBe('learner');
-  expect(localStorage.getItem('ilp.section')).toBe('/today');
-});
+    expect(localStorage.getItem('ilp.role')).toBe('learner');
+    expect(localStorage.getItem('ilp.section')).toBe('/today');
+  },
+);
 
 it('keeps the remembered section when the page is in no section of the menu', async () => {
   useCurrentRole.setState({ role: 'learner', section: '/profile' });
@@ -133,11 +136,13 @@ it('shows no menu when nobody has signed in', async () => {
     [{ path: '*', Component: () => [<MainMenu key="menu" />, <p key="page">The page</p>] }],
     { initialEntries: ['/library'] },
   );
-  const requests = withRequests(<RouterProvider router={router} />);
+  const requests = newRequests();
 
-  render(requests);
+  render(withRequests(<RouterProvider router={router} />, requests));
 
   expect(await screen.findByText('The page')).toBeVisible();
-  await act(() => new Promise((resolve) => setTimeout(resolve, 50)));
+  // The answer must have reached the menu before the test looks: no menu before it proves nothing.
+  await waitFor(() => expect(requests.getQueryData(['me'])).toBeNull());
+  await act(() => Promise.resolve());
   expect(screen.queryByRole('navigation')).not.toBeInTheDocument();
 });

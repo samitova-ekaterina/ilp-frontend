@@ -21,6 +21,7 @@ import { MainMenu } from './MainMenu';
 import { StatisticsQuestion } from './StatisticsQuestion';
 import { useOpenedRoute } from './openedRoute';
 import { StartPlaceholder } from './StartPlaceholder';
+import { isThePage } from '../shared/services/thePage';
 
 const CONTENT_ID = 'content';
 
@@ -32,7 +33,8 @@ export function AppLayout() {
   const me = useMe();
   // A page for everyone looks as a page of a guest to a guest and as a page of the sections to a signed-in user.
   const guestLook = forGuest || (forEveryone && me.data === null);
-  const unconfirmed = me.data?.emailConfirmed === false && pathname !== EMAIL_CONFIRMATION_PATH;
+  const unconfirmed =
+    me.data?.emailConfirmed === false && !isThePage(pathname, EMAIL_CONFIRMATION_PATH);
   const signingOut = useSigningOut();
   const rememberedRole = useCurrentRole((state) => state.role);
   const rememberedSection = useCurrentRole((state) => state.section);

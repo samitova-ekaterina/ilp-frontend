@@ -23,6 +23,8 @@ it('offers the two pages of a guest and marks the open one', async () => {
 
 it.each([
   ['/sign-in', 'Create account', '/create-account'],
+  ['/sign-in/', 'Create account', '/create-account'],
+  ['/SIGN-IN', 'Create account', '/create-account'],
   ['/create-account', 'Sign in', '/sign-in'],
   ['/forgot-password', 'Sign in', '/sign-in'],
 ])(

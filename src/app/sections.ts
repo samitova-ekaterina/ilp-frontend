@@ -1,6 +1,7 @@
 import type { LucideIcon } from 'lucide-react';
 import { Calendar, ChartNoAxesColumn, UserRound, UsersRound } from 'lucide-react';
 import { type Role, ROLES } from '../shared/models/role';
+import { isUnder } from '../shared/services/thePage';
 
 export type Section = {
   path: string;
@@ -26,7 +27,7 @@ const OWN_SECTIONS: Record<Role, readonly Section[]> = {
 };
 
 function isInside(pathname: string, section: Section): boolean {
-  return pathname === section.path || pathname.startsWith(`${section.path}/`);
+  return isUnder(pathname, section.path);
 }
 
 export function roleOfPath(pathname: string): Role | null {

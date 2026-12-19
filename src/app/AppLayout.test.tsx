@@ -262,6 +262,12 @@ it.each([
     '/email-confirmation',
     'E-mail confirmation',
   ],
+  [
+    'the page of the confirmation written with a slash at the end',
+    { ...teacher, emailConfirmed: false },
+    '/email-confirmation/',
+    'E-mail confirmation',
+  ],
 ])('asks nothing about the address of %s', async (_who, signedIn, address, name) => {
   server.use(signedInAs(signedIn));
   openAPageForEveryone(address);

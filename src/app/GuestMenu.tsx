@@ -5,6 +5,7 @@ import { ButtonLink } from '../shared/components/ButtonLink';
 import { keptReturn } from '../shared/services/returnAddress';
 import { CREATE_ACCOUNT_PATH, SIGN_IN_PATH } from './access';
 import styles from './GuestMenu.module.css';
+import { isThePage } from '../shared/services/thePage';
 
 const ITEMS = [
   { path: SIGN_IN_PATH, title: 'guestMenu.signIn', icon: LogIn },
@@ -22,7 +23,7 @@ export function GuestMenu({ other: withOther = true }: GuestMenuProps) {
   const { pathname, search } = useLocation();
   const kept = keptReturn(search);
   // From the sign-in page to a new account; from any other page of a guest back to the sign-in.
-  const other = pathname === SIGN_IN_PATH ? ITEMS[1] : ITEMS[0];
+  const other = isThePage(pathname, SIGN_IN_PATH) ? ITEMS[1] : ITEMS[0];
   return (
     <nav aria-label={t('guestMenu.label')} className={styles.menu}>
       <ul className={styles.list}>
