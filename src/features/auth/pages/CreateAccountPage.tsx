@@ -3,6 +3,7 @@ import { useQueryClient } from '@tanstack/react-query';
 import { useEffect, useRef, useState } from 'react';
 import {
   Controller,
+  type FieldErrors,
   type FieldPath,
   useForm,
   type UseFormSetError,
@@ -31,6 +32,7 @@ import { passwordRuleState } from '../../../shared/services/passwordRule';
 import { CURRENT_POLICY_KEY, useCurrentPolicy } from '../../../shared/services/policy';
 import { refusalText } from '../../../shared/services/refusals';
 import { failureKey } from '../../../shared/services/request';
+import { keptReturn } from '../../../shared/services/returnAddress';
 import { SIGN_IN_PATH } from '../../../shared/services/session';
 import { useShownRefusal } from '../../../shared/services/shownRefusal';
 import { FORGOT_PASSWORD_PATH } from '../paths';
@@ -111,7 +113,9 @@ export default function CreateAccountPage() {
   const [firstDone, setFirstDone] = useState(false);
   // The account is created, but the browser has not kept the session: the form is not sent a second time.
   const [notKept, setNotKept] = useState(false);
-  const [read, setRead] = useState(false);
+  // The version whose text has been read to the end: the agreement is given to that version, and it is sent.
+  const [readVersion, setReadVersion] = useState<string | null>(null);
+  const read = readVersion !== null && readVersion === policy.data?.versionNumber;
   const [outdated, setOutdated] = useState(false);
   // A new reading of the terms starts the box anew, also when the server gives the same version again.
   const [termsRound, setTermsRound] = useState(0);
@@ -172,10 +176,11 @@ export default function CreateAccountPage() {
   const fromTheServer: UseFormSetError<ServerValues> = (name, error) => {
     if (name === 'acceptedPolicyVersion') {
       setOutdated(true);
-      setRead(false);
+      setReadVersion(null);
       setValue('agreed', false);
       setTermsRound((round) => round + 1);
-      void client.invalidateQueries({ queryKey: CURRENT_POLICY_KEY });
+      // The old text goes at once: until the new one has come, there is nothing to read or to agree to.
+      void client.resetQueries({ queryKey: CURRENT_POLICY_KEY });
       return;
     }
     const own = name === 'birthYear' ? 'birthMonth' : (name as FieldPath<Values>);
@@ -192,6 +197,14 @@ export default function CreateAccountPage() {
     }
   };
 
+  // A field of the first screen changed after Next, as by Back and Forward of the browser: the user is taken to it.
+  const toTheFirstScreen = (invalid: FieldErrors<Values>) => {
+    const first = FIRST_SCREEN.find((name) => invalid[name] !== undefined);
+    if (first !== undefined) {
+      backToTheFirstScreen(first);
+    }
+  };
+
   const send = handleSubmit((values) => {
     const minor = values.ageGroup === MINOR;
     const [year, month] = values.birthMonth.split('-').map(Number);
@@ -203,7 +216,7 @@ export default function CreateAccountPage() {
         ageGroup: values.ageGroup,
         role: minor ? 'learner' : values.role,
         ...(minor ? { birthYear: year, birthMonth: month } : {}),
-        acceptedPolicyVersion: policy.data?.versionNumber ?? '',
+        acceptedPolicyVersion: readVersion ?? '',
         statisticsConsent: values.statistics,
         interfaceLanguage: i18n.resolvedLanguage ?? i18n.language,
         timeZone: Intl.DateTimeFormat().resolvedOptions().timeZone,
@@ -224,7 +237,7 @@ export default function CreateAccountPage() {
         },
       },
     );
-  });
+  }, toTheFirstScreen);
 
   const heading = (step: 1 | 2) => (
     <PageHeading note={t('createAccount.step', { step })}>{t('createAccount.title')}</PageHeading>
@@ -309,8 +322,14 @@ export default function CreateAccountPage() {
             />
             {emailTaken ? (
               <div className={own.links}>
-                <TextLink to={SIGN_IN_PATH}>{t('signIn.submit')}</TextLink>
-                <TextLink to={FORGOT_PASSWORD_PATH}>{t('signIn.forgot')}</TextLink>
+                <TextLink to={{ pathname: SIGN_IN_PATH, search: keptReturn(search.toString()) }}>
+                  {t('signIn.submit')}
+                </TextLink>
+                <TextLink
+                  to={{ pathname: FORGOT_PASSWORD_PATH, search: keptReturn(search.toString()) }}
+                >
+                  {t('signIn.forgot')}
+                </TextLink>
               </div>
             ) : null}
           </div>
@@ -403,7 +422,7 @@ export default function CreateAccountPage() {
           />
         ) : null}
         <div className={own.terms}>
-          <TermsBox key={termsRound} onReadToEnd={() => setRead(true)} />
+          <TermsBox key={termsRound} onReadToEnd={setReadVersion} />
           {outdated ? <FormRefusal text={t('fields.acceptedPolicyVersion.outdated')} /> : null}
           <div className={own.consents}>
             <Controller
@@ -444,7 +463,7 @@ export default function CreateAccountPage() {
           <Button
             variant="main"
             type="submit"
-            disabled={!agreed || register.isPending || shown.waiting}
+            disabled={!agreed || !read || register.isPending || shown.waiting}
           >
             {register.isPending ? t('common:busy.create') : t('createAccount.submit')}
           </Button>

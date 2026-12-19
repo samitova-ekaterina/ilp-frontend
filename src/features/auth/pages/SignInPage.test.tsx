@@ -33,7 +33,7 @@ function refusal(status: number, body: Problem, headers?: Record<string, string>
   return HttpResponse.json(body, { status, headers });
 }
 
-function openThePage() {
+function openThePage(address = '/sign-in') {
   const requests = new QueryClient({
     defaultOptions: { queries: { retry: false } },
     // Only what the request of the form is marked with is seen here: the common handler of the application reads the mark.
@@ -43,7 +43,11 @@ function openThePage() {
       },
     }),
   });
-  render(<MemoryRouter>{withRequests(<SignInPage />, requests)}</MemoryRouter>);
+  render(
+    <MemoryRouter initialEntries={[address]}>
+      {withRequests(<SignInPage />, requests)}
+    </MemoryRouter>,
+  );
   return { requests, user: userEvent.setup() };
 }
 
@@ -279,4 +283,13 @@ it('leaves a failure of "who am I" after the sign-in to the frame and shows no r
   await waitFor(() => expect(requests.getQueryState(['me'])?.status).toBe('error'));
   expect(marks).toEqual([]);
   expect(screen.queryByText(/did not keep the session/)).not.toBeInTheDocument();
+});
+
+it('keeps the address to return to on the link to a forgotten password', async () => {
+  openThePage('/sign-in?from=%2Fprofile%2Fname');
+
+  expect(await screen.findByRole('link', { name: 'Forgot password?' })).toHaveAttribute(
+    'href',
+    '/forgot-password?from=%2Fprofile%2Fname',
+  );
 });

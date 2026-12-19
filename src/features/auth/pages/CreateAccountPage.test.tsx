@@ -405,11 +405,14 @@ it('reads the terms anew also when the server gives the same version again', asy
   const { user } = open();
   await fillTheFirstScreen(user);
   await asAnAdult(user);
+  const oldEnd = watched().at(-1);
 
   await user.click(screen.getByRole('button', { name: 'Create account' }));
   await screen.findByText('The terms have changed. Read them again and agree.');
   const agree = screen.getByRole('checkbox', { name: 'I agree to the Terms and policy' });
   expect(agree).toBeDisabled();
+  // The old text has gone: the end of the text that has come again is watched anew.
+  await waitFor(() => expect(watched().at(-1)).not.toBe(oldEnd));
   await readTheTerms();
 
   expect(agree).toBeEnabled();
@@ -477,4 +480,115 @@ it('tells that the account is created but the session is not kept, and lets the 
   expect(screen.queryByRole('button', { name: 'Create account' })).not.toBeInTheDocument();
   expect(screen.getByRole('heading', { level: 1 })).toHaveTextContent('Create account');
   expect(sent.sent).toHaveLength(1);
+});
+
+it('takes no agreement with the old text while the new terms are on their way, and sends the version read', async () => {
+  let refused = true;
+  prepare(() =>
+    refused
+      ? badRequest(['acceptedPolicyVersion', 'outdated'])()
+      : new HttpResponse(null, { status: 201 }),
+  );
+  let letTheNewTermsGo = () => {};
+  const untilTheNewTerms = new Promise<void>((resolve) => {
+    letTheNewTermsGo = resolve;
+  });
+  let policyAsked = 0;
+  server.use(
+    http.get('/api/v1/policy-versions/current', async () => {
+      policyAsked += 1;
+      if (policyAsked === 1) {
+        return HttpResponse.json(POLICY);
+      }
+      await untilTheNewTerms;
+      return HttpResponse.json({ ...POLICY, versionNumber: '1.2', policyText: 'New terms.' });
+    }),
+  );
+  const sent: Record<string, unknown>[] = [];
+  server.use(
+    http.post('/api/v1/users', async ({ request }) => {
+      sent.push((await request.json()) as Record<string, unknown>);
+      return refused
+        ? badRequest(['acceptedPolicyVersion', 'outdated'])()
+        : new HttpResponse(null, { status: 201 });
+    }),
+  );
+  const { user } = open();
+  await fillTheFirstScreen(user);
+  await asAnAdult(user);
+
+  await user.click(screen.getByRole('button', { name: 'Create account' }));
+  await screen.findByText('The terms have changed. Read them again and agree.');
+  refused = false;
+
+  expect(screen.queryByRole('region', { name: 'Terms and policy' })).not.toBeInTheDocument();
+  expect(screen.getByRole('checkbox', { name: 'I agree to the Terms and policy' })).toBeDisabled();
+  expect(screen.getByRole('button', { name: 'Create account' })).toBeDisabled();
+
+  letTheNewTermsGo();
+  expect(await screen.findByText('Version 1.2')).toBeVisible();
+  expect(screen.getByRole('checkbox', { name: 'I agree to the Terms and policy' })).toBeDisabled();
+  await readTheTerms();
+  await user.click(screen.getByRole('checkbox', { name: 'I agree to the Terms and policy' }));
+  await user.click(screen.getByRole('button', { name: 'Create account' }));
+
+  await waitFor(() => expect(sent).toHaveLength(2));
+  expect(sent.map((form) => form.acceptedPolicyVersion)).toEqual(['1.1', '1.2']);
+});
+
+it('lets the new terms be asked again when they do not come after the refusal', async () => {
+  prepare(badRequest(['acceptedPolicyVersion', 'outdated']));
+  let failing = false;
+  server.use(
+    http.get('/api/v1/policy-versions/current', () =>
+      failing ? HttpResponse.error() : HttpResponse.json(POLICY),
+    ),
+  );
+  const { user } = open();
+  await fillTheFirstScreen(user);
+  await asAnAdult(user);
+  failing = true;
+
+  await user.click(screen.getByRole('button', { name: 'Create account' }));
+  const tryAgain = await screen.findByRole('button', { name: 'Try again' });
+  failing = false;
+  await user.click(tryAgain);
+
+  expect(await screen.findByRole('region', { name: 'Terms and policy' })).toBeVisible();
+  expect(screen.getByRole('checkbox', { name: 'I agree to the Terms and policy' })).toBeDisabled();
+});
+
+it('takes the user back to a field of the first screen changed after Next, as by Back and Forward of the browser', async () => {
+  const { sent } = prepare();
+  const { router, user } = open();
+  await fillTheFirstScreen(user);
+  await asAnAdult(user);
+  await act(() => router.navigate(-1));
+  await user.clear(await screen.findByLabelText('E-mail'));
+  await act(() => router.navigate(1));
+
+  await user.click(await screen.findByRole('button', { name: 'Create account' }));
+
+  const email = await screen.findByLabelText('E-mail');
+  await waitFor(() => expect(email).toHaveFocus());
+  expect(email).toHaveAccessibleDescription(/./);
+  expect(sent).toEqual([]);
+});
+
+it('keeps the address to return to on the links under a taken e-mail', async () => {
+  prepare(() => HttpResponse.json(problem(409, 'user.email-taken'), { status: 409 }));
+  const { user } = open('/create-account?from=%2Fprofile%2Fname');
+  await fillTheFirstScreen(user);
+  await asAnAdult(user);
+
+  await user.click(screen.getByRole('button', { name: 'Create account' }));
+
+  expect(await screen.findByRole('link', { name: 'Sign in' })).toHaveAttribute(
+    'href',
+    '/sign-in?from=%2Fprofile%2Fname',
+  );
+  expect(screen.getByRole('link', { name: 'Forgot password?' })).toHaveAttribute(
+    'href',
+    '/forgot-password?from=%2Fprofile%2Fname',
+  );
 });

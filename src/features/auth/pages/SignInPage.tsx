@@ -2,6 +2,7 @@ import { zodResolver } from '@hookform/resolvers/zod';
 import { useId, useState } from 'react';
 import { useForm } from 'react-hook-form';
 import { useTranslation } from 'react-i18next';
+import { useLocation } from 'react-router';
 import { z } from 'zod';
 import { Button } from '../../../shared/components/Button';
 import { FormRefusal } from '../../../shared/components/FormRefusal';
@@ -12,6 +13,7 @@ import { TextField } from '../../../shared/components/TextField';
 import { TextLink } from '../../../shared/components/TextLink';
 import { applyRefusal, fieldErrorText } from '../../../shared/services/formRefusals';
 import { refusalText } from '../../../shared/services/refusals';
+import { keptReturn } from '../../../shared/services/returnAddress';
 import { useSignIn } from '../../../shared/services/session';
 import { useShownRefusal } from '../../../shared/services/shownRefusal';
 import { FORGOT_PASSWORD_PATH } from '../paths';
@@ -48,6 +50,7 @@ export default function SignInPage() {
   });
 
   // The server has signed the user in, but the browser has not kept the session: the user is told what to do.
+  const { search } = useLocation();
   const [notKept, setNotKept] = useState(false);
 
   const send = handleSubmit((values) => {
@@ -108,7 +111,9 @@ export default function SignInPage() {
           {line ? <FormRefusal id={refusalId} text={line} /> : null}
         </div>
         <div className={styles.link}>
-          <TextLink to={FORGOT_PASSWORD_PATH}>{t('signIn.forgot')}</TextLink>
+          <TextLink to={{ pathname: FORGOT_PASSWORD_PATH, search: keptReturn(search) }}>
+            {t('signIn.forgot')}
+          </TextLink>
         </div>
         <MainActions>
           <Button variant="main" type="submit" disabled={signIn.isPending || shown.waiting}>

@@ -1,12 +1,17 @@
 import { useForm } from 'react-hook-form';
 import { useTranslation } from 'react-i18next';
+import { ErrorMessage } from '../../../shared/components/ErrorMessage';
 import { FormRefusal } from '../../../shared/components/FormRefusal';
+import { LoadingPlaceholder } from '../../../shared/components/LoadingPlaceholder';
+import { PageHeading } from '../../../shared/components/PageHeading';
 import { Select } from '../../../shared/components/Select';
 import { chooseLanguage } from '../../../shared/i18n/i18n';
+import type { Language } from '../../../shared/models/language';
 import { useLanguages } from '../../../shared/services/languages';
+import { failureKey } from '../../../shared/services/request';
 import { fieldErrorText } from '../../../shared/services/formRefusals';
 import { useMe } from '../../../shared/services/me';
-import { ChangeScreen } from '../components/ChangeScreen';
+import { BackToTheProfile, ChangeScreen } from '../components/ChangeScreen';
 import styles from '../components/ChangeScreen.module.css';
 import { useChangeProfile } from '../services/profile';
 import { useRefusalLine } from '../services/refusalLine';
@@ -14,10 +19,40 @@ import { useBackToTheProfile } from '../services/saved';
 
 type Values = { interfaceLanguage: string };
 
+// The form opens only with the list: the language seen in the field is the language that is sent.
 export default function LanguagePage() {
+  const { t } = useTranslation(['profile', 'common']);
+  const languages = useLanguages({ failureShownByThePage: true });
+  if (languages.data) {
+    return <LanguageForm languages={languages.data} />;
+  }
+  if (languages.isError) {
+    return (
+      <>
+        <BackToTheProfile />
+        <ErrorMessage
+          title={t('common:errors.page.title')}
+          reason={t(`common:${failureKey(languages.error)}`)}
+          action={{
+            label: t('common:errors.page.tryAgain'),
+            onAction: () => void languages.refetch(),
+          }}
+        />
+      </>
+    );
+  }
+  return (
+    <>
+      <BackToTheProfile />
+      <PageHeading>{t('rows.language')}</PageHeading>
+      <LoadingPlaceholder />
+    </>
+  );
+}
+
+function LanguageForm({ languages }: { languages: Language[] }) {
   const { t, i18n } = useTranslation('profile');
   const me = useMe();
-  const languages = useLanguages();
   const change = useChangeProfile();
   const back = useBackToTheProfile();
   const {
@@ -44,7 +79,7 @@ export default function LanguagePage() {
     });
   });
 
-  const options = (languages.data ?? []).map((language) => ({
+  const options = languages.map((language) => ({
     value: language.code,
     label: language.name,
     lang: language.code,

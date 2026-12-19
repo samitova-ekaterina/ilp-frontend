@@ -6,8 +6,8 @@ import { LoadingPlaceholder } from './LoadingPlaceholder';
 import styles from './TermsBox.module.css';
 
 type TermsBoxProps = {
-  // Called once, when the end of the text has been in sight: then the checkboxes under the box open.
-  onReadToEnd: () => void;
+  // Called once for a version, when the end of its text has been in sight: then the checkboxes under the box open.
+  onReadToEnd: (version: string) => void;
 };
 
 export function TermsBox({ onReadToEnd }: TermsBoxProps) {
@@ -50,7 +50,7 @@ function TermsText({ version, text, onReadToEnd }: TermsTextProps) {
   const end = useRef<HTMLDivElement>(null);
   const [atTheEnd, setAtTheEnd] = useState(false);
   const told = useRef(false);
-  const tell = useEffectEvent(() => onReadToEnd());
+  const tell = useEffectEvent(() => onReadToEnd(version));
 
   useEffect(() => {
     const observer = new IntersectionObserver(
