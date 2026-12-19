@@ -124,7 +124,8 @@ export default function EmailConfirmationPage() {
   const confirmed = useQueryClient().getQueryData(EMAIL_CONFIRMED_KEY) === true;
   let content = <p className={styles.text}>{t('link.missing')}</p>;
   if (value !== null) {
-    content = <Confirmation value={value} />;
+    // Another link is confirmed anew: the result of the last link does not stay.
+    content = <Confirmation key={value} value={value} />;
   } else if (confirmed) {
     content = <Confirmed />;
   }

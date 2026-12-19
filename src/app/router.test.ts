@@ -7,7 +7,7 @@ import { router } from './router';
 const KINDS: Record<string, string> = {
   'sign-in': 'guest',
   'create-account': 'guest',
-  'forgot-password': 'guest',
+  'forgot-password': 'for everyone',
   'password-reset': 'for everyone',
   'email-confirmation': 'for everyone',
   lessons: 'teacher',

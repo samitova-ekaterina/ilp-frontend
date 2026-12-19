@@ -90,6 +90,15 @@ function PasswordResetForm({ value }: { value: string }) {
     );
   });
 
+  // A link of another account: the user stays signed in to the own account and has the menu of the sections.
+  if (reset.isSuccess && reset.data) {
+    return (
+      <>
+        <PageHeading>{t('resetPassword.title')}</PageHeading>
+        <FormRefusal text={t('resetPassword.doneSignedIn')} done />
+      </>
+    );
+  }
   if (reset.isSuccess) {
     return (
       <>
@@ -150,5 +159,6 @@ function PasswordResetForm({ value }: { value: string }) {
 
 export default function PasswordResetPage() {
   const value = useLinkValue();
-  return value === null ? <NoLink /> : <PasswordResetForm value={value} />;
+  // Another link opens the form anew: nothing typed, refused or saved for the last link stays.
+  return value === null ? <NoLink /> : <PasswordResetForm key={value} value={value} />;
 }

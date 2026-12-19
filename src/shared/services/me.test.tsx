@@ -15,6 +15,7 @@ import {
 } from '../testing/server';
 import {
   askAfterAnotherTab,
+  askWhetherStillSignedIn,
   askWhoAmIAnew,
   fetchMe,
   forgetTheUser,
@@ -609,4 +610,20 @@ it('keeps what a guest has received when the server answers a guest that nobody 
 
   expect(requests.getQueryData(['countries'])).toEqual(['a country']);
   expect(useToasts.getState().toasts).toEqual([]);
+});
+
+it('withdraws only the question "who am I" when it asks whether the tab is still signed in', async () => {
+  let sendTheList: (list: string) => void = () => {};
+  const untilSent = new Promise<string>((resolve) => {
+    sendTheList = resolve;
+  });
+  server.use(signedInAs(teacher));
+  const requests = newRequests();
+  const list = requests.fetchQuery({ queryKey: ['languages'], queryFn: () => untilSent });
+
+  await expect(askWhetherStillSignedIn(requests)).resolves.toEqual(teacher);
+  sendTheList('the list');
+
+  await expect(list).resolves.toBe('the list');
+  expect(requests.getQueryData(ME_KEY)).toEqual(teacher);
 });

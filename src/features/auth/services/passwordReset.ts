@@ -1,6 +1,6 @@
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import type { PasswordResetLetterRequest, PasswordResetRequest } from '../../../shared/models/api';
-import { forgetTheUser } from '../../../shared/services/me';
+import { askWhetherStillSignedIn } from '../../../shared/services/me';
 import { request } from '../../../shared/services/request';
 
 const JSON_TYPE = { 'Content-Type': 'application/json' };
@@ -18,17 +18,18 @@ export function useSendPasswordResetLetter() {
   });
 }
 
-// The server ends every session of the user with the new password, this one too: the page says to sign in again.
+// The server ends every session of the owner of the link only: whether this tab is still signed in is asked.
 export function useResetPassword() {
   const client = useQueryClient();
   return useMutation({
-    mutationFn: (form: PasswordResetRequest) =>
-      request<void>('/api/v1/password-resets', {
+    mutationFn: async (form: PasswordResetRequest) => {
+      await request<void>('/api/v1/password-resets', {
         method: 'POST',
         headers: JSON_TYPE,
         body: JSON.stringify(form),
-      }),
-    onSuccess: () => forgetTheUser(client, { tellThatTheSessionEnded: false }),
+      });
+      return askWhetherStillSignedIn(client);
+    },
     meta: { refusalShownByForm: true },
   });
 }

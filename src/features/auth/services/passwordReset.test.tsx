@@ -3,7 +3,16 @@ import { http, HttpResponse } from 'msw';
 import { expect, it } from 'vitest';
 import { useToasts } from '../../../shared/services/toasts';
 import { newRequests, withRequests } from '../../../shared/testing/render';
-import { server, teacher } from '../../../shared/testing/server';
+import { silenceTheErrorLog } from '../../../shared/testing/log';
+import {
+  learner,
+  ME_PATH,
+  nobodySignedIn,
+  problem,
+  server,
+  signedInAs,
+  teacher,
+} from '../../../shared/testing/server';
 import { useResetPassword, useSendPasswordResetLetter } from './passwordReset';
 
 function sending(path: string) {
@@ -30,8 +39,9 @@ it('asks for a letter with the address as JSON and marks the refusals as shown b
   expect(requests.getMutationCache().getAll()[0]?.meta).toEqual({ refusalShownByForm: true });
 });
 
-it('sets the new password and forgets the user without a message: the server has ended the session', async () => {
+it('sets the new password and forgets the user without a message when the server has ended the session', async () => {
   const sent = sending('/api/v1/password-resets');
+  server.use(nobodySignedIn);
   const requests = newRequests();
   requests.setQueryData(['me'], teacher);
   requests.setQueryData(['lessons'], ['a lesson']);
@@ -48,4 +58,46 @@ it('sets the new password and forgets the user without a message: the server has
   expect(requests.getQueryData(['lessons'])).toBeUndefined();
   expect(useToasts.getState().toasts).toEqual([]);
   expect(requests.getMutationCache().getAll()[0]?.meta).toEqual({ refusalShownByForm: true });
+});
+
+it('keeps a user signed in whom the server still knows: the link was of another account', async () => {
+  sending('/api/v1/password-resets');
+  server.use(signedInAs(learner));
+  const requests = newRequests();
+  requests.setQueryData(['me'], learner);
+  requests.setQueryData(['lessons'], ['a lesson']);
+  const { result } = renderHook(() => useResetPassword(), {
+    wrapper: ({ children }) => withRequests(children, requests),
+  });
+
+  const still = await act(() =>
+    result.current.mutateAsync({ value: 'a-value', password: 'a new password!!' }),
+  );
+
+  expect(still).toEqual(learner);
+  expect(requests.getQueryData(['me'])).toEqual(learner);
+  expect(requests.getQueryData(['lessons'])).toEqual(['a lesson']);
+});
+
+it('keeps the password changed and the user as known when the question after it fails', async () => {
+  silenceTheErrorLog();
+  sending('/api/v1/password-resets');
+  server.use(
+    http.get(ME_PATH, () =>
+      HttpResponse.json(problem(503, 'common.internal-error'), { status: 503 }),
+    ),
+  );
+  const requests = newRequests();
+  requests.setQueryData(['me'], learner);
+  const { result } = renderHook(() => useResetPassword(), {
+    wrapper: ({ children }) => withRequests(children, requests),
+  });
+
+  const still = await act(() =>
+    result.current.mutateAsync({ value: 'a-value', password: 'a new password!!' }),
+  );
+
+  expect(still).toBeUndefined();
+  expect(requests.getQueryData(['me'])).toEqual(learner);
+  expect(useToasts.getState().toasts).toEqual([]);
 });

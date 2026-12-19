@@ -184,13 +184,18 @@ function openAPageForEveryone(address = '/password-reset') {
         children: [
           {
             path: 'password-reset',
-            handle: { forEveryone: true },
+            handle: { forEveryone: true, ownSignIn: true },
             Component: () => <h1>New password</h1>,
           },
           {
             path: 'email-confirmation',
-            handle: { forEveryone: true },
+            handle: { forEveryone: true, ownSignIn: true },
             Component: () => <PageHeading>E-mail confirmation</PageHeading>,
+          },
+          {
+            path: 'forgot-password',
+            handle: { forEveryone: true },
+            Component: () => <PageHeading>Forgot password</PageHeading>,
           },
           { path: 'lessons', Component: () => <PageHeading>Lessons</PageHeading> },
         ],
@@ -212,6 +217,15 @@ it('shows a page for everyone to a guest as a page of a guest', async () => {
   expect(within(menu).getAllByRole('link')).toHaveLength(2);
   expect(screen.queryByRole('navigation', { name: 'Sections' })).not.toBeInTheDocument();
   expect(router.state.location.pathname).toBe('/password-reset');
+});
+
+it('offers a guest the button to the sign-in on a page for everyone that does not offer it itself', async () => {
+  server.use(nobodySignedIn);
+  openAPageForEveryone('/forgot-password');
+
+  expect(await screen.findByRole('heading', { level: 1, name: 'Forgot password' })).toBeVisible();
+  const menu = screen.getByRole('navigation', { name: 'Account' });
+  expect(within(menu).getAllByRole('link', { name: 'Sign in' })).toHaveLength(2);
 });
 
 it('shows a page for everyone to a signed-in user with the menu of the sections', async () => {

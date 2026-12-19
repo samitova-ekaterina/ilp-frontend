@@ -227,3 +227,17 @@ it('forgets the result of a used link when the user changes', async () => {
 
   expect(await screen.findByText(/Open the link from the letter again/)).toBeVisible();
 });
+
+it('confirms a second link opened on the same page once, without the reason of the first one', async () => {
+  server.use(nobodySignedIn);
+  let answer = linkRefused('auth.link-used');
+  theServerAnswers(() => answer());
+  const { router } = openAt('/email-confirmation#first');
+  await screen.findByRole('link', { name: 'Sign in' });
+  answer = () => new HttpResponse(null, { status: 204 });
+
+  await router.navigate('/email-confirmation#second');
+
+  expect(await screen.findByText('Your e-mail is confirmed.')).toBeVisible();
+  expect(sent).toEqual([{ value: 'first' }, { value: 'second' }]);
+});

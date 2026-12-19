@@ -109,3 +109,44 @@ test.describe('a user whose address is not confirmed', () => {
     await expect(page.getByRole('button', { name: 'Send again' })).toHaveCount(1);
   });
 });
+
+test.describe('a signed-in user', () => {
+  test.use({ user: teacherAndLearner });
+
+  test('a signed-in user with an expired link of another account asks for a new one on the page of a forgotten password', async ({
+    page,
+  }) => {
+    await withTheToken(page);
+    await page.route('**/api/v1/password-resets', (route) =>
+      route.fulfill({ status: 409, json: { code: 'auth.link-expired', requestId: 'prepared' } }),
+    );
+    await page.goto('/password-reset#an-old-value');
+
+    await page.getByLabel('New password', { exact: true }).fill('a long new password');
+    await page.getByRole('button', { name: 'Save password' }).click();
+    await expect(page.getByText('The link has expired.')).toBeVisible();
+    await page.getByRole('link', { name: 'Request a new link' }).click();
+
+    await expect(page.getByRole('heading', { level: 1, name: 'Forgot password' })).toBeVisible();
+    await expect(page).toHaveURL(/\/forgot-password$/);
+    await expect(page.getByRole('navigation', { name: 'Sections' })).toBeAttached();
+  });
+
+  test('a signed-in user who sets a new password by a link of another account stays signed in', async ({
+    page,
+  }) => {
+    await withTheToken(page);
+    await page.route('**/api/v1/password-resets', (route) => route.fulfill({ status: 204 }));
+    await page.goto('/password-reset#a-value-of-another-account');
+
+    await page.getByLabel('New password', { exact: true }).fill('a long new password');
+    await page.getByRole('button', { name: 'Save password' }).click();
+
+    await expect(
+      page.getByText(
+        'The password of the account from the link has been changed. You are still signed in to your own account.',
+      ),
+    ).toBeVisible();
+    await expect(page.getByRole('navigation', { name: 'Sections' })).toBeAttached();
+  });
+});

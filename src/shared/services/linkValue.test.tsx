@@ -1,4 +1,4 @@
-import { render, screen, waitFor } from '@testing-library/react';
+import { act, render, screen, waitFor } from '@testing-library/react';
 import { createMemoryRouter, RouterProvider } from 'react-router';
 import { expect, it } from 'vitest';
 import { useLinkValue } from './linkValue';
@@ -47,12 +47,35 @@ it('has no value when nothing stands after #', async () => {
   expect(await screen.findByText('no value')).toBeVisible();
 });
 
-it('takes a new value out of the address too, while the page stays open with the first one', async () => {
+it('takes the value of a second link opened in the same tab and takes it out of the address too', async () => {
   const router = openAt('/password-reset#first');
   await screen.findByText('first');
 
   await router.navigate('/password-reset#second');
 
+  expect(await screen.findByText('second')).toBeVisible();
   await waitFor(() => expect(router.state.location.hash).toBe(''));
-  expect(screen.getByText('first')).toBeVisible();
+});
+
+it('takes no value from a place on the page, as the link "Skip to content", and leaves it in the address', async () => {
+  const router = createMemoryRouter(
+    [
+      {
+        path: '/password-reset',
+        Component: () => (
+          <main id="content">
+            <ShowTheValue />
+          </main>
+        ),
+      },
+    ],
+    { initialEntries: ['/password-reset#kept'] },
+  );
+  render(<RouterProvider router={router} />);
+  await screen.findByText('kept');
+
+  await act(() => router.navigate('/password-reset#content'));
+
+  expect(screen.getByText('kept')).toBeVisible();
+  expect(router.state.location.hash).toBe('#content');
 });

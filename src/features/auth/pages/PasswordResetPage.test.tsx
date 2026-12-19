@@ -1,4 +1,4 @@
-import { render, screen } from '@testing-library/react';
+import { render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { http, HttpResponse } from 'msw';
 import { createMemoryRouter, RouterProvider } from 'react-router';
@@ -6,7 +6,14 @@ import { afterEach, expect, it } from 'vitest';
 import type { Problem } from '../../../shared/models/api';
 import { silenceTheErrorLog } from '../../../shared/testing/log';
 import { newRequests, withRequests } from '../../../shared/testing/render';
-import { problem, server, teacher } from '../../../shared/testing/server';
+import {
+  learner,
+  nobodySignedIn,
+  problem,
+  server,
+  signedInAs,
+  teacher,
+} from '../../../shared/testing/server';
 import PasswordResetPage from './PasswordResetPage';
 
 const RESETS_PATH = '/api/v1/password-resets';
@@ -14,8 +21,10 @@ const GOOD_PASSWORD = 'a long new password';
 
 let sent: unknown[] = [];
 
+// After a saved password the page asks whether this tab is still signed in: by default the server has ended the session.
 function theServerAnswers(answer: () => Response) {
   server.use(
+    nobodySignedIn,
     http.post(RESETS_PATH, async ({ request }) => {
       sent.push(await request.json());
       return answer();
@@ -154,6 +163,7 @@ it('puts a password found among leaks under its field and keeps the form', async
 it('shows the word of saving on the button while the answer is on its way', async () => {
   let answer = () => undefined as unknown;
   server.use(
+    nobodySignedIn,
     http.post(
       RESETS_PATH,
       () =>
@@ -181,4 +191,53 @@ it('leaves a failure of the server to the common handler and keeps the form', as
   expect(await screen.findByRole('button', { name: 'Save password' })).toBeEnabled();
   expect(screen.queryByRole('alert')).not.toBeInTheDocument();
   expect(screen.getByLabelText('New password')).toBeVisible();
+});
+
+it('sends the value of a second link opened in the same tab, with nothing typed for the first one', async () => {
+  theServerAnswers(() => new HttpResponse(null, { status: 204 }));
+  const { router, user } = openAt('/password-reset#first');
+  await user.type(await screen.findByLabelText('New password'), 'typed for the first link');
+  await waitFor(() => expect(router.state.location.hash).toBe(''));
+
+  await router.navigate('/password-reset#second');
+
+  await waitFor(() => expect(screen.getByLabelText('New password')).toHaveValue(''));
+  await save(user, GOOD_PASSWORD);
+  await screen.findByRole('link', { name: 'Sign in' });
+  expect(sent).toEqual([{ value: 'second', password: GOOD_PASSWORD }]);
+});
+
+it('offers the form again for a second link after the first one was refused', async () => {
+  theServerAnswers(() =>
+    refusal(400, {
+      ...problem(400, 'common.bad-request'),
+      errors: [{ field: 'value', code: 'expired' }],
+    }),
+  );
+  const { router, user } = openAt('/password-reset#first');
+  await save(user, GOOD_PASSWORD);
+  await screen.findByRole('link', { name: 'Request a new link' });
+
+  await router.navigate('/password-reset#second');
+
+  expect(await screen.findByLabelText('New password')).toHaveValue('');
+  expect(screen.queryByRole('link', { name: 'Request a new link' })).not.toBeInTheDocument();
+});
+
+it('tells a user signed in to another account that the own account stays, with no way to the sign-in', async () => {
+  theServerAnswers(() => new HttpResponse(null, { status: 204 }));
+  server.use(signedInAs(learner));
+  const requests = newRequests();
+  requests.setQueryData(['me'], learner);
+  const { user } = openAt('/password-reset#a-value-of-another-account', requests);
+
+  await save(user, GOOD_PASSWORD);
+
+  expect(
+    await screen.findByText(
+      'The password of the account from the link has been changed. You are still signed in to your own account.',
+    ),
+  ).toBeVisible();
+  expect(screen.queryByRole('link', { name: 'Sign in' })).not.toBeInTheDocument();
+  expect(requests.getQueryData(['me'])).toEqual(learner);
 });

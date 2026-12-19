@@ -28,7 +28,7 @@ export function AppLayout() {
   const { t } = useTranslation();
   const navigation = useNavigation();
   const { pathname, search, hash } = useLocation();
-  const { forGuest, forEveryone, role } = useOpenedRoute();
+  const { forGuest, forEveryone, ownSignIn, role } = useOpenedRoute();
   const me = useMe();
   // A page for everyone looks as a page of a guest to a guest and as a page of the sections to a signed-in user.
   const guestLook = forGuest || (forEveryone && me.data === null);
@@ -124,7 +124,7 @@ export function AppLayout() {
             </UnderTheHeading>
           </main>
         </div>
-        {guestLook ? <GuestMenu other={forGuest} /> : null}
+        {guestLook ? <GuestMenu other={!ownSignIn} /> : null}
         {/* Its texts come with the profile, so the frame does not wait for them. */}
         {me.data?.statisticsConsentQuestionPending ? (
           <Suspense fallback={null}>

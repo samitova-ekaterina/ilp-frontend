@@ -97,6 +97,25 @@ export function showTheChange(client: QueryClient): Promise<MeResponse | null | 
   return askWhoAmIAnew(client).catch(() => undefined);
 }
 
+// After a change that may have ended the session of this tab: that nobody is signed in now is no news to tell.
+// A failure of the question leaves the user as known, and the page says only what it knows.
+export async function askWhetherStillSignedIn(
+  client: QueryClient,
+): Promise<MeResponse | null | undefined> {
+  await client.cancelQueries({ queryKey: ME_KEY });
+  try {
+    const me = await request<MeResponse>('/api/v1/users/me');
+    client.setQueryData(ME_KEY, me);
+    return me;
+  } catch (error) {
+    if (isApiError(error) && error.status === UNAUTHORIZED) {
+      forgetTheUser(client, { tellThatTheSessionEnded: false });
+      return null;
+    }
+    return undefined;
+  }
+}
+
 // Another tab has signed in or out: this tab forgets the user and asks anew, and its open page starts again.
 export async function askAfterAnotherTab(client: QueryClient): Promise<void> {
   const wasSignedIn = Boolean(client.getQueryData(ME_KEY));
