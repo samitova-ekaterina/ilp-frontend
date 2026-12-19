@@ -1,18 +1,41 @@
-import { test as base, expect } from '@playwright/test';
-import type { FindAllResponse, MeResponse, Problem } from '../src/shared/models/api/index.ts';
+import { test as base, expect, type Page } from '@playwright/test';
+import type {
+  CountryResponse,
+  FindAllResponse,
+  MeResponse,
+  PolicyVersionResponse,
+  Problem,
+} from '../src/shared/models/api/index.ts';
 
 const languages: FindAllResponse = [
   { code: 'en', name: 'English' },
   { code: 'ru', name: 'Russian' },
 ];
 
-// A person with both roles may open every page, so a test of a page needs no person of its own.
+export const countries: CountryResponse[] = [
+  { code: 'LT', consentAge: 14, name: 'Lithuania' },
+  { code: 'PL', consentAge: 16, name: 'Poland' },
+];
+
+// Long enough to scroll in its box on a phone and on a computer.
+export const policy: PolicyVersionResponse = {
+  versionNumber: '1.1',
+  effectiveFrom: '2026-12-10',
+  policyText: Array.from(
+    { length: 8 },
+    (_, index) => `${index + 1}. A section of the terms of use and of the personal data policy.`,
+  ).join('\n\n'),
+};
+
+// A user with both roles may open every page, so a test of a page needs no user of its own.
 export const teacherAndLearner: MeResponse = {
   displayName: 'Anna Kowalska',
   email: 'both@example.com',
+  ageGroup: 'adult',
   emailConfirmed: true,
   interfaceLanguage: 'en',
   roles: ['teacher', 'learner'],
+  statisticsConsent: false,
   statisticsConsentQuestionPending: false,
   timeZone: 'Europe/Vilnius',
 };
@@ -30,26 +53,32 @@ const nobodySignedIn: Problem = {
 };
 
 type Fixtures = {
-  // Who has signed in: a test or a group of tests names another person with test.use({ person }).
-  person: MeResponse | null;
+  // Who has signed in: a test or a group of tests names another user with test.use({ user }).
+  user: MeResponse | null;
   preparedServer: void;
 };
 
 // The repository holds no server, so the tests answer the requests of the application themselves.
 export const test = base.extend<Fixtures>({
-  person: [teacherAndLearner, { option: true }],
+  user: [teacherAndLearner, { option: true }],
   preparedServer: [
-    async ({ page, person }, use) => {
+    async ({ page, user }, use) => {
       const unprepared: string[] = [];
       await page.route('**/api/**', (route) => {
         unprepared.push(route.request().url());
         return route.abort();
       });
       await page.route('**/api/v1/languages', (route) => route.fulfill({ json: languages }));
+      // A learner without learning links: a test of the links prepares its own answer after this one.
+      await page.route('**/api/v1/learning-links', (route) => route.fulfill({ json: [] }));
+      await page.route('**/api/v1/countries', (route) => route.fulfill({ json: countries }));
+      await page.route('**/api/v1/policy-versions/current', (route) =>
+        route.fulfill({ json: policy }),
+      );
       await page.route('**/api/v1/users/me', (route) =>
-        person === GUEST
+        user === GUEST
           ? route.fulfill({ status: 401, json: nobodySignedIn })
-          : route.fulfill({ json: person }),
+          : route.fulfill({ json: user }),
       );
       await use();
       expect(unprepared, 'requests no test has prepared an answer for').toEqual([]);
@@ -60,7 +89,18 @@ export const test = base.extend<Fixtures>({
 
 export { expect };
 
-export const GUEST_PAGES = [{ path: '/sign-in', heading: 'Sign in' }] as const;
+// The pages of the links from letters open for everyone: they are checked for a guest and for a signed-in user.
+const PAGES_FOR_EVERYONE = [
+  { path: '/password-reset', heading: 'New password' },
+  { path: '/email-confirmation', heading: 'E-mail confirmation' },
+] as const;
+
+export const GUEST_PAGES = [
+  { path: '/sign-in', heading: 'Sign in' },
+  { path: '/create-account', heading: 'Create account' },
+  { path: '/forgot-password', heading: 'Forgot password' },
+  ...PAGES_FOR_EVERYONE,
+] as const;
 
 export const PAGES = [
   { path: '/lessons', heading: 'Lessons' },
@@ -79,4 +119,18 @@ export const PAGES = [
   { path: '/today/tasks/4', heading: 'Task and answer result' },
   { path: '/level', heading: 'Level' },
   { path: '/profile', heading: 'Profile' },
+  { path: '/profile/name', heading: 'Name' },
+  { path: '/profile/language', heading: 'Language' },
+  { path: '/profile/time-zone', heading: 'Time zone' },
+  { path: '/profile/groups', heading: 'My groups' },
+  ...PAGES_FOR_EVERYONE,
 ] as const;
+
+// The real server gives the anti-forgery token with any answer; a changing request of a test needs it in the browser.
+export async function withTheToken(page: Page): Promise<void> {
+  await page
+    .context()
+    .addCookies([
+      { name: 'XSRF-TOKEN', value: 'token-of-the-prepared-server', url: 'http://localhost:4173' },
+    ]);
+}

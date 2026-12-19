@@ -4,7 +4,9 @@ import i18n from 'i18next';
 import { delay, http, HttpResponse } from 'msw';
 import { afterEach, expect, it } from 'vitest';
 import type { MeResponse } from '../shared/models/api';
+import { useCurrentRole } from '../shared/services/currentRole';
 import { request } from '../shared/services/request';
+import { useToasts } from '../shared/services/toasts';
 import { silenceTheErrorLog } from '../shared/testing/log';
 import {
   LANGUAGES_PATH,
@@ -23,8 +25,8 @@ import { router } from './router';
 
 const GUEST = null;
 
-async function openAppAt(path: string, person: MeResponse | null = teacherAndLearner) {
-  server.use(person === GUEST ? nobodySignedIn : signedInAs(person));
+async function openAppAt(path: string, user: MeResponse | null = teacherAndLearner) {
+  server.use(user === GUEST ? nobodySignedIn : signedInAs(user));
   await router.navigate(path);
   render(<App />);
 }
@@ -56,6 +58,11 @@ it.each([
   ['/today/tasks/4', 'Task and answer result'],
   ['/level', 'Level'],
   ['/profile', 'Profile'],
+  ['/profile/name', 'Name'],
+  ['/profile/password', 'Change password'],
+  ['/profile/language', 'Language'],
+  ['/profile/time-zone', 'Time zone'],
+  ['/profile/groups', 'My groups'],
 ])('opens at the address %s the page with the heading "%s"', async (path, heading) => {
   await openAppAt(path);
 
@@ -67,20 +74,12 @@ it.each([
 
 it.each([
   ['/lessons', 'teacher', 'en', 'Lessons'],
-  ['/students', 'teacher', 'en', 'Students'],
-  ['/library', 'teacher', 'en', 'Library'],
   ['/profile', 'teacher', 'en', 'Profile'],
   ['/today', 'learner', 'en', 'Today'],
-  ['/library', 'learner', 'en', 'Library'],
-  ['/level', 'learner', 'en', 'Level'],
   ['/profile', 'learner', 'en', 'Profile'],
   ['/lessons', 'teacher', 'ru', 'Занятия'],
-  ['/students', 'teacher', 'ru', 'Ученики'],
-  ['/library', 'teacher', 'ru', 'Полка'],
   ['/profile', 'teacher', 'ru', 'Профиль'],
   ['/today', 'learner', 'ru', 'Сегодня'],
-  ['/library', 'learner', 'ru', 'Полка'],
-  ['/level', 'learner', 'ru', 'Уровень'],
   ['/profile', 'learner', 'ru', 'Профиль'],
 ] as const)(
   'names the section %s of a user with the role %s in the language %s "%s" in the menu and in the heading',
@@ -98,6 +97,45 @@ it.each([
   },
 );
 
+it.each([
+  ['/students', teacher, 'Students'],
+  ['/library', learner, 'Полка'],
+  ['/level', learner, 'Уровень'],
+] as const)(
+  'opens the page %s by its address, though its section is not in the menu yet',
+  async (path, user, name) => {
+    await openAppAt(path, user);
+
+    const heading = await screen.findByRole('heading', { level: 1, name });
+    const menu = screen.getByRole('navigation');
+
+    expect(heading).toBeVisible();
+    expect(within(menu).queryByRole('link', { name })).not.toBeInTheDocument();
+  },
+);
+
+it('opens the correction of the e-mail to a user whose address is not confirmed', async () => {
+  await openAppAt('/profile/email', { ...teacherAndLearner, emailConfirmed: false });
+
+  expect(await screen.findByRole('heading', { level: 1, name: 'E-mail' })).toBeVisible();
+});
+
+it('opens for a user with both roles the section of the last time on the device', async () => {
+  useCurrentRole.setState({ role: 'learner', section: '/profile' });
+
+  await openAppAt('/sign-in');
+
+  expect(await screen.findByRole('heading', { level: 1, name: 'Profile' })).toBeVisible();
+  expect(address()).toBe('/profile');
+});
+
+it('opens for a user with both roles the lessons on a new device', async () => {
+  await openAppAt('/sign-in');
+
+  expect(await screen.findByRole('heading', { level: 1, name: 'Lessons' })).toBeVisible();
+  expect(address()).toBe('/lessons');
+});
+
 it('opens the sign-in page for a guest, without an address to return to', async () => {
   await openAppAt('/sign-in', GUEST);
 
@@ -106,6 +144,40 @@ it('opens the sign-in page for a guest, without an address to return to', async 
   expect(title).toBeVisible();
   expect(document.title).toBe('Sign in - ILP');
   expect(address()).toBe('/sign-in');
+});
+
+it('opens the page of a new account for a guest', async () => {
+  await openAppAt('/create-account', GUEST);
+
+  expect(await screen.findByRole('heading', { level: 1, name: 'Create account' })).toBeVisible();
+  expect(address()).toBe('/create-account');
+});
+
+it.each([
+  ['/forgot-password', 'Forgot password'],
+  ['/password-reset', 'New password'],
+  ['/email-confirmation', 'E-mail confirmation'],
+])('opens %s for a guest', async (path, name) => {
+  await openAppAt(path, GUEST);
+
+  expect(await screen.findByRole('heading', { level: 1, name })).toBeVisible();
+  expect(address()).toBe(path);
+});
+
+it.each([
+  ['/password-reset', 'New password'],
+  ['/email-confirmation', 'E-mail confirmation'],
+])('opens %s for a signed-in user too', async (path, name) => {
+  await openAppAt(path, teacher);
+
+  expect(await screen.findByRole('heading', { level: 1, name })).toBeVisible();
+  expect(address()).toBe(path);
+});
+
+it('sends a user who is signed in from the page of a new account to the home page', async () => {
+  await openAppAt('/create-account', teacher);
+
+  expect(await screen.findByRole('heading', { level: 1, name: 'Lessons' })).toBeVisible();
 });
 
 it('opens the sign-in page for a guest at the address of the application itself', async () => {
@@ -119,11 +191,11 @@ it('opens the sign-in page for a guest at the address of the application itself'
 
 it.each([
   ['a teacher', teacher, 'Lessons', '/lessons'],
-  ['a person with both roles', teacherAndLearner, 'Lessons', '/lessons'],
+  ['a user with both roles', teacherAndLearner, 'Lessons', '/lessons'],
 ])(
   'opens the home page for %s at the address of the application itself',
-  async (_, person, heading, home) => {
-    await openAppAt('/', person);
+  async (_, user, heading, home) => {
+    await openAppAt('/', user);
 
     expect(await screen.findByRole('heading', { level: 1, name: heading })).toBeVisible();
     expect(address()).toBe(home);
@@ -135,10 +207,10 @@ it('sends a guest from a closed page to the sign-in page and remembers the page'
 
   expect(await screen.findByRole('heading', { level: 1, name: 'Sign in' })).toBeVisible();
   expect(address()).toBe('/sign-in?from=%2Flibrary%2Fupload%3Flevel%3DA2');
-  expect(screen.queryByRole('navigation')).not.toBeInTheDocument();
+  expect(screen.queryByRole('navigation', { name: 'Sections' })).not.toBeInTheDocument();
 });
 
-it('returns a person who is signed in from the sign-in page to the remembered page', async () => {
+it('returns a user who is signed in from the sign-in page to the remembered page', async () => {
   await openAppAt('/sign-in?from=%2Flibrary%2Fupload%3Flevel%3DA2', teacher);
 
   expect(await screen.findByRole('heading', { level: 1, name: 'Material upload' })).toBeVisible();
@@ -213,7 +285,9 @@ it('says that the page did not open when the server cannot tell who has signed i
   render(<App />);
 
   const message = await screen.findByText('This page failed to open');
-  expect(message.closest('[role="alert"]')).toHaveTextContent('Reload the page.');
+  expect(message.closest('[role="alert"]')).toHaveTextContent('It did not work.');
+  expect(screen.getByRole('button', { name: 'Try again' })).toBeVisible();
+  expect(useToasts.getState().toasts).toEqual([]);
   expect(screen.queryByRole('navigation')).not.toBeInTheDocument();
 });
 
@@ -240,7 +314,7 @@ it('opens the sign-in page with a message when the session ends in the middle of
   );
 });
 
-it('opens the sign-in page with a message when the server stops knowing the person', async () => {
+it('opens the sign-in page with a message when the server stops knowing the user', async () => {
   await openAppAt('/library/upload', teacher);
   await screen.findByRole('heading', { level: 1, name: 'Material upload' });
   server.use(nobodySignedIn);
@@ -254,27 +328,25 @@ it('opens the sign-in page with a message when the server stops knowing the pers
   );
 });
 
-it('shows the sign-in page without the menu and with the choice of the other language', async () => {
+it('shows the sign-in page with the menu of a guest instead of the sections and with the choice of the other language', async () => {
   await openAppAt('/sign-in', GUEST);
 
   const russian = await screen.findByRole('button', { name: 'Русский' });
 
   expect(russian).toHaveAttribute('lang', 'ru');
-  expect(screen.queryByRole('navigation')).not.toBeInTheDocument();
+  expect(screen.queryByRole('navigation', { name: 'Sections' })).not.toBeInTheDocument();
+  expect(screen.getByRole('navigation', { name: 'Account' })).toBeVisible();
 });
 
-it('opens the section a person has chosen in the menu', async () => {
+it('opens the section a user has chosen in the menu', async () => {
   const user = userEvent.setup();
   await openAppAt('/lessons');
   const menu = await screen.findByRole('navigation', { name: 'Sections' });
-  const students = within(menu)
-    .getAllByRole('link')
-    .find((link) => link.getAttribute('href') === '/students');
 
-  await user.click(students!);
+  await user.click(within(menu).getByRole('link', { name: 'Profile' }));
 
-  expect(await screen.findByRole('heading', { level: 1, name: 'Students' })).toBeVisible();
-  expect(router.state.location.pathname).toBe('/students');
+  expect(await screen.findByRole('heading', { level: 1, name: 'Profile' })).toBeVisible();
+  expect(router.state.location.pathname).toBe('/profile');
 });
 
 it('says that nothing is found at an unknown address and keeps the menu', async () => {
@@ -286,7 +358,7 @@ it('says that nothing is found at an unknown address and keeps the menu', async 
   expect(screen.getByRole('navigation', { name: 'Sections' })).toBeVisible();
 });
 
-it('lets a person skip the menu and go straight to the content', async () => {
+it('lets a user skip the menu and go straight to the content', async () => {
   await openAppAt('/lessons');
 
   const skip = await screen.findByRole('link', { name: 'Skip to content' });
@@ -315,11 +387,11 @@ it('keeps the sign-in page and shows the spare message when the list of language
   await openAppAt('/sign-in', GUEST);
 
   expect(await screen.findByText('It did not work.')).toBeVisible();
-  expect(screen.getByRole('heading', { level: 1, name: 'Sign in' })).toBeVisible();
+  expect(await screen.findByRole('heading', { level: 1, name: 'Sign in' })).toBeVisible();
   expect(screen.queryByRole('button', { name: 'Русский' })).not.toBeInTheDocument();
 });
 
-it('shows a message a person can close', async () => {
+it('shows a message a user can close', async () => {
   silenceTheErrorLog();
   const user = userEvent.setup();
   server.use(

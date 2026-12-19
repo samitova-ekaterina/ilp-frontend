@@ -27,7 +27,7 @@ for (const { path, heading } of PAGES) {
 }
 
 test.describe('a guest', () => {
-  test.use({ person: GUEST });
+  test.use({ user: GUEST });
 
   for (const { path, heading } of GUEST_PAGES) {
     checkThePage(path, heading);

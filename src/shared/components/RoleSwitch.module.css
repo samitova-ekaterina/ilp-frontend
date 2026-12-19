@@ -1,0 +1,14 @@
+/* The icons stand close, as on the frames: only the slash is between them. */
+.icons {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: var(--space-2);
+}
+
+.slash {
+  color: var(--color-border);
+  font-size: var(--font-size-divider);
+  font-weight: var(--font-weight-light);
+  line-height: var(--line-height-title);
+}

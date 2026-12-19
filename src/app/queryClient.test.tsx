@@ -1,13 +1,19 @@
-import { MutationObserver, QueryClientProvider, useQuery } from '@tanstack/react-query';
-import { cleanup, render, screen } from '@testing-library/react';
+import {
+  MutationObserver,
+  QueryClientProvider,
+  useMutation,
+  useQuery,
+} from '@tanstack/react-query';
+import { act, cleanup, render, renderHook, screen } from '@testing-library/react';
 import { http, HttpResponse } from 'msw';
 import { Component, type ReactNode } from 'react';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
-import { ME_KEY } from '../shared/services/me';
+import { forgetTheUser, ME_KEY } from '../shared/services/me';
 import { request } from '../shared/services/request';
+import { aNewUserHasSignedIn } from '../shared/services/session';
 import { useToasts } from '../shared/services/toasts';
 import { silenceTheErrorLog } from '../shared/testing/log';
-import { problem, server, teacher } from '../shared/testing/server';
+import { learner, problem, server, teacher } from '../shared/testing/server';
 import { queryClient } from './queryClient';
 
 const PATH = '/api/v1/things';
@@ -56,13 +62,20 @@ function action(): Promise<unknown> {
   }).mutate();
 }
 
+function actionOfAForm(): Promise<unknown> {
+  return new MutationObserver(queryClient, {
+    mutationFn: () => request(PATH, { method: 'POST' }),
+    meta: { refusalShownByForm: true },
+  }).mutate();
+}
+
 function messages(): string[] {
   return useToasts
     .getState()
     .toasts.map((toast) => (toast.kind === 'error' ? toast.message : toast.text));
 }
 
-function theSignedInPerson(): unknown {
+function theSignedInUser(): unknown {
   return queryClient.getQueryData(ME_KEY);
 }
 
@@ -82,16 +95,16 @@ afterEach(() => {
 
 it.each([
   ['a request of a page', pageRequest],
-  ['an action of a person', action],
+  ['an action of a user', action],
 ])(
-  'forgets the person and tells that the session has ended when %s gets the answer 401',
+  'forgets the user and tells that the session has ended when %s gets the answer 401',
   async (_, ask) => {
     queryClient.setQueryData(ME_KEY, teacher);
     theServerAnswers(401, 'auth.unauthenticated');
 
     await untilItFails(ask());
 
-    expect(theSignedInPerson()).toBeNull();
+    expect(theSignedInUser()).toBeNull();
     expect(useToasts.getState().toasts).toMatchObject([
       {
         message: 'errors.unexpected',
@@ -108,7 +121,7 @@ it('takes the answer 401 the server has not described for the end of the session
 
   await untilItFails(pageRequest());
 
-  expect(theSignedInPerson()).toBeNull();
+  expect(theSignedInUser()).toBeNull();
   expect(useToasts.getState().toasts).toMatchObject([
     { refusal: { code: 'auth.unauthenticated' } },
   ]);
@@ -117,23 +130,23 @@ it('takes the answer 401 the server has not described for the end of the session
 it.each([
   ['nobody was signed in', null],
   ['it is not known yet who is signed in', undefined],
-])('shows no message about the session when the answer is 401 and %s', async (_, person) => {
-  queryClient.setQueryData(ME_KEY, person);
+])('shows no message about the session when the answer is 401 and %s', async (_, user) => {
+  queryClient.setQueryData(ME_KEY, user);
   theServerAnswers(401, 'auth.unauthenticated');
 
   await untilItFails(pageRequest());
 
-  expect(theSignedInPerson()).toBeNull();
+  expect(theSignedInUser()).toBeNull();
   expect(messages()).toEqual([]);
 });
 
-it('keeps the person when the answer 401 names another reason, and tells that reason', async () => {
+it('keeps the user when the answer 401 names another reason, and tells that reason', async () => {
   queryClient.setQueryData(ME_KEY, teacher);
   theServerAnswers(401, 'auth.invalid-credentials');
 
   await untilItFails(action());
 
-  expect(theSignedInPerson()).toEqual(teacher);
+  expect(theSignedInUser()).toEqual(teacher);
   expect(useToasts.getState().toasts).toMatchObject([
     { refusal: { code: 'auth.invalid-credentials' } },
   ]);
@@ -146,6 +159,22 @@ it('asks two more times when the server fails and then tells to try in a minute'
 
   expect(attempts).toBe(3);
   expect(messages()).toEqual(['errors.server']);
+  expect(useToasts.getState().toasts[0]).toMatchObject({ refusal: undefined });
+});
+
+it('tells nothing above the page when the page shows the failure of its request in place of itself', async () => {
+  theServerDoesNotAnswer();
+
+  await untilItFails(
+    queryClient.fetchQuery({
+      queryKey: ['shown'],
+      queryFn: () => request(PATH),
+      meta: { failureShownByThePage: true },
+    }),
+  );
+
+  expect(attempts).toBe(3);
+  expect(messages()).toEqual([]);
 });
 
 it('asks two more times when there is no answer and then tells about the connection', async () => {
@@ -188,18 +217,15 @@ it.each([
 it.each([
   [403, 'forbidden'],
   [404, 'not-found'],
-])(
-  'shows the spare message when an action of a person is refused with %i',
-  async (status, code) => {
-    theServerAnswers(status, code);
+])('shows the spare message when an action of a user is refused with %i', async (status, code) => {
+  theServerAnswers(status, code);
 
-    await untilItFails(action());
+  await untilItFails(action());
 
-    expect(messages()).toEqual(['errors.unexpected']);
-  },
-);
+  expect(messages()).toEqual(['errors.unexpected']);
+});
 
-it('keeps the reason of a refused action, so the person reads the text of that reason', async () => {
+it('keeps the reason of a refused action, so the user reads the text of that reason', async () => {
   theServerAnswers(403, 'auth.forbidden');
 
   await untilItFails(action());
@@ -248,7 +274,7 @@ it('shows the spare message without a reason when the server has not described t
   ]);
 });
 
-it('tells to try in a minute when the server fails during an action of a person', async () => {
+it('tells to try in a minute when the server fails during an action of a user', async () => {
   theServerAnswers(503, 'unavailable');
 
   await untilItFails(action());
@@ -333,4 +359,175 @@ it('keeps another refusal away from the page, so the page stays on the screen', 
   renderThings();
 
   expect(await screen.findByText('The part of the page shows the failure')).toBeVisible();
+});
+
+it.each([
+  [400, 'common.bad-request'],
+  [401, 'auth.invalid-credentials'],
+  [409, 'user.email-taken'],
+  [429, 'auth.too-many-attempts'],
+])(
+  'leaves the refusal %i to the form that shows it, and writes it to the log',
+  async (status, code) => {
+    theServerAnswers(status, code);
+
+    await untilItFails(actionOfAForm());
+
+    expect(messages()).toEqual([]);
+    expect(errorLog).toHaveBeenCalled();
+  },
+);
+
+it('still tells the end of the session when an action of a form gets it', async () => {
+  queryClient.setQueryData(ME_KEY, teacher);
+  theServerAnswers(401, 'auth.unauthenticated');
+
+  await untilItFails(actionOfAForm());
+
+  expect(theSignedInUser()).toBeNull();
+  expect(useToasts.getState().toasts).toMatchObject([
+    { refusal: { code: 'auth.unauthenticated' } },
+  ]);
+});
+
+it.each([
+  [500, 'common.internal-error', 'errors.server'],
+  [403, 'auth.forbidden', 'errors.unexpected'],
+])(
+  'tells the refusal %i of an action of a form, which the form does not show',
+  async (status, code, message) => {
+    theServerAnswers(status, code);
+
+    await untilItFails(actionOfAForm());
+
+    expect(messages()).toEqual([message]);
+  },
+);
+
+it('tells a lost connection during an action of a form', async () => {
+  theServerDoesNotAnswer();
+
+  await untilItFails(actionOfAForm());
+
+  expect(messages()).toEqual(['errors.network']);
+});
+
+it('tells the refusal 409 of an action that is not marked as shown by its form', async () => {
+  theServerAnswers(409, 'user.email-taken');
+
+  await untilItFails(action());
+
+  expect(messages()).toEqual(['errors.unexpected']);
+});
+
+// The server holds the first answer until the user has changed; a later attempt is answered at once.
+function theFirstAnswerIsHeldBack(first: () => Response, later: () => Response = first) {
+  let letItGo = () => {};
+  const held = new Promise<void>((resolve) => {
+    letItGo = resolve;
+  });
+  server.use(
+    http.all(PATH, async () => {
+      attempts += 1;
+      if (attempts === 1) {
+        await held;
+        return first();
+      }
+      return later();
+    }),
+  );
+  return letItGo;
+}
+
+async function untilAsked(times: number): Promise<void> {
+  while (attempts < times) {
+    await new Promise((resolve) => setImmediate(resolve));
+  }
+}
+
+// The user signs out and another one signs in on the same tab.
+function anotherUserSignsIn(): void {
+  forgetTheUser(queryClient, { tellThatTheSessionEnded: false });
+  aNewUserHasSignedIn();
+  queryClient.setQueryData(ME_KEY, learner);
+}
+
+it.each([
+  ['a request of a page', pageRequest],
+  ['an action of a user', action],
+])(
+  'keeps the next user and tells nothing when %s of the earlier user gets the answer 401 late',
+  async (_, ask) => {
+    queryClient.setQueryData(ME_KEY, teacher);
+    const letItGo = theFirstAnswerIsHeldBack(
+      () => HttpResponse.json(problem(401, 'auth.unauthenticated'), { status: 401 }),
+      () => HttpResponse.json(['a thing of the next user']),
+    );
+    const late = ask().catch(() => undefined);
+    await untilAsked(1);
+
+    anotherUserSignsIn();
+    letItGo();
+    await late;
+
+    expect(theSignedInUser()).toEqual(learner);
+    expect(messages()).toEqual([]);
+  },
+);
+
+it('still forgets the user when the answer 401 comes to a request of the user there is now', async () => {
+  queryClient.setQueryData(ME_KEY, teacher);
+  anotherUserSignsIn();
+  theServerAnswers(401, 'auth.unauthenticated');
+
+  await untilItFails(action());
+
+  expect(theSignedInUser()).toBeNull();
+  expect(useToasts.getState().toasts).toMatchObject([
+    { refusal: { code: 'auth.unauthenticated' } },
+  ]);
+});
+
+it('asks again for a page of a guest whose answer came after the sign-in, now for the user there is', async () => {
+  queryClient.setQueryData(ME_KEY, null);
+  const letItGo = theFirstAnswerIsHeldBack(
+    () => HttpResponse.json(['the answer for the guest']),
+    () => HttpResponse.json(['the answer for the user']),
+  );
+  let answer: unknown;
+  const page = pageRequest().then((body) => (answer = body));
+  await untilAsked(1);
+
+  aNewUserHasSignedIn();
+  letItGo();
+  while (answer === undefined) {
+    await vi.advanceTimersByTimeAsync(PAUSE_BETWEEN_ATTEMPTS);
+  }
+  await page;
+
+  expect(answer).toEqual(['the answer for the user']);
+  expect(attempts).toBe(2);
+  expect(messages()).toEqual([]);
+});
+
+it('forgets an ended action that is on no screen at once, with what it sent', async () => {
+  server.use(http.all(PATH, () => new HttpResponse(null, { status: 204 })));
+  const { result, unmount } = renderHook(
+    () =>
+      useMutation({
+        mutationFn: (password: string) => request(PATH, { method: 'POST', body: password }),
+      }),
+    {
+      wrapper: ({ children }) => (
+        <QueryClientProvider client={queryClient}>{children}</QueryClientProvider>
+      ),
+    },
+  );
+  await act(() => result.current.mutateAsync('a long secret password'));
+  expect(queryClient.getMutationCache().getAll()).toHaveLength(1);
+
+  unmount();
+  await vi.advanceTimersByTimeAsync(1);
+
+  expect(queryClient.getMutationCache().getAll()).toEqual([]);
 });

@@ -61,3 +61,29 @@ it('does the action of an action row', async () => {
 
   expect(teach).toHaveBeenCalledOnce();
 });
+
+it('marks a line of information with a tick and keeps its word for a screen reader', () => {
+  render(
+    <SettingsList>
+      <SettingsInfo label="I teach" value="On" checkMark />
+    </SettingsList>,
+  );
+
+  const word = screen.getByText('On');
+  const row = word.closest('div');
+
+  expect(row).toHaveTextContent('I teach On');
+  expect(word.className).toMatch(/visuallyHidden/);
+  expect(row?.querySelector('svg')).toHaveAttribute('aria-hidden', 'true');
+});
+
+it('is a part of the page without a name when it is given none', () => {
+  render(
+    <SettingsList>
+      <SettingsInfo label="E-mail" value="liza@example.com" />
+    </SettingsList>,
+  );
+
+  expect(screen.queryByRole('region')).not.toBeInTheDocument();
+  expect(screen.getByText('liza@example.com').closest('section')).not.toHaveAttribute('aria-label');
+});

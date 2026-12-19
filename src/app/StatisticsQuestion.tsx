@@ -1,0 +1,34 @@
+import { useQuery, useQueryClient } from '@tanstack/react-query';
+import { useState } from 'react';
+import { useTranslation } from 'react-i18next';
+import { QuestionDialog } from '../shared/components/QuestionDialog';
+import { SwitchRow } from '../shared/components/SwitchRow';
+import { useMe } from '../shared/services/me';
+import { useGiveStatisticsConsent } from '../shared/services/statisticsConsent';
+
+// Kept with the data of the user, so Cancel holds until the user signs out and asks again at the next sign-in.
+const PUT_OFF_KEY = ['statistics-question-put-off'];
+
+// A user who has turned 18 is asked again about the statistics: the answer given as a minor no longer counts.
+export function StatisticsQuestion() {
+  const { t } = useTranslation(['profile', 'common']);
+  const client = useQueryClient();
+  const me = useMe();
+  const putOff = useQuery({ queryKey: PUT_OFF_KEY, queryFn: () => false, staleTime: Infinity });
+  const consent = useGiveStatisticsConsent();
+  const [on, setOn] = useState(false);
+  const open = me.data?.statisticsConsentQuestionPending === true && putOff.data === false;
+  return (
+    <QuestionDialog
+      open={open}
+      question={t('statisticsQuestion.title')}
+      consequence={t('statisticsQuestion.text')}
+      action={consent.isPending ? t('common:busy.save') : t('common:save')}
+      busy={consent.isPending}
+      onConfirm={() => consent.mutate(on)}
+      onCancel={() => client.setQueryData(PUT_OFF_KEY, true)}
+    >
+      <SwitchRow label={t('rows.statistics')} on={on} onChange={setOn} />
+    </QuestionDialog>
+  );
+}

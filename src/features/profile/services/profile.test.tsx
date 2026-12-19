@@ -1,0 +1,352 @@
+import { act, renderHook, waitFor } from '@testing-library/react';
+import i18n from 'i18next';
+import { http, HttpResponse } from 'msw';
+import { beforeAll, expect, it } from 'vitest';
+import { silenceTheErrorLog } from '../../../shared/testing/log';
+import { newRequests, withRequests } from '../../../shared/testing/render';
+import {
+  LEARNING_LINKS_PATH,
+  learner,
+  ME_PATH,
+  problem,
+  server,
+  teacher,
+} from '../../../shared/testing/server';
+import { useLearningLinks } from '../../../shared/services/learningLinks';
+import { useToasts } from '../../../shared/services/toasts';
+import { useGiveStatisticsConsent } from '../../../shared/services/statisticsConsent';
+import {
+  useChangePassword,
+  useChangeProfile,
+  useCorrectEmail,
+  useLeaveGroup,
+  useStartRole,
+} from './profile';
+
+const MEMBERSHIP_PATH = '/api/v1/groups/:id/membership';
+
+// The three changes of the account take different bodies; the tests send each its own.
+type Sending = () => { mutateAsync: (value: object) => Promise<void> };
+
+beforeAll(async () => {
+  await i18n.loadNamespaces('profile');
+});
+
+function doneTexts(): string[] {
+  return useToasts
+    .getState()
+    .toasts.flatMap((toast) => (toast.kind === 'done' ? [toast.text] : []));
+}
+
+it.each([
+  ['teaching', learner, ['learner', 'teacher'], 'You can teach now.'],
+  ['learning', teacher, ['teacher', 'learner'], 'You can learn now.'],
+] as const)(
+  'asks the server for the role of %s, asks "who am I" anew and says it is done',
+  async (kind, user, roles, done) => {
+    let asked: string | null = null;
+    server.use(
+      http.put(`/api/v1/users/me/${kind}`, ({ request }) => {
+        asked = new URL(request.url).pathname;
+        return new HttpResponse(null, { status: 204 });
+      }),
+      http.get(ME_PATH, () => HttpResponse.json({ ...user, roles })),
+    );
+    const requests = newRequests();
+    requests.setQueryData(['me'], user);
+    const { result } = renderHook(() => useStartRole(kind), {
+      wrapper: ({ children }) => withRequests(children, requests),
+    });
+
+    await act(() => result.current.mutateAsync());
+
+    expect(asked).toBe(`/api/v1/users/me/${kind}`);
+    expect(requests.getQueryData(['me'])).toEqual({ ...user, roles });
+    expect(doneTexts()).toEqual([done]);
+  },
+);
+
+it('says nothing is done when the server refuses the role', async () => {
+  silenceTheErrorLog();
+  server.use(http.put('/api/v1/users/me/teaching', () => new HttpResponse(null, { status: 500 })));
+  const { result } = renderHook(() => useStartRole('teaching'), {
+    wrapper: ({ children }) => withRequests(children),
+  });
+
+  await act(() => result.current.mutateAsync().catch(() => undefined));
+
+  await waitFor(() => expect(result.current.isError).toBe(true));
+  expect(doneTexts()).toEqual([]);
+});
+
+// Counts the lists of links asked after the first one, which the page of the groups shows.
+function prepareTheLinks() {
+  let asked = -1;
+  server.use(
+    http.get(LEARNING_LINKS_PATH, () => {
+      asked += 1;
+      return HttpResponse.json([]);
+    }),
+  );
+  return () => asked;
+}
+
+// The page of the groups watches the links, so a new list of them is asked at once.
+async function renderTheLeaving() {
+  const requests = newRequests();
+  requests.setQueryData(['me'], learner);
+  const view = renderHook(() => ({ leave: useLeaveGroup(), links: useLearningLinks() }), {
+    wrapper: ({ children }) => withRequests(children, requests),
+  });
+  await waitFor(() => expect(view.result.current.links.isSuccess).toBe(true));
+  return view;
+}
+
+it('leaves the group by its id, asks the links anew and says it is done', async () => {
+  let left: string | null = null;
+  server.use(
+    http.delete(MEMBERSHIP_PATH, ({ params }) => {
+      left = String(params.id);
+      return new HttpResponse(null, { status: 204 });
+    }),
+  );
+  const asked = prepareTheLinks();
+  const { result } = await renderTheLeaving();
+
+  await act(() => result.current.leave.mutateAsync('g-7 b'));
+
+  expect(left).toBe('g-7 b');
+  expect(asked()).toBe(1);
+  expect(doneTexts()).toEqual(['You left the group.']);
+});
+
+it('takes "not found" as done: the user is not in the group any more', async () => {
+  server.use(
+    http.delete(MEMBERSHIP_PATH, () =>
+      HttpResponse.json(problem(404, 'common.not-found'), { status: 404 }),
+    ),
+  );
+  const asked = prepareTheLinks();
+  const { result } = await renderTheLeaving();
+
+  await act(() => result.current.leave.mutateAsync('g-7'));
+
+  await waitFor(() => expect(result.current.leave.isSuccess).toBe(true));
+  expect(asked()).toBe(1);
+  expect(doneTexts()).toEqual(['You left the group.']);
+});
+
+it.each([
+  ['404 with another reason', 404, problem(404, 'common.other')],
+  ['404 without a reason', 404, null],
+  ['409 with the reason of "not found"', 409, problem(409, 'common.not-found')],
+  ['403', 403, problem(403, 'auth.forbidden')],
+  ['500', 500, null],
+])('reports %s as a failure and keeps the links', async (_, status, body) => {
+  silenceTheErrorLog();
+  server.use(
+    http.delete(MEMBERSHIP_PATH, () =>
+      body === null ? new HttpResponse(null, { status }) : HttpResponse.json(body, { status }),
+    ),
+  );
+  const asked = prepareTheLinks();
+  const { result } = await renderTheLeaving();
+
+  await act(() => result.current.leave.mutateAsync('g-7').catch(() => undefined));
+
+  await waitFor(() => expect(result.current.leave.error).toMatchObject({ status }));
+  expect(asked()).toBe(0);
+  expect(doneTexts()).toEqual([]);
+});
+
+it.each([
+  ['the name', { displayName: 'Liza' }],
+  ['the language', { interfaceLanguage: 'ru' }],
+  ['the time zone', { timeZone: 'Asia/Tokyo' }],
+])('sends a change of %s as JSON and asks "who am I" anew', async (_, change) => {
+  let sent: { method: string; type: string | null; body: unknown } | null = null;
+  let asked = 0;
+  server.use(
+    http.patch(ME_PATH, async ({ request }) => {
+      sent = {
+        method: request.method,
+        type: request.headers.get('Content-Type'),
+        body: await request.json(),
+      };
+      return new HttpResponse(null, { status: 204 });
+    }),
+    http.get(ME_PATH, () => {
+      asked += 1;
+      return HttpResponse.json({ ...learner, ...change });
+    }),
+  );
+  const requests = newRequests();
+  const { result } = renderHook(() => useChangeProfile(), {
+    wrapper: ({ children }) => withRequests(children, requests),
+  });
+
+  await act(() => result.current.mutateAsync(change));
+
+  expect(sent).toEqual({ method: 'PATCH', type: 'application/json', body: change });
+  expect(asked).toBe(1);
+  expect(requests.getQueryData(['me'])).toEqual({ ...learner, ...change });
+});
+
+it.each([
+  [
+    'the correction of the e-mail',
+    '/api/v1/users/me/email',
+    (() => useCorrectEmail()) as Sending,
+    { email: 'new@example.com', currentPassword: 'the old one' },
+  ],
+  [
+    'the change of the password',
+    '/api/v1/users/me/password',
+    (() => useChangePassword()) as Sending,
+    { currentPassword: 'the old one', password: 'a new long password' },
+  ],
+] as const)('sends %s with PUT as JSON and asks "who am I" anew', async (_, path, hook, body) => {
+  let sent: { type: string | null; body: unknown } | null = null;
+  let asked = 0;
+  server.use(
+    http.put(path, async ({ request }) => {
+      sent = { type: request.headers.get('Content-Type'), body: await request.json() };
+      return new HttpResponse(null, { status: 204 });
+    }),
+    http.get(ME_PATH, () => {
+      asked += 1;
+      return HttpResponse.json(learner);
+    }),
+  );
+  const { result } = renderHook(hook, { wrapper: ({ children }) => withRequests(children) });
+
+  await act(() => result.current.mutateAsync(body));
+
+  expect(sent).toEqual({ type: 'application/json', body });
+  expect(asked).toBe(1);
+});
+
+it.each([
+  ['the profile', (() => useChangeProfile()) as Sending],
+  ['the e-mail', (() => useCorrectEmail()) as Sending],
+  ['the password', (() => useChangePassword()) as Sending],
+])(
+  'marks a change of %s as shown by its form and asks nothing anew after a refusal',
+  async (_, hook) => {
+    silenceTheErrorLog();
+    let asked = 0;
+    server.use(
+      http.patch(ME_PATH, () =>
+        HttpResponse.json(problem(400, 'common.bad-request'), { status: 400 }),
+      ),
+      http.put('/api/v1/users/me/:what', () =>
+        HttpResponse.json(problem(400, 'common.bad-request'), { status: 400 }),
+      ),
+      http.get(ME_PATH, () => {
+        asked += 1;
+        return HttpResponse.json(learner);
+      }),
+    );
+    const requests = newRequests();
+    const { result } = renderHook(hook, {
+      wrapper: ({ children }) => withRequests(children, requests),
+    });
+
+    await act(() => result.current.mutateAsync({}).catch(() => undefined));
+
+    expect(requests.getMutationCache().getAll()[0]?.meta).toEqual({ refusalShownByForm: true });
+    expect(asked).toBe(0);
+  },
+);
+
+it('shows the saved name after two changes in a row, also when the first answer "who am I" comes last', async () => {
+  let letTheFirstAnswerGo = () => {};
+  const untilTheNameIsSaved = new Promise<void>((resolve) => {
+    letTheFirstAnswerGo = resolve;
+  });
+  let asked = 0;
+  server.use(
+    http.put('/api/v1/users/me/statistics-consent', () => new HttpResponse(null, { status: 204 })),
+    http.patch(ME_PATH, () => new HttpResponse(null, { status: 204 })),
+    http.get(ME_PATH, async () => {
+      asked += 1;
+      if (asked === 1) {
+        await untilTheNameIsSaved;
+        return HttpResponse.json({ ...learner, displayName: 'Anna' });
+      }
+      return HttpResponse.json({ ...learner, displayName: 'Zoe' });
+    }),
+  );
+  const requests = newRequests();
+  requests.setQueryData(['me'], { ...learner, displayName: 'Anna' });
+  const { result } = renderHook(
+    () => ({ statistics: useGiveStatisticsConsent(), profile: useChangeProfile() }),
+    { wrapper: ({ children }) => withRequests(children, requests) },
+  );
+  const statistics = result.current.statistics.mutateAsync(true);
+  await waitFor(() => expect(asked).toBe(1));
+
+  await act(() => result.current.profile.mutateAsync({ displayName: 'Zoe' }));
+  letTheFirstAnswerGo();
+  await act(() => statistics);
+
+  expect(requests.getQueryData(['me'])).toMatchObject({ displayName: 'Zoe' });
+});
+
+it.each([
+  ['the profile', () => useChangeProfile(), { displayName: 'Zoe' }, 'patch', ME_PATH],
+  [
+    'the e-mail',
+    () => useCorrectEmail(),
+    { email: 'zoe@example.com' },
+    'put',
+    '/api/v1/users/me/email',
+  ],
+  [
+    'the password',
+    () => useChangePassword(),
+    { currentPassword: 'an old password', newPassword: 'a new long password' },
+    'put',
+    '/api/v1/users/me/password',
+  ],
+] as const)(
+  'keeps a change of %s done when "who am I" fails after it, and leaves the failure to the frame',
+  async (_, hook, body, method, path) => {
+    silenceTheErrorLog();
+    server.use(
+      http[method](path, () => new HttpResponse(null, { status: 204 })),
+      http.get(ME_PATH, () =>
+        HttpResponse.json(problem(503, 'common.internal-error'), { status: 503 }),
+      ),
+    );
+    const requests = newRequests();
+    requests.setQueryData(['me'], learner);
+    const { result } = renderHook(() => (hook as Sending)(), {
+      wrapper: ({ children }) => withRequests(children, requests),
+    });
+
+    await act(() => result.current.mutateAsync(body));
+
+    expect(requests.getQueryState(['me'])?.status).toBe('error');
+  },
+);
+
+it('keeps a new role done when "who am I" fails after it', async () => {
+  silenceTheErrorLog();
+  server.use(
+    http.put('/api/v1/users/me/teaching', () => new HttpResponse(null, { status: 204 })),
+    http.get(ME_PATH, () =>
+      HttpResponse.json(problem(503, 'common.internal-error'), { status: 503 }),
+    ),
+  );
+  const requests = newRequests();
+  requests.setQueryData(['me'], learner);
+  const { result } = renderHook(() => useStartRole('teaching'), {
+    wrapper: ({ children }) => withRequests(children, requests),
+  });
+
+  await act(() => result.current.mutateAsync());
+
+  expect(doneTexts()).toEqual(['You can teach now.']);
+  expect(requests.getQueryState(['me'])?.status).toBe('error');
+});

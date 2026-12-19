@@ -5,6 +5,8 @@ import { expect, GUEST, test } from './app.ts';
 const MESSAGE_TOP = 20;
 const PAGE_PADDING = 40;
 const MESSAGE_WIDTH = 480;
+// The column of a guest on a computer is 400 px wide, as on the frame SignInDesktop.
+const COLUMN_WIDTH = 400;
 
 async function placesOnThePage(page: Page) {
   await page.goto('/lessons');
@@ -58,11 +60,28 @@ test.describe('a window 767 px wide, one pixel narrower than the boundary', () =
   });
 
   test.describe('a guest', () => {
-    test.use({ person: GUEST });
+    test.use({ user: GUEST });
 
-    test('keeps no height for a menu on a page without the menu', async ({ page }) => {
+    test('keeps for the menu of a guest at the bottom as much height as it takes', async ({
+      page,
+    }) => {
       await page.goto('/sign-in');
       await expect(page.getByRole('heading', { level: 1, name: 'Sign in' })).toBeVisible();
+      const menu = (await page.getByRole('navigation', { name: 'Account' }).boundingBox())!;
+
+      const kept = await heightKeptForTheMenu(page);
+
+      expect(kept).toBeCloseTo(menu.height, 0);
+      expect(menu.y + menu.height).toBeCloseTo(800, 0);
+    });
+
+    test('keeps no height for a menu on a page without any menu', async ({ page }) => {
+      await page.route('**/api/v1/users/me', (route) =>
+        route.fulfill({ status: 400, json: { code: 'common.bad-request', requestId: 'prepared' } }),
+      );
+      await page.goto('/lessons');
+      await expect(page.getByRole('button', { name: 'Try again' })).toBeVisible();
+      await expect(page.getByRole('navigation')).toHaveCount(0);
 
       const kept = await heightKeptForTheMenu(page);
 
@@ -104,7 +123,51 @@ test.describe('a computer 1280 px wide', () => {
   });
 
   test.describe('a guest', () => {
-    test.use({ person: GUEST });
+    test.use({ user: GUEST });
+
+    test('shows the sign-in form in one column in the middle of the window, as on the frame', async ({
+      page,
+    }) => {
+      await page.goto('/sign-in');
+      await expect(page.getByRole('heading', { level: 1, name: 'Sign in' })).toBeVisible();
+      const field = (await page.getByLabel('E-mail').locator('..').boundingBox())!;
+      const button = (await page.getByRole('button', { name: 'Sign in' }).boundingBox())!;
+      const other = (await page
+        .getByRole('navigation', { name: 'Account' })
+        .getByRole('link', { name: 'Create account' })
+        .filter({ visible: true })
+        .boundingBox())!;
+
+      expect(field.width).toBeCloseTo(COLUMN_WIDTH, 0);
+      expect(field.x).toBeCloseTo((1280 - COLUMN_WIDTH) / 2, 0);
+      expect(button.width).toBeCloseTo(COLUMN_WIDTH, 0);
+      expect(button.height).toBeCloseTo(52, 0);
+      expect(other.width).toBeCloseTo(COLUMN_WIDTH, 0);
+      expect(other.height).toBeCloseTo(48, 0);
+      expect(other.y - (button.y + button.height)).toBeCloseTo(16, 0);
+      await expect(
+        page.getByRole('navigation', { name: 'Account' }).getByRole('list'),
+      ).toBeHidden();
+    });
+
+    test('shows a page of a guest with no item in the menu in the same column, with a way back to the sign-in', async ({
+      page,
+    }) => {
+      await page.goto('/forgot-password');
+      await expect(page.getByRole('heading', { level: 1, name: 'Forgot password' })).toBeVisible();
+      const field = (await page.getByLabel('E-mail').locator('..').boundingBox())!;
+      const button = (await page.getByRole('button', { name: 'Send link' }).boundingBox())!;
+      const back = page
+        .getByRole('navigation', { name: 'Account' })
+        .getByRole('link', { name: 'Sign in' })
+        .filter({ visible: true });
+
+      expect(field.width).toBeCloseTo(COLUMN_WIDTH, 0);
+      expect(field.x).toBeCloseTo((1280 - COLUMN_WIDTH) / 2, 0);
+      expect(button.width).toBeCloseTo(COLUMN_WIDTH, 0);
+      expect(button.height).toBeCloseTo(52, 0);
+      await expect(back).toHaveAttribute('href', '/sign-in');
+    });
 
     test('shows a message at the top of a page without the menu', async ({ page }) => {
       const message = await theMessageOn(page, '/sign-in', 'Sign in');

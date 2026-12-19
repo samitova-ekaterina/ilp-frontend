@@ -1,0 +1,28 @@
+/* Back takes the row of the language above the heading, so the heading stands where it stands on the first screen. */
+.back {
+  display: flex;
+  margin-block: calc(-1 * (var(--space-16) + var(--control-height))) var(--space-16);
+}
+
+@media (min-width: 768px) {
+  .back {
+    margin-block: 0;
+  }
+}
+
+/* Under the box of the terms the lines with a checkbox start 4 lower, as on the frame RegisterAdultPhone. */
+.terms {
+  display: grid;
+  gap: var(--space-4);
+}
+
+.consents {
+  display: grid;
+}
+
+/* Under a taken e-mail: the two ways on, 8 apart and each as wide as its words. */
+.links {
+  display: flex;
+  flex-wrap: wrap;
+  column-gap: var(--space-24);
+}

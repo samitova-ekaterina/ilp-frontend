@@ -1,6 +1,7 @@
 import { renderHook, waitFor } from '@testing-library/react';
-import { http, HttpResponse } from 'msw';
-import { expect, it } from 'vitest';
+import { delay, http, HttpResponse } from 'msw';
+import { describe, expect, it } from 'vitest';
+import { silenceTheErrorLog } from '../testing/log';
 import { newRequests, withRequests } from '../testing/render';
 import {
   learner,
@@ -12,14 +13,25 @@ import {
   teacher,
   teacherAndLearner,
 } from '../testing/server';
-import { fetchMe, forgetThePerson, ME_KEY, rolesOf, useMe } from './me';
+import {
+  askAfterAnotherTab,
+  askWhetherStillSignedIn,
+  askWhoAmIAnew,
+  fetchMe,
+  forgetTheUser,
+  ME_KEY,
+  rolesOf,
+  showTheChange,
+  useMe,
+} from './me';
+import { AnswerOfAnEarlierSession, request, startAnotherSession } from './request';
 import { useToasts } from './toasts';
 
 function renderMe(requests = newRequests()) {
   return renderHook(() => useMe(), { wrapper: ({ children }) => withRequests(children, requests) });
 }
 
-it('gives the person the server names', async () => {
+it('gives the user the server names', async () => {
   server.use(signedInAs(teacher));
   const { result } = renderMe();
 
@@ -46,7 +58,7 @@ it('tells a guest nothing about a session', async () => {
   expect(useToasts.getState().toasts).toEqual([]);
 });
 
-it('tells a person that the session has ended when the server stops knowing the person', async () => {
+it('tells a user that the session has ended when the server stops knowing the user', async () => {
   server.use(signedInAs(teacher));
   const requests = newRequests();
   const { result } = renderMe(requests);
@@ -61,7 +73,7 @@ it('tells a person that the session has ended when the server stops knowing the 
   ]);
 });
 
-it('does not let an answer that was asked before the end of the session bring the person back', async () => {
+it('does not let an answer that was asked before the end of the session bring the user back', async () => {
   server.use(signedInAs(teacher));
   const requests = newRequests();
   const { result } = renderMe(requests);
@@ -81,7 +93,7 @@ it('does not let an answer that was asked before the end of the session bring th
   const lateAnswer = requests.refetchQueries({ queryKey: ['me'] });
   await waitFor(() => expect(asked).toBe(true));
 
-  forgetThePerson(requests);
+  forgetTheUser(requests);
   sendTheLateAnswer();
   await lateAnswer;
 
@@ -90,18 +102,18 @@ it('does not let an answer that was asked before the end of the session bring th
   expect(result.current.data).toBeNull();
 });
 
-it('tells nothing when a question that was withdrawn is answered 401 after the person has signed in again', async () => {
+it('neither tells nor asks again when a question that was withdrawn is answered 401 after the user has signed in again', async () => {
   const requests = newRequests();
   requests.setQueryData(ME_KEY, teacher);
   let sendTheLateAnswer = () => {};
-  const untilThePersonHasSignedInAgain = new Promise<void>((resolve) => {
+  const untilTheUserHasSignedInAgain = new Promise<void>((resolve) => {
     sendTheLateAnswer = resolve;
   });
-  let asked = false;
+  let asked = 0;
   server.use(
     http.get(ME_PATH, async () => {
-      asked = true;
-      await untilThePersonHasSignedInAgain;
+      asked += 1;
+      await untilTheUserHasSignedInAgain;
       return HttpResponse.json(problem(401, 'auth.unauthenticated'), { status: 401 });
     }),
   );
@@ -111,43 +123,115 @@ it('tells nothing when a question that was withdrawn is answered 401 after the p
     queryKey: ME_KEY,
     queryFn: (context) => (theQuestion = fetchMe(context)),
   });
-  await waitFor(() => expect(asked).toBe(true));
-  forgetThePerson(requests);
+  await waitFor(() => expect(asked).toBe(1));
+  forgetTheUser(requests);
   await withdrawn;
   useToasts.setState({ toasts: [] });
   requests.setQueryData(ME_KEY, teacher);
 
   sendTheLateAnswer();
-  await expect(theQuestion).rejects.toMatchObject({ status: 401 });
+  await expect(theQuestion).rejects.toBeInstanceOf(AnswerOfAnEarlierSession);
 
+  expect(asked).toBe(1);
   expect(useToasts.getState().toasts).toEqual([]);
   expect(requests.getQueryData(ME_KEY)).toEqual(teacher);
 });
 
-it('leaves the other requests that are on their way alone when it forgets the person', async () => {
+it('asks again when the answer "who am I" comes after the user has changed, and takes 401 then for nobody', async () => {
   const requests = newRequests();
-  requests.setQueryData(['me'], teacher);
+  let sendTheLateAnswer = () => {};
+  const untilTheUserHasChanged = new Promise<void>((resolve) => {
+    sendTheLateAnswer = resolve;
+  });
+  let asked = 0;
+  server.use(
+    http.get(ME_PATH, async () => {
+      asked += 1;
+      if (asked === 1) {
+        await untilTheUserHasChanged;
+        return HttpResponse.json(teacher);
+      }
+      return HttpResponse.json(problem(401, 'auth.unauthenticated'), { status: 401 });
+    }),
+  );
+  const question = requests.fetchQuery({ queryKey: ME_KEY, queryFn: fetchMe });
+  await waitFor(() => expect(asked).toBe(1));
+
+  startAnotherSession();
+  sendTheLateAnswer();
+
+  await expect(question).resolves.toBeNull();
+  expect(useToasts.getState().toasts).toEqual([]);
+});
+
+it('asks again when the answer "who am I" comes after the user has changed in this tab', async () => {
+  const requests = newRequests();
+  let sendTheLateAnswer = () => {};
+  const untilTheUserHasChanged = new Promise<void>((resolve) => {
+    sendTheLateAnswer = resolve;
+  });
+  let asked = 0;
+  server.use(
+    http.get(ME_PATH, async () => {
+      asked += 1;
+      if (asked === 1) {
+        await untilTheUserHasChanged;
+        return HttpResponse.json(teacher);
+      }
+      return HttpResponse.json(learner);
+    }),
+  );
+  const question = requests.fetchQuery({ queryKey: ME_KEY, queryFn: fetchMe });
+  await waitFor(() => expect(asked).toBe(1));
+
+  startAnotherSession();
+  sendTheLateAnswer();
+
+  await expect(question).resolves.toEqual(learner);
+  expect(asked).toBe(2);
+});
+
+it('forgets a request whose key only starts with "me": its answer does not reach the next user', async () => {
+  const requests = newRequests();
+  requests.setQueryData(ME_KEY, teacher);
   let sendTheAnswer: (answer: string) => void = () => {};
   const untilAnswered = new Promise<string>((resolve) => {
     sendTheAnswer = resolve;
   });
-  const other = requests.fetchQuery({
+  const preferences = requests.fetchQuery({
     queryKey: ['me', 'preferences'],
     queryFn: () => untilAnswered,
   });
 
-  forgetThePerson(requests);
-  sendTheAnswer('the answer');
+  forgetTheUser(requests);
+  sendTheAnswer('the preferences of the teacher');
 
-  await expect(other).resolves.toBe('the answer');
+  await expect(preferences).rejects.toBeDefined();
+  expect(requests.getQueryData(['me', 'preferences'])).toBeUndefined();
 });
 
-it('forgets a person once: the message about the session is shown one time', () => {
+it('leaves the list of languages on its way alone when it forgets the user', async () => {
+  const requests = newRequests();
+  requests.setQueryData(ME_KEY, teacher);
+  let sendTheAnswer: (answer: string) => void = () => {};
+  const untilAnswered = new Promise<string>((resolve) => {
+    sendTheAnswer = resolve;
+  });
+  const list = requests.fetchQuery({ queryKey: ['languages'], queryFn: () => untilAnswered });
+
+  forgetTheUser(requests);
+  sendTheAnswer('the list');
+
+  await expect(list).resolves.toBe('the list');
+  expect(requests.getQueryData(['languages'])).toBe('the list');
+});
+
+it('forgets a user once: the message about the session is shown one time', () => {
   const requests = newRequests();
   requests.setQueryData(['me'], teacher);
 
-  forgetThePerson(requests);
-  forgetThePerson(requests);
+  forgetTheUser(requests);
+  forgetTheUser(requests);
 
   expect(requests.getQueryData(['me'])).toBeNull();
   expect(useToasts.getState().toasts).toHaveLength(1);
@@ -173,7 +257,7 @@ it('reports a failure that is not an answer of the server as it is', async () =>
   expect(result.current.error).toBeInstanceOf(SyntaxError);
 });
 
-it('keeps the person in the store of requests under the name "me" and asks the server once', async () => {
+it('keeps the user in the store of requests under the name "me" and asks the server once', async () => {
   let asked = 0;
   server.use(
     http.get(ME_PATH, () => {
@@ -195,15 +279,351 @@ it('keeps the person in the store of requests under the name "me" and asks the s
 it.each([
   ['a teacher', teacher, ['teacher']],
   ['a learner', learner, ['learner']],
-  ['a person with both roles', teacherAndLearner, ['teacher', 'learner']],
+  ['a user with both roles', teacherAndLearner, ['teacher', 'learner']],
   ['roles in another order', { ...teacher, roles: ['learner', 'teacher'] }, ['teacher', 'learner']],
   [
     'a role the application does not know',
     { ...teacher, roles: ['auditor', 'learner'] },
     ['learner'],
   ],
-])('reads the roles of %s', (_, person, roles) => {
-  const read = rolesOf(person);
+])('reads the roles of %s', (_, user, roles) => {
+  const read = rolesOf(user);
 
   expect(read).toEqual(roles);
+});
+
+it('forgets at the end of the session what was received for the user and keeps the list of languages', () => {
+  const requests = newRequests();
+  requests.setQueryData(['me'], teacher);
+  requests.setQueryData(['languages'], [{ code: 'en', name: 'English' }]);
+  requests.setQueryData(['groups'], ['a group of the teacher']);
+  requests.setQueryData(['groups', 7], { name: 'B1 evening' });
+
+  forgetTheUser(requests);
+
+  expect(requests.getQueryData(['groups'])).toBeUndefined();
+  expect(requests.getQueryData(['groups', 7])).toBeUndefined();
+  expect(requests.getQueryData(['languages'])).toEqual([{ code: 'en', name: 'English' }]);
+  expect(requests.getQueryData(['me'])).toBeNull();
+});
+
+it('tells nothing about the session when the user signs out', () => {
+  const requests = newRequests();
+  requests.setQueryData(['me'], teacher);
+  requests.setQueryData(['groups'], ['a group of the teacher']);
+
+  forgetTheUser(requests, { tellThatTheSessionEnded: false });
+
+  expect(requests.getQueryData(['me'])).toBeNull();
+  expect(requests.getQueryData(['groups'])).toBeUndefined();
+  expect(useToasts.getState().toasts).toEqual([]);
+});
+
+it('forgets what was received for the user when the server stops knowing the user', async () => {
+  server.use(signedInAs(teacher));
+  const requests = newRequests();
+  const { result } = renderMe(requests);
+  await waitFor(() => expect(result.current.data).toEqual(teacher));
+  requests.setQueryData(['groups'], ['a group of the teacher']);
+  requests.setQueryData(['languages'], [{ code: 'en', name: 'English' }]);
+  server.use(nobodySignedIn);
+
+  await requests.refetchQueries({ queryKey: ['me'] });
+
+  await waitFor(() => expect(result.current.data).toBeNull());
+  expect(requests.getQueryData(['groups'])).toBeUndefined();
+  expect(requests.getQueryData(['languages'])).toEqual([{ code: 'en', name: 'English' }]);
+});
+
+it('keeps nothing a form has sent, a password too, once the user is forgotten', async () => {
+  const requests = newRequests();
+  requests.setQueryData(ME_KEY, teacher);
+  const signIn = requests.getMutationCache().build(requests, {
+    mutationFn: (form: { email: string; password: string }) => Promise.resolve(form),
+  });
+  await signIn.execute({ email: 'teacher@example.com', password: 'a long secret password' });
+  requests.getMutationCache().build(requests, { mutationFn: () => Promise.resolve() });
+
+  forgetTheUser(requests, { tellThatTheSessionEnded: false });
+
+  expect(requests.getMutationCache().getAll()).toEqual([]);
+});
+
+it('keeps an action on its way until it ends', async () => {
+  const requests = newRequests();
+  requests.setQueryData(ME_KEY, teacher);
+  let end = () => {};
+  const action = requests.getMutationCache().build(requests, {
+    mutationFn: () => new Promise<void>((resolve) => (end = resolve)),
+  });
+  const ending = action.execute(undefined);
+  await waitFor(() => expect(action.state.status).toBe('pending'));
+
+  forgetTheUser(requests);
+
+  expect(requests.getMutationCache().getAll()).toEqual([action]);
+  end();
+  await ending;
+});
+
+it('forgets what was sent when the server stops knowing the user', async () => {
+  server.use(signedInAs(teacher));
+  const requests = newRequests();
+  const { result } = renderMe(requests);
+  await waitFor(() => expect(result.current.data).toEqual(teacher));
+  await requests
+    .getMutationCache()
+    .build(requests, { mutationFn: (email: string) => Promise.resolve(email) })
+    .execute('teacher@example.com');
+  server.use(nobodySignedIn);
+
+  await requests.refetchQueries({ queryKey: ['me'] });
+
+  await waitFor(() => expect(result.current.data).toBeNull());
+  expect(requests.getMutationCache().getAll()).toEqual([]);
+});
+
+describe('after a sign-in or a sign-out in another tab', () => {
+  it('forgets the user, asks anew and keeps the new user and the list of languages', async () => {
+    const requests = newRequests();
+    requests.setQueryData(ME_KEY, teacher);
+    requests.setQueryData(['groups'], ['a group of the teacher']);
+    requests.setQueryData(['languages'], [{ code: 'en', name: 'English' }]);
+    server.use(signedInAs(learner));
+
+    await askAfterAnotherTab(requests);
+
+    expect(requests.getQueryData(ME_KEY)).toEqual(learner);
+    expect(requests.getQueryData(['groups'])).toBeUndefined();
+    expect(requests.getQueryData(['languages'])).toEqual([{ code: 'en', name: 'English' }]);
+    expect(useToasts.getState().toasts).toEqual([]);
+  });
+
+  it('tells a user who was signed in that the session has ended when nobody is signed in now', async () => {
+    const requests = newRequests();
+    requests.setQueryData(ME_KEY, teacher);
+    server.use(nobodySignedIn);
+
+    await askAfterAnotherTab(requests);
+
+    expect(requests.getQueryData(ME_KEY)).toBeNull();
+    expect(useToasts.getState().toasts).toMatchObject([
+      {
+        message: 'errors.unexpected',
+        refusal: { code: 'auth.unauthenticated', waitSeconds: null },
+      },
+    ]);
+  });
+
+  it('tells a guest nothing', async () => {
+    const requests = newRequests();
+    requests.setQueryData(ME_KEY, null);
+    server.use(nobodySignedIn);
+
+    await askAfterAnotherTab(requests);
+
+    expect(requests.getQueryData(ME_KEY)).toBeNull();
+    expect(useToasts.getState().toasts).toEqual([]);
+  });
+
+  it('does not use the answer to another request asked before the change', async () => {
+    const requests = newRequests();
+    requests.setQueryData(ME_KEY, teacher);
+    let letItGo = () => {};
+    const untilTheChange = new Promise<void>((resolve) => {
+      letItGo = resolve;
+    });
+    let asked = false;
+    server.use(
+      signedInAs(learner),
+      http.put('/api/v1/users/me/statistics-consent', async () => {
+        asked = true;
+        await untilTheChange;
+        return HttpResponse.json(problem(401, 'auth.unauthenticated'), { status: 401 });
+      }),
+    );
+    document.cookie = 'XSRF-TOKEN=token';
+    const earlier = request('/api/v1/users/me/statistics-consent', { method: 'PUT' }).catch(
+      (error: unknown) => error,
+    );
+    await waitFor(() => expect(asked).toBe(true));
+
+    await askAfterAnotherTab(requests);
+    letItGo();
+
+    await expect(earlier).resolves.toBeInstanceOf(AnswerOfAnEarlierSession);
+  });
+
+  it('does not use an answer asked before the change', async () => {
+    const requests = newRequests();
+    requests.setQueryData(ME_KEY, teacher);
+    let sendTheLateAnswer = () => {};
+    const untilTheChange = new Promise<void>((resolve) => {
+      sendTheLateAnswer = resolve;
+    });
+    let asked = 0;
+    server.use(
+      http.get(ME_PATH, async () => {
+        asked += 1;
+        if (asked === 1) {
+          await untilTheChange;
+          return HttpResponse.json(teacher);
+        }
+        return HttpResponse.json(learner);
+      }),
+    );
+    const late = requests
+      .fetchQuery({ queryKey: ME_KEY, queryFn: fetchMe, staleTime: 0 })
+      .catch(() => undefined);
+    await waitFor(() => expect(asked).toBe(1));
+
+    const asking = askAfterAnotherTab(requests);
+    sendTheLateAnswer();
+    await asking;
+    await late;
+
+    expect(requests.getQueryData(ME_KEY)).toEqual(learner);
+  });
+});
+
+it('leaves a failure of the new question to the frame and tells nothing about the session', async () => {
+  const requests = newRequests();
+  requests.setQueryData(ME_KEY, teacher);
+  server.use(
+    http.get(ME_PATH, () =>
+      HttpResponse.json(problem(503, 'common.internal-error'), { status: 503 }),
+    ),
+  );
+
+  await expect(askAfterAnotherTab(requests)).resolves.toBeUndefined();
+
+  expect(requests.getQueryState(ME_KEY)?.status).toBe('error');
+  expect(useToasts.getState().toasts).toEqual([]);
+});
+
+describe('asking "who am I" anew after a change', () => {
+  it('does not take an answer already on its way, asked before the change', async () => {
+    let letTheOldAnswerGo = () => {};
+    const untilTheChange = new Promise<void>((resolve) => {
+      letTheOldAnswerGo = resolve;
+    });
+    let asked = 0;
+    server.use(
+      http.get(ME_PATH, async () => {
+        asked += 1;
+        if (asked === 1) {
+          await untilTheChange;
+          return HttpResponse.json(teacher);
+        }
+        return HttpResponse.json({ ...teacher, displayName: 'Zoe' });
+      }),
+    );
+    const requests = newRequests();
+    const old = requests
+      .fetchQuery({ queryKey: ME_KEY, queryFn: fetchMe, staleTime: 0 })
+      .catch(() => undefined);
+    await waitFor(() => expect(asked).toBe(1));
+
+    const fresh = await askWhoAmIAnew(requests);
+    letTheOldAnswerGo();
+    await old;
+
+    expect(fresh).toMatchObject({ displayName: 'Zoe' });
+    expect(requests.getQueryData(ME_KEY)).toMatchObject({ displayName: 'Zoe' });
+  });
+
+  it('gives a change whose question the next change has withdrawn the answer of the next one, without withdrawing it in turn', async () => {
+    let asked = 0;
+    server.use(
+      http.get(ME_PATH, async () => {
+        asked += 1;
+        const answer = asked;
+        await delay(300);
+        return HttpResponse.json({ ...teacher, displayName: `Answer ${answer}` });
+      }),
+    );
+    const requests = newRequests();
+    const first = askWhoAmIAnew(requests);
+    await waitFor(() => expect(asked).toBe(1));
+
+    const answers = await Promise.all([first, askWhoAmIAnew(requests)]);
+
+    expect(answers).toMatchObject([{ displayName: 'Answer 2' }, { displayName: 'Answer 2' }]);
+    expect(asked).toBe(2);
+  });
+
+  it('withdraws only the question "who am I", not a request of another page on its way', async () => {
+    let sendTheList: (list: string) => void = () => {};
+    const untilSent = new Promise<string>((resolve) => {
+      sendTheList = resolve;
+    });
+    server.use(signedInAs(teacher));
+    const requests = newRequests();
+    const list = requests.fetchQuery({ queryKey: ['languages'], queryFn: () => untilSent });
+
+    await askWhoAmIAnew(requests);
+    sendTheList('the list');
+
+    await expect(list).resolves.toBe('the list');
+  });
+
+  it('passes a failure of the question on', async () => {
+    silenceTheErrorLog();
+    server.use(
+      http.get(ME_PATH, () =>
+        HttpResponse.json(problem(503, 'common.internal-error'), { status: 503 }),
+      ),
+    );
+
+    await expect(askWhoAmIAnew(newRequests())).rejects.toMatchObject({ status: 503 });
+  });
+
+  it('keeps a change done and leaves a failure of the question to the frame', async () => {
+    silenceTheErrorLog();
+    server.use(
+      http.get(ME_PATH, () =>
+        HttpResponse.json(problem(503, 'common.internal-error'), { status: 503 }),
+      ),
+    );
+    const requests = newRequests();
+    requests.setQueryData(ME_KEY, teacher);
+
+    await expect(showTheChange(requests)).resolves.toBeUndefined();
+
+    expect(requests.getQueryState(ME_KEY)?.status).toBe('error');
+  });
+
+  it('gives the answer after a change', async () => {
+    server.use(signedInAs(learner));
+
+    await expect(showTheChange(newRequests())).resolves.toEqual(learner);
+  });
+});
+
+it('keeps what a guest has received when the server answers a guest that nobody has signed in', async () => {
+  server.use(nobodySignedIn);
+  const requests = newRequests();
+  requests.setQueryData(ME_KEY, null);
+  requests.setQueryData(['countries'], ['a country']);
+
+  await requests.fetchQuery({ queryKey: ME_KEY, queryFn: fetchMe, staleTime: 0 });
+
+  expect(requests.getQueryData(['countries'])).toEqual(['a country']);
+  expect(useToasts.getState().toasts).toEqual([]);
+});
+
+it('withdraws only the question "who am I" when it asks whether the tab is still signed in', async () => {
+  let sendTheList: (list: string) => void = () => {};
+  const untilSent = new Promise<string>((resolve) => {
+    sendTheList = resolve;
+  });
+  server.use(signedInAs(teacher));
+  const requests = newRequests();
+  const list = requests.fetchQuery({ queryKey: ['languages'], queryFn: () => untilSent });
+
+  await expect(askWhetherStillSignedIn(requests)).resolves.toEqual(teacher);
+  sendTheList('the list');
+
+  await expect(list).resolves.toBe('the list');
+  expect(requests.getQueryData(ME_KEY)).toEqual(teacher);
 });

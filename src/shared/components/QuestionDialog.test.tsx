@@ -123,3 +123,47 @@ it('says Cancel in the language of the interface', async () => {
 
   expect(screen.getByRole('button', { name: 'Отмена' })).toBeVisible();
 });
+
+it('asks without the line of the subject when it is about the user', () => {
+  render(
+    <QuestionDialog
+      open
+      question="Start teaching?"
+      consequence="You will get the Teaching role."
+      action="Start teaching"
+      onConfirm={() => {}}
+      onCancel={() => {}}
+    />,
+  );
+
+  const dialog = screen.getByRole('dialog', { name: 'Start teaching?' });
+
+  expect(dialog.querySelectorAll('p')).toHaveLength(1);
+  expect(dialog.querySelector('p')).toHaveTextContent('You will get the Teaching role.');
+});
+
+it('keeps the action closed while the server answers and still lets the user cancel', async () => {
+  const user = userEvent.setup();
+  const onConfirm = vi.fn();
+  const onCancel = vi.fn();
+  render(
+    <QuestionDialog
+      open
+      question="Leave the group?"
+      subject="B1 Evening"
+      action="Leaving…"
+      variant="danger"
+      busy
+      onConfirm={onConfirm}
+      onCancel={onCancel}
+    />,
+  );
+
+  const action = screen.getByRole('button', { name: 'Leaving…' });
+  expect(action).toBeDisabled();
+  await user.click(action);
+  await user.click(screen.getByRole('button', { name: 'Cancel' }));
+
+  expect(onConfirm).not.toHaveBeenCalled();
+  expect(onCancel).toHaveBeenCalledOnce();
+});

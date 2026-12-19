@@ -1,8 +1,15 @@
 import { MutationCache, QueryCache, QueryClient } from '@tanstack/react-query';
 import { logError } from '../shared/services/logger';
-import { forgetThePerson, SESSION_ENDED } from '../shared/services/me';
+import { isShownByTheForm } from '../shared/services/formRefusals';
+import { forgetTheUser, SESSION_ENDED } from '../shared/services/me';
 import { refusalOf } from '../shared/services/refusals';
-import { type ApiError, isApiError, NETWORK_FAILURE } from '../shared/services/request';
+import {
+  type ApiError,
+  failureKey,
+  isAnswerOfAnEarlierSession,
+  isApiError,
+  NETWORK_FAILURE,
+} from '../shared/services/request';
 import { useToasts } from '../shared/services/toasts';
 
 const UNAUTHORIZED = 401;
@@ -15,22 +22,42 @@ function isShownInPlaceOfThePage(error: unknown): boolean {
   return isApiError(error) && (error.status === FORBIDDEN || error.status === NOT_FOUND);
 }
 
+// A page whose answer came for the earlier user asks again, now for the user there is.
 function isWorthAnotherAttempt(error: unknown): boolean {
-  return isApiError(error) && (error.status === NETWORK_FAILURE || error.status >= SERVER_ERROR);
+  return (
+    isAnswerOfAnEarlierSession(error) ||
+    (isApiError(error) && (error.status === NETWORK_FAILURE || error.status >= SERVER_ERROR))
+  );
 }
 
 function tell(error: ApiError, shownByThePage: boolean): void {
   const { show } = useToasts.getState();
-  if (error.status === NETWORK_FAILURE) {
-    show('errors.network');
-  } else if (error.status >= SERVER_ERROR) {
-    show('errors.server');
+  const key = failureKey(error);
+  if (key !== 'errors.unexpected') {
+    show(key);
   } else if (!shownByThePage || !isShownInPlaceOfThePage(error)) {
-    show('errors.unexpected', refusalOf(error) ?? undefined);
+    show(key, refusalOf(error) ?? undefined);
   }
 }
 
-function report(error: unknown, shownByThePage: boolean): void {
+declare module '@tanstack/react-query' {
+  interface Register {
+    // A form that shows the refusals about itself marks its request, so the same refusal is not told twice.
+    mutationMeta: { refusalShownByForm?: boolean };
+    // A page that puts the failure of its request in place of itself marks the request, so it is not told twice.
+    queryMeta: { failureShownByThePage?: boolean };
+  }
+}
+
+function report(
+  error: unknown,
+  shownByThePage: boolean,
+  toldThere: (error: ApiError) => boolean,
+): void {
+  // Neither a failure nor a success asked by the earlier user is told to the user there is now.
+  if (isAnswerOfAnEarlierSession(error)) {
+    return;
+  }
   if (!isApiError(error)) {
     logError('A request failed before its answer could be used', error);
     useToasts.getState().show('errors.unexpected');
@@ -43,7 +70,10 @@ function report(error: unknown, shownByThePage: boolean): void {
   });
   if (error.status === UNAUTHORIZED && (error.problem?.code ?? SESSION_ENDED) === SESSION_ENDED) {
     // The frame of the page sees that nobody is signed in and opens the sign-in page, with the address to return to.
-    forgetThePerson(queryClient);
+    forgetTheUser(queryClient);
+    return;
+  }
+  if (toldThere(error)) {
     return;
   }
   tell(error, shownByThePage);
@@ -51,10 +81,20 @@ function report(error: unknown, shownByThePage: boolean): void {
 
 export const queryClient = new QueryClient({
   queryCache: new QueryCache({
-    onError: (error) => report(error, true),
+    onError: (error, query) =>
+      report(error, true, () => query.meta?.failureShownByThePage === true),
   }),
-  mutationCache: new MutationCache({ onError: (error) => report(error, false) }),
+  mutationCache: new MutationCache({
+    onError: (error, _variables, _result, mutation) =>
+      report(
+        error,
+        false,
+        (refused) => mutation.meta?.refusalShownByForm === true && isShownByTheForm(refused),
+      ),
+  }),
   defaultOptions: {
+    // An action that has ended and is on no screen is forgotten at once, with what it sent: a password, an e-mail.
+    mutations: { gcTime: 0 },
     queries: {
       throwOnError: isShownInPlaceOfThePage,
       retry: (failures, error) =>

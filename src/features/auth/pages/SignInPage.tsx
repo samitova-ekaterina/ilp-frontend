@@ -1,13 +1,126 @@
+import { zodResolver } from '@hookform/resolvers/zod';
+import { useId, useState } from 'react';
+import { useForm } from 'react-hook-form';
 import { useTranslation } from 'react-i18next';
-import { LanguageSwitcher } from '../../../shared/components/LanguageSwitcher';
+import { useLocation } from 'react-router';
+import { z } from 'zod';
+import { Button } from '../../../shared/components/Button';
+import { FormRefusal } from '../../../shared/components/FormRefusal';
+import { MainActions } from '../../../shared/components/MainActions';
 import { PageHeading } from '../../../shared/components/PageHeading';
+import { PasswordField } from '../../../shared/components/PasswordField';
+import { TextField } from '../../../shared/components/TextField';
+import { TextLink } from '../../../shared/components/TextLink';
+import { applyRefusal, fieldErrorText } from '../../../shared/services/formRefusals';
+import { refusalText } from '../../../shared/services/refusals';
+import { keptReturn } from '../../../shared/services/returnAddress';
+import { useSignIn } from '../../../shared/services/session';
+import { useShownRefusal } from '../../../shared/services/shownRefusal';
+import { FORGOT_PASSWORD_PATH } from '../paths';
+import styles from './AuthForm.module.css';
+
+const WRONG_DATA = 'auth.invalid-credentials';
+const FIELDS = ['email', 'password'] as const;
+
+// As the server asks of a sign-in: both fields filled in; the form of the address and the length are its business.
+const rules = z.object({
+  email: z.string().min(1, { error: 'not-blank' }),
+  password: z.string().min(1, { error: 'not-blank' }),
+});
+
+type Values = z.infer<typeof rules>;
 
 export default function SignInPage() {
-  const { t } = useTranslation('auth');
+  const { t, i18n } = useTranslation('auth');
+  // The refusals are common to every form.
+  const common = i18n.getFixedT(null, 'common');
+  const refusalId = useId();
+  const signIn = useSignIn();
+  const shown = useShownRefusal();
+  const {
+    register,
+    handleSubmit,
+    setError,
+    setFocus,
+    resetField,
+    formState: { errors },
+  } = useForm<Values>({
+    resolver: zodResolver(rules),
+    defaultValues: { email: '', password: '' },
+  });
+
+  // The server has signed the user in, but the browser has not kept the session: the user is told what to do.
+  const { search } = useLocation();
+  const [notKept, setNotKept] = useState(false);
+
+  const send = handleSubmit((values) => {
+    signIn.mutate(values, {
+      onSuccess: (me) => setNotKept(me === null),
+      onError: (error) => {
+        const refusal = applyRefusal(error, setError, FIELDS);
+        if (refusal === null) {
+          return;
+        }
+        shown.show(refusal);
+        // As on the frames of a wrong password and of a pause: the password is typed again.
+        resetField('password');
+        if (refusal.code === WRONG_DATA) {
+          setFocus('password');
+        }
+      },
+    });
+  });
+
+  const line =
+    (shown.refusal && refusalText(shown.refusal, common, i18n.language)) ||
+    (notKept ? t('signIn.notKept') : null);
+  const marked = shown.refusal?.code === WRONG_DATA ? refusalId : undefined;
+  const emailField = register('email');
+  const passwordField = register('password');
+
   return (
     <>
       <PageHeading>{t('signIn.title')}</PageHeading>
-      <LanguageSwitcher />
+      <form
+        noValidate
+        className={styles.form}
+        onSubmit={(event) => {
+          // A new try starts without the refusal of the last one.
+          shown.clear();
+          setNotKept(false);
+          void send(event);
+        }}
+      >
+        <TextField
+          label={t('signIn.email')}
+          type="email"
+          autoComplete="username"
+          spellCheck={false}
+          autoCapitalize="none"
+          error={errors.email && fieldErrorText(t, 'email', errors.email.message)}
+          markedBy={marked}
+          {...emailField}
+        />
+        <div className={styles.lines}>
+          <PasswordField
+            label={t('signIn.password')}
+            error={errors.password && fieldErrorText(t, 'password', errors.password.message)}
+            markedBy={marked}
+            {...passwordField}
+          />
+          {line ? <FormRefusal id={refusalId} text={line} /> : null}
+        </div>
+        <div className={styles.link}>
+          <TextLink to={{ pathname: FORGOT_PASSWORD_PATH, search: keptReturn(search) }}>
+            {t('signIn.forgot')}
+          </TextLink>
+        </div>
+        <MainActions>
+          <Button variant="main" type="submit" disabled={signIn.isPending || shown.waiting}>
+            {signIn.isPending ? t('common:busy.signIn') : t('signIn.submit')}
+          </Button>
+        </MainActions>
+      </form>
     </>
   );
 }

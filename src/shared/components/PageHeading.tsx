@@ -1,16 +1,39 @@
+import { createContext, type ReactNode, useContext } from 'react';
 import { useTranslation } from 'react-i18next';
 import styles from './PageHeading.module.css';
 
+// What the frame of the page puts under the heading of every page, as the request to confirm the e-mail.
+export const UnderTheHeading = createContext<ReactNode>(null);
+
 type PageHeadingProps = {
   children: string;
+  // What stands in one row with the heading at its right end, as the icons of the roles.
+  aside?: ReactNode;
+  // A short text at the right end of the line of the heading, as "1/2" of a screen of two.
+  note?: string;
 };
 
-export function PageHeading({ children }: PageHeadingProps) {
+export function PageHeading({ children, aside, note }: PageHeadingProps) {
   const { t } = useTranslation();
+  const under = useContext(UnderTheHeading);
+  const heading = <h1 className={styles.heading}>{children}</h1>;
   return (
     <>
       <title>{t('pageTitle', { page: children })}</title>
-      <h1 className={styles.heading}>{children}</h1>
+      {aside !== undefined ? (
+        <div className={styles.row}>
+          {heading}
+          {aside}
+        </div>
+      ) : note !== undefined ? (
+        <div className={styles.noteRow}>
+          {heading}
+          <span className={styles.note}>{note}</span>
+        </div>
+      ) : (
+        heading
+      )}
+      {under}
     </>
   );
 }

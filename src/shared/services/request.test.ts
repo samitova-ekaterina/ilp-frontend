@@ -1,7 +1,16 @@
 import { http, HttpResponse } from 'msw';
-import { expect, it } from 'vitest';
+import { expect, it, vi } from 'vitest';
 import { LANGUAGES_PATH, languages, problem, server } from '../testing/server';
-import { ApiError, isApiError, NETWORK_FAILURE, request } from './request';
+import {
+  AnswerOfAnEarlierSession,
+  ApiError,
+  failureKey,
+  isAnswerOfAnEarlierSession,
+  isApiError,
+  NETWORK_FAILURE,
+  request,
+  startAnotherSession,
+} from './request';
 
 const PATH = '/api/v1/things';
 
@@ -28,6 +37,30 @@ it('returns nothing when the answer has no body', async () => {
   const body = await request<void>(PATH, { method: 'DELETE' });
 
   expect(body).toBeUndefined();
+});
+
+it('returns nothing when a created answer has no body, as the answer to a sign-in', async () => {
+  server.use(http.post(PATH, () => new HttpResponse(null, { status: 201 })));
+
+  const body = await request<void>(PATH, { method: 'POST' });
+
+  expect(body).toBeUndefined();
+});
+
+it('returns the body of a created answer that has one', async () => {
+  server.use(http.post(PATH, () => HttpResponse.json({ id: 7 }, { status: 201 })));
+
+  const body = await request<{ id: number }>(PATH, { method: 'POST' });
+
+  expect(body).toEqual({ id: 7 });
+});
+
+it('reports a successful answer whose body is not JSON', async () => {
+  server.use(http.get(PATH, () => new HttpResponse('not JSON')));
+
+  const failure = await failureOf(request(PATH));
+
+  expect(failure).toBeInstanceOf(SyntaxError);
 });
 
 it('asks for JSON when the caller names no format', async () => {
@@ -428,4 +461,69 @@ it('keeps no time to wait in an error that is made without it', () => {
   const error = new ApiError(500, null);
 
   expect(error.retryAfterSeconds).toBeNull();
+});
+
+it('names the words of a failure: no connection, a failed server, anything else', () => {
+  expect(failureKey(new ApiError(0, null))).toBe('errors.network');
+  expect(failureKey(new ApiError(500, null))).toBe('errors.server');
+  expect(failureKey(new ApiError(499, null))).toBe('errors.unexpected');
+  expect(failureKey(new Error('broken'))).toBe('errors.unexpected');
+});
+
+// The server holds its answer until the test lets it go, so the user can change in the meantime.
+function anAnswerHeldBack(answer: () => Response) {
+  let letItGo = () => {};
+  const untilLetGo = new Promise<void>((resolve) => {
+    letItGo = resolve;
+  });
+  let asked = false;
+  server.use(
+    http.all(PATH, async () => {
+      asked = true;
+      await untilLetGo;
+      return answer();
+    }),
+  );
+  return { letItGo, asked: () => asked };
+}
+
+it.each([
+  ['a successful answer', () => HttpResponse.json({ name: 'Anna' })],
+  [
+    'the answer 401',
+    () => HttpResponse.json(problem(401, 'auth.unauthenticated'), { status: 401 }),
+  ],
+  ['no answer at all', () => HttpResponse.error()],
+])(
+  'gives %s that comes after the user has changed as an answer of an earlier session',
+  async (_, answer) => {
+    const held = anAnswerHeldBack(answer);
+    const asked = failureOf(request(PATH));
+    await vi.waitFor(() => expect(held.asked()).toBe(true));
+
+    startAnotherSession();
+    held.letItGo();
+
+    const error = await asked;
+    expect(error).toBeInstanceOf(AnswerOfAnEarlierSession);
+    expect(isAnswerOfAnEarlierSession(error)).toBe(true);
+    expect(isApiError(error)).toBe(false);
+  },
+);
+
+it('gives the answer to a request asked after the user has changed as it is', async () => {
+  startAnotherSession();
+  server.use(http.get(PATH, () => HttpResponse.json({ name: 'Bob' })));
+
+  const body = await request<{ name: string }>(PATH);
+
+  expect(body).toEqual({ name: 'Bob' });
+});
+
+it('does not take an error of a request for an answer of an earlier session', () => {
+  expect(isAnswerOfAnEarlierSession(new ApiError(401, null))).toBe(false);
+  expect(new AnswerOfAnEarlierSession()).toMatchObject({
+    name: 'AnswerOfAnEarlierSession',
+    message: 'The answer came after the user had changed.',
+  });
 });

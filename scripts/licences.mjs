@@ -12,7 +12,7 @@ export function isAllowed(licence, library) {
   try {
     return satisfies(licence, allowed);
   } catch {
-    // A text that is not a licence expression is refused, so a person reads such a licence.
+    // A text that is not a licence expression is refused, so a developer reads such a licence.
     return false;
   }
 }

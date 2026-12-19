@@ -1,0 +1,61 @@
+import { useForm } from 'react-hook-form';
+import { useTranslation } from 'react-i18next';
+import { FormRefusal } from '../../../shared/components/FormRefusal';
+import { Select } from '../../../shared/components/Select';
+import { fieldErrorText } from '../../../shared/services/formRefusals';
+import { useMe } from '../../../shared/services/me';
+import { ChangeScreen } from '../components/ChangeScreen';
+import styles from '../components/ChangeScreen.module.css';
+import { useChangeProfile } from '../services/profile';
+import { useRefusalLine } from '../services/refusalLine';
+import { useBackToTheProfile } from '../services/saved';
+import { timeZonesWith } from '../services/timeZones';
+
+type Values = { timeZone: string };
+
+export default function TimeZonePage() {
+  const { t } = useTranslation('profile');
+  const me = useMe();
+  const change = useChangeProfile();
+  const back = useBackToTheProfile();
+  const saved = me.data?.timeZone ?? '';
+  const {
+    register,
+    handleSubmit,
+    setError,
+    formState: { errors },
+  } = useForm<Values>({
+    values: { timeZone: saved },
+    resetOptions: { keepDirtyValues: true },
+  });
+  const refusal = useRefusalLine(setError, ['timeZone']);
+
+  const send = handleSubmit((values) => {
+    refusal.clear();
+    change.mutate(values, {
+      onError: refusal.take,
+      onSuccess: () => back(t('saved')),
+    });
+  });
+
+  const options = timeZonesWith(saved).map((zone) => ({ value: zone, label: zone }));
+  const field = register('timeZone');
+  return (
+    <ChangeScreen
+      title={t('rows.timeZone')}
+      busy={change.isPending}
+      waiting={refusal.waiting}
+      onSubmit={(event) => void send(event)}
+    >
+      <div className={styles.lines}>
+        <Select
+          label={t('rows.timeZone')}
+          options={options}
+          error={errors.timeZone && fieldErrorText(t, 'timeZone', errors.timeZone.message)}
+          {...field}
+        />
+        {refusal.line ? <FormRefusal text={refusal.line} /> : null}
+      </div>
+    </ChangeScreen>
+  );
+}

@@ -27,6 +27,15 @@ it('tells in other words that the application is starting when it is asked to', 
   expect(status).toHaveTextContent('The app is starting. This takes a few minutes.');
 });
 
+it('tells the words of the page when it has its own, as the check of a link', () => {
+  render(<LoadingPlaceholder label="Checking the link…" />);
+
+  const status = screen.getByRole('status');
+
+  expect(status).toHaveTextContent('Checking the link…');
+  expect(status).not.toHaveTextContent('Loading…');
+});
+
 type Block = { prelude: string; declarations: [string, string][]; blocks: Block[] };
 
 // Enough of CSS for a style file of a component: rules, at-rules with blocks and declarations.

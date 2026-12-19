@@ -38,6 +38,27 @@ export const router = createBrowserRouter([
             handle: { guest: true } satisfies RouteHandle,
             lazy: page(() => import('../features/auth/pages/SignInPage')),
           },
+          {
+            path: 'create-account',
+            handle: { guest: true } satisfies RouteHandle,
+            lazy: page(() => import('../features/auth/pages/CreateAccountPage')),
+          },
+          {
+            path: 'forgot-password',
+            // A user signed in with another account may need a new link for a forgotten password too.
+            handle: { forEveryone: true } satisfies RouteHandle,
+            lazy: page(() => import('../features/auth/pages/ForgotPasswordPage')),
+          },
+          {
+            path: 'password-reset',
+            handle: { forEveryone: true, ownSignIn: true } satisfies RouteHandle,
+            lazy: page(() => import('../features/auth/pages/PasswordResetPage')),
+          },
+          {
+            path: 'email-confirmation',
+            handle: { forEveryone: true, ownSignIn: true } satisfies RouteHandle,
+            lazy: page(() => import('../features/auth/pages/EmailConfirmationPage')),
+          },
           { path: 'lessons', lazy: page(() => import('../features/lessons/pages/LessonsPage')) },
           {
             path: 'lessons/:lessonId',
@@ -87,6 +108,31 @@ export const router = createBrowserRouter([
           },
           { path: 'level', lazy: page(() => import('../features/level/pages/MyLevelPage')) },
           { path: 'profile', lazy: page(() => import('../features/profile/pages/ProfilePage')) },
+          {
+            path: 'profile/name',
+            lazy: page(() => import('../features/profile/pages/NamePage')),
+          },
+          {
+            path: 'profile/email',
+            lazy: page(() => import('../features/profile/pages/EmailPage')),
+          },
+          {
+            path: 'profile/password',
+            lazy: page(() => import('../features/profile/pages/PasswordPage')),
+          },
+          {
+            path: 'profile/language',
+            lazy: page(() => import('../features/profile/pages/LanguagePage')),
+          },
+          {
+            path: 'profile/time-zone',
+            lazy: page(() => import('../features/profile/pages/TimeZonePage')),
+          },
+          {
+            path: 'profile/groups',
+            lazy: page(() => import('../features/profile/pages/GroupsPage')),
+            handle: { role: 'learner' },
+          },
           { path: '*', Component: NotFoundPage },
         ]),
       },

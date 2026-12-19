@@ -51,3 +51,13 @@
   background: var(--color-surface);
   box-shadow: var(--shadow-switch-knob);
 }
+
+/* After the colour of an on switch, so a switch that waits looks unavailable in both states. */
+.row[aria-disabled='true'] {
+  cursor: default;
+}
+
+.row[aria-disabled='true'] .track {
+  border-color: var(--color-disabled);
+  background: var(--color-disabled);
+}

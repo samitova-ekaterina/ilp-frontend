@@ -41,7 +41,8 @@
     },
     "page": {
       "title": "This page failed to open",
-      "text": "Reload the page."
+      "text": "Reload the page.",
+      "tryAgain": "Try again"
     }
   },
   "refusals": {
@@ -51,7 +52,43 @@
       "invalid-credentials": "Incorrect e-mail or password.",
       "too-many-attempts": "Too many attempts.",
       "forbidden": "No access.",
-      "csrf": "It did not work."
+      "csrf": "It did not work.",
+      "link-expired": "The link has expired.",
+      "link-used": "The link has already been used or replaced by a newer one."
+    },
+    "common": {
+      "bad-request": "The text has a hidden character. Type it again."
+    },
+    "user": {
+      "email-already-confirmed": "Your e-mail is already confirmed.",
+      "email-taken": "An account with this e-mail already exists."
     }
-  }
+  },
+  "busy": {
+    "signIn": "Signing in…",
+    "send": "Sending…",
+    "save": "Saving…",
+    "start": "Starting…",
+    "leave": "Leaving…",
+    "create": "Creating…"
+  },
+  "guestMenu": {
+    "label": "Account",
+    "signIn": "Sign in",
+    "createAccount": "Create account"
+  },
+  "fields": {
+    "check": "Check this field"
+  },
+  "emailLine": {
+    "text": "Confirm your e-mail",
+    "send": "Send again",
+    "sent": "Letter sent."
+  },
+  "role": {
+    "label": "Role",
+    "teacher": "Teaching",
+    "learner": "Learning"
+  },
+  "save": "Save"
 }
