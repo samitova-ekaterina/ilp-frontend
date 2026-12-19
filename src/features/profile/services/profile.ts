@@ -1,4 +1,4 @@
-import { useMutation, useQueryClient } from '@tanstack/react-query';
+import { useMutation } from '@tanstack/react-query';
 import { useTranslation } from 'react-i18next';
 import type {
   EmailCorrectionRequest,
@@ -7,6 +7,7 @@ import type {
 } from '../../../shared/models/api';
 import { LEARNING_LINKS_KEY } from '../../../shared/services/learningLinks';
 import { showTheChange } from '../../../shared/services/me';
+import { owned } from '../../../shared/services/owner';
 import { type ApiError, request } from '../../../shared/services/request';
 import { useToasts } from '../../../shared/services/toasts';
 
@@ -16,13 +17,12 @@ const NOT_FOUND_CODE = 'common.not-found';
 // The texts are of the profile, which its page has loaded before.
 // teaching adds the role of a teacher, learning the role of a learner; neither can be taken back.
 export function useStartRole(kind: 'teaching' | 'learning') {
-  const client = useQueryClient();
   const { t } = useTranslation();
   return useMutation({
-    mutationFn: async () => {
-      await request<void>(`/api/v1/users/me/${kind}`, { method: 'PUT' });
+    ...owned(async (_: void, owner, client) => {
+      await request<void>(`/api/v1/users/me/${kind}`, { method: 'PUT' }, { owner });
       await showTheChange(client);
-    },
+    }),
     // The message comes also after the window was closed with Cancel while the server answered.
     onSuccess: () =>
       useToasts
@@ -32,11 +32,13 @@ export function useStartRole(kind: 'teaching' | 'learning') {
 }
 
 // The user is not in the group any more, removed by the teacher or with the group gone: the wish is done.
-async function leave(groupId: string): Promise<void> {
+async function leave(groupId: string, owner: symbol): Promise<void> {
   try {
-    await request<void>(`/api/v1/groups/${encodeURIComponent(groupId)}/membership`, {
-      method: 'DELETE',
-    });
+    await request<void>(
+      `/api/v1/groups/${encodeURIComponent(groupId)}/membership`,
+      { method: 'DELETE' },
+      { owner },
+    );
   } catch (error) {
     // request gives every failure as an ApiError, an answer without a connection too.
     const failure = error as ApiError;
@@ -47,55 +49,56 @@ async function leave(groupId: string): Promise<void> {
 }
 
 export function useLeaveGroup() {
-  const client = useQueryClient();
   const { t } = useTranslation();
   return useMutation({
-    mutationFn: async (groupId: string) => {
-      await leave(groupId);
+    ...owned(async (groupId: string, owner, client) => {
+      await leave(groupId, owner);
       await client.refetchQueries({ queryKey: LEARNING_LINKS_KEY });
-    },
+    }),
     onSuccess: () => useToasts.getState().showDone(t('profile:groups.left')),
   });
 }
 
-function sendJson(path: string, method: 'PATCH' | 'PUT', body: unknown): Promise<void> {
-  return request<void>(path, {
-    method,
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify(body),
-  });
+function sendJson(
+  path: string,
+  method: 'PATCH' | 'PUT',
+  body: unknown,
+  owner: symbol,
+): Promise<void> {
+  return request<void>(
+    path,
+    { method, headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) },
+    { owner },
+  );
 }
 
 // After each change the profile shows what the server has saved, so "who am I" is asked anew.
 export function useChangeProfile() {
-  const client = useQueryClient();
   return useMutation({
-    mutationFn: async (change: ProfileChangeRequest) => {
-      await sendJson('/api/v1/users/me', 'PATCH', change);
+    ...owned(async (change: ProfileChangeRequest, owner, client) => {
+      await sendJson('/api/v1/users/me', 'PATCH', change, owner);
       await showTheChange(client);
-    },
+    }),
     meta: { refusalShownByForm: true },
   });
 }
 
 export function useCorrectEmail() {
-  const client = useQueryClient();
   return useMutation({
-    mutationFn: async (correction: EmailCorrectionRequest) => {
-      await sendJson('/api/v1/users/me/email', 'PUT', correction);
+    ...owned(async (correction: EmailCorrectionRequest, owner, client) => {
+      await sendJson('/api/v1/users/me/email', 'PUT', correction, owner);
       await showTheChange(client);
-    },
+    }),
     meta: { refusalShownByForm: true },
   });
 }
 
 export function useChangePassword() {
-  const client = useQueryClient();
   return useMutation({
-    mutationFn: async (change: PasswordChangeRequest) => {
-      await sendJson('/api/v1/users/me/password', 'PUT', change);
+    ...owned(async (change: PasswordChangeRequest, owner, client) => {
+      await sendJson('/api/v1/users/me/password', 'PUT', change, owner);
       await showTheChange(client);
-    },
+    }),
     meta: { refusalShownByForm: true },
   });
 }

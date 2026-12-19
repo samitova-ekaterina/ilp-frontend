@@ -10,6 +10,7 @@
     "src/shared/services/passwordRule.ts",
     "src/shared/services/session.ts",
     "src/shared/services/otherTabs.ts",
+    "src/shared/services/owner.ts",
     "src/shared/services/formRefusals.ts",
     "src/shared/services/linkValue.ts",
     "src/shared/services/shownRefusal.ts",

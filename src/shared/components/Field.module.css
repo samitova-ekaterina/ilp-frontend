@@ -60,6 +60,18 @@
   outline: none;
 }
 
+/* While a form is being sent its fields are closed, and they look so, as a closed checkbox does. */
+.box:has(.control:disabled) {
+  border-color: var(--color-disabled);
+  background: var(--color-surface-muted);
+}
+
+.control:disabled {
+  color: var(--color-text-weak-on-surface);
+  opacity: 1;
+  cursor: default;
+}
+
 .input {
   padding: 0 var(--space-14);
 }

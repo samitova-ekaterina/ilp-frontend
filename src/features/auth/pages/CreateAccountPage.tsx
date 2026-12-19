@@ -1,6 +1,7 @@
 import { zodResolver } from '@hookform/resolvers/zod';
 import { useQueryClient } from '@tanstack/react-query';
 import { useEffect, useRef, useState } from 'react';
+import { flushSync } from 'react-dom';
 import {
   Controller,
   type FieldErrors,
@@ -28,6 +29,7 @@ import { TextLink } from '../../../shared/components/TextLink';
 import type { CountryResponse } from '../../../shared/models/api';
 import { monthsForAgeGroup, nameOfMonth } from '../../../shared/services/comingOfAge';
 import { applyRefusal, fieldErrorText } from '../../../shared/services/formRefusals';
+import { useNotSentAfterLeaving } from '../../../shared/services/owner';
 import { passwordRuleState } from '../../../shared/services/passwordRule';
 import { CURRENT_POLICY_KEY, useCurrentPolicy } from '../../../shared/services/policy';
 import { refusalText } from '../../../shared/services/refusals';
@@ -36,7 +38,7 @@ import { keptReturn } from '../../../shared/services/returnAddress';
 import { SIGN_IN_PATH } from '../../../shared/services/session';
 import { useShownRefusal } from '../../../shared/services/shownRefusal';
 import { FORGOT_PASSWORD_PATH } from '../paths';
-import { useCountries, useRegister } from '../services/registration';
+import { REGISTRATION_KEY, useCountries, useRegister } from '../services/registration';
 import styles from './AuthForm.module.css';
 import own from './CreateAccountPage.module.css';
 
@@ -108,6 +110,9 @@ export default function CreateAccountPage() {
   const countries = useCountries();
   const policy = useCurrentPolicy();
   const register = useRegister();
+  useNotSentAfterLeaving(REGISTRATION_KEY);
+  // While the account is being created, nothing on the screen changes what has been sent.
+  const [sending, setSending] = useState(false);
   const shown = useShownRefusal();
   // The first screen is passed by "Next"; the second screen opened without it goes back to the first.
   const [firstDone, setFirstDone] = useState(false);
@@ -208,6 +213,7 @@ export default function CreateAccountPage() {
   const send = handleSubmit((values) => {
     const minor = values.ageGroup === MINOR;
     const [year, month] = values.birthMonth.split('-').map(Number);
+    setSending(true);
     register.mutate(
       {
         email: values.email,
@@ -222,8 +228,13 @@ export default function CreateAccountPage() {
         timeZone: Intl.DateTimeFormat().resolvedOptions().timeZone,
       },
       {
-        onSuccess: (me) => setNotKept(me === null),
+        onSuccess: (me) => {
+          setSending(false);
+          setNotKept(me === null);
+        },
         onError: (error) => {
+          // The fields open before a refused one takes the focus.
+          flushSync(() => setSending(false));
           const refusal = applyRefusal<ServerValues>(error, fromTheServer, SERVER_FIELDS);
           if (refusal === null) {
             return;
@@ -318,6 +329,7 @@ export default function CreateAccountPage() {
               spellCheck={false}
               autoCapitalize="none"
               error={emailTaken ? t(`common:refusals.${EMAIL_TAKEN}`) : textOf('email')}
+              disabled={sending}
               {...emailField}
             />
             {emailTaken ? (
@@ -341,6 +353,7 @@ export default function CreateAccountPage() {
                 label={t('createAccount.password')}
                 error={passwordError}
                 {...password}
+                disabled={sending}
               />
             )}
           />
@@ -351,10 +364,11 @@ export default function CreateAccountPage() {
               ...countries.data.map(({ code, name }) => ({ value: code, label: name })),
             ]}
             error={textOf('countryCode')}
+            disabled={sending}
             {...countryField}
           />
           <MainActions>
-            <Button variant="main" type="submit">
+            <Button variant="main" type="submit" disabled={sending}>
               {t('createAccount.next')}
             </Button>
           </MainActions>
@@ -393,6 +407,7 @@ export default function CreateAccountPage() {
             { value: ADULT, label: t('createAccount.ageAdult') },
           ]}
           error={ageError}
+          disabled={sending}
           {...ageField}
         />
         {ageGroup === ADULT ? (
@@ -404,6 +419,7 @@ export default function CreateAccountPage() {
               { value: 'teacher', label: t('createAccount.roleTeacher') },
             ]}
             error={textOf('role')}
+            disabled={sending}
             {...roleField}
           />
         ) : null}
@@ -418,6 +434,7 @@ export default function CreateAccountPage() {
               })),
             ]}
             error={textOf('birthMonth')}
+            disabled={sending}
             {...birthField}
           />
         ) : null}
@@ -436,7 +453,7 @@ export default function CreateAccountPage() {
                     box.onChange(checked);
                     setOutdated(false);
                   }}
-                  disabled={!read}
+                  disabled={!read || sending}
                   name={box.name}
                   ref={box.ref}
                 />
@@ -450,7 +467,7 @@ export default function CreateAccountPage() {
                   label={t('createAccount.statistics')}
                   checked={box.value}
                   onChange={box.onChange}
-                  disabled={!read}
+                  disabled={!read || sending}
                   name={box.name}
                   ref={box.ref}
                 />
@@ -463,9 +480,9 @@ export default function CreateAccountPage() {
           <Button
             variant="main"
             type="submit"
-            disabled={!agreed || !read || register.isPending || shown.waiting}
+            disabled={!agreed || !read || sending || shown.waiting}
           >
-            {register.isPending ? t('common:busy.create') : t('createAccount.submit')}
+            {sending ? t('common:busy.create') : t('createAccount.submit')}
           </Button>
         </MainActions>
       </form>

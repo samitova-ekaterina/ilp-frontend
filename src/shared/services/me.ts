@@ -19,6 +19,14 @@ function showTheEndOfTheSession(): void {
   useToasts.getState().show('errors.unexpected', { code: SESSION_ENDED, waitSeconds: null });
 }
 
+// Someone has signed in: the message of the session that ended says nothing to the user there is now.
+function forgetTheEndOfTheSession(): void {
+  const { toasts, dismiss } = useToasts.getState();
+  toasts
+    .filter((toast) => toast.refusal?.code === SESSION_ENDED)
+    .forEach((toast) => dismiss(toast.id));
+}
+
 // Only these whole keys stay: the answer "who am I", set to nobody, and the list of languages, the same for everyone.
 const KEPT_FOR_THE_NEXT_USER = new Set([ME_KEY, LANGUAGES_KEY].map((key) => JSON.stringify(key)));
 
@@ -62,8 +70,9 @@ type Question = Pick<QueryFunctionContext, 'client' | 'signal'>;
 
 // The answer "nobody has signed in" is a state of the application, not a failure of the request.
 export async function fetchMe({ client, signal }: Question): Promise<MeResponse | null> {
+  let me: MeResponse;
   try {
-    return await request<MeResponse>('/api/v1/users/me');
+    me = await request<MeResponse>('/api/v1/users/me');
   } catch (error) {
     // The user has changed while the question was on its way: it is asked again, of the session there is now.
     if (!signal.aborted && isAnswerOfAnEarlierSession(error)) {
@@ -75,6 +84,8 @@ export async function fetchMe({ client, signal }: Question): Promise<MeResponse 
     }
     throw error;
   }
+  forgetTheEndOfTheSession();
+  return me;
 }
 
 // After a change "who am I" is asked anew: an answer already on its way may have been asked before the change.

@@ -6,7 +6,8 @@ import { ME_KEY } from '../../../shared/services/me';
 import { newRequests, withRequests } from '../../../shared/testing/render';
 import { aTurnForTheMessages, anotherTab } from '../../../shared/testing/otherTab';
 import { learner, ME_PATH, problem, server } from '../../../shared/testing/server';
-import { COUNTRIES_KEY, useCountries, useRegister } from './registration';
+import { startAnotherSession } from '../../../shared/services/request';
+import { COUNTRIES_KEY, REGISTRATION_KEY, useCountries, useRegister } from './registration';
 
 const COUNTRIES: CountryResponse[] = [{ code: 'LT', consentAge: 14, name: 'Lithuania' }];
 
@@ -59,6 +60,8 @@ it('sends the form as JSON and waits for the new answer "who am I"', async () =>
   expect(sent).toEqual([{ type: 'application/json', body: FORM }]);
   expect(requests.getQueryData(ME_KEY)).toEqual(learner);
   expect(requests.getMutationCache().getAll()[0].meta).toEqual({ refusalShownByForm: true });
+  expect(requests.getMutationCache().getAll()[0].options.mutationKey).toEqual(REGISTRATION_KEY);
+  expect(REGISTRATION_KEY).toEqual(['registration']);
 });
 
 it('tells the other tabs of the browser that a new user has signed in', async () => {
@@ -88,5 +91,33 @@ it('tells the other tabs nothing when the account is not created', async () => {
   await aTurnForTheMessages();
 
   expect(tab.heard).toEqual([]);
+  tab.close();
+});
+
+it('takes the late answer to a registration after another tab has signed in, asks "who am I" anew and tells the other tabs', async () => {
+  const tab = anotherTab();
+  let letItGo = () => {};
+  const untilLetGo = new Promise<void>((resolve) => {
+    letItGo = resolve;
+  });
+  let asked = false;
+  server.use(
+    http.post('/api/v1/users', async () => {
+      asked = true;
+      await untilLetGo;
+      return new HttpResponse(null, { status: 201 });
+    }),
+    http.get(ME_PATH, () => HttpResponse.json(learner)),
+  );
+  const { requests, result } = renderWith(() => useRegister());
+  const registered = result.current.mutateAsync(FORM);
+  await waitFor(() => expect(asked).toBe(true));
+
+  startAnotherSession();
+  letItGo();
+
+  await expect(registered).resolves.toEqual(learner);
+  expect(requests.getQueryData(ME_KEY)).toEqual(learner);
+  await waitFor(() => expect(tab.heard).toEqual(['user-changed']));
   tab.close();
 });

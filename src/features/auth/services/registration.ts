@@ -1,6 +1,7 @@
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { useMutation, useQuery } from '@tanstack/react-query';
 import type { CountryResponse, RegistrationRequest } from '../../../shared/models/api';
 import { showTheChange } from '../../../shared/services/me';
+import { owned } from '../../../shared/services/owner';
 import { request } from '../../../shared/services/request';
 import { aNewUserHasSignedIn } from '../../../shared/services/session';
 
@@ -23,18 +24,27 @@ export function useCountries() {
 
 // The server opens a session at once, so the page waits for the new answer "who am I", as after a sign-in.
 // Nobody in that answer means that the account is created but the browser has not kept the session.
+export const REGISTRATION_KEY = ['registration'];
+
 export function useRegister() {
-  const client = useQueryClient();
   return useMutation({
-    mutationFn: async (form: RegistrationRequest) => {
-      await request<void>('/api/v1/users', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(form),
-      });
-      aNewUserHasSignedIn();
-      return showTheChange(client);
-    },
+    mutationKey: REGISTRATION_KEY,
+    ...owned(
+      async (form: RegistrationRequest, owner, client) => {
+        await request<void>(
+          '/api/v1/users',
+          {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify(form),
+          },
+          { owner, keptAfterAChange: true },
+        );
+        aNewUserHasSignedIn();
+        return showTheChange(client);
+      },
+      { resultKeptAfterAChange: true },
+    ),
     meta: { refusalShownByForm: true },
   });
 }

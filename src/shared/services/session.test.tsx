@@ -5,9 +5,15 @@ import { expect, it } from 'vitest';
 import { newRequests, withRequests } from '../testing/render';
 import { ME_PATH, problem, server, signedInAs, teacher } from '../testing/server';
 import { aTurnForTheMessages, anotherTab } from '../testing/otherTab';
-import { AnswerOfAnEarlierSession, request } from './request';
+import { AnswerOfAnEarlierSession, request, startAnotherSession } from './request';
 import { useToasts } from './toasts';
-import { arrivedAfterTheSignOut, useSignIn, useSignOut, useSigningOut } from './session';
+import {
+  arrivedAfterTheSignOut,
+  SIGN_IN_KEY,
+  useSignIn,
+  useSignOut,
+  useSigningOut,
+} from './session';
 
 const CURRENT_SESSION_PATH = '/api/v1/sessions/current';
 
@@ -190,4 +196,79 @@ it('tells the other tabs nothing when the sign-out is refused', async () => {
 
   expect(tab.heard).toEqual([]);
   tab.close();
+});
+
+// The server holds the answer until the test lets it go, so another tab can sign in or out in the meantime.
+function heldBack(method: 'post' | 'delete', path: string, status: number) {
+  let letItGo = () => {};
+  const untilLetGo = new Promise<void>((resolve) => {
+    letItGo = resolve;
+  });
+  let asked = false;
+  server.use(
+    http[method](path, async () => {
+      asked = true;
+      await untilLetGo;
+      return new HttpResponse(null, { status });
+    }),
+  );
+  return { letItGo, asked: () => asked };
+}
+
+it('takes the late answer to a sign-in after another tab has signed in, asks "who am I" anew and tells the other tabs', async () => {
+  const tab = anotherTab();
+  const held = heldBack('post', '/api/v1/sessions', 201);
+  const anna = { ...teacher, email: 'anna@example.com' };
+  server.use(signedInAs(anna));
+  const requests = newRequests();
+  requests.setQueryData(['me'], { ...teacher, email: 'bob@example.com' });
+  const { result } = renderHook(() => useSignIn(), {
+    wrapper: ({ children }) => withRequests(children, requests),
+  });
+  const signedIn = result.current.mutateAsync(FORM);
+  await waitFor(() => expect(held.asked()).toBe(true));
+
+  startAnotherSession();
+  held.letItGo();
+
+  await expect(signedIn).resolves.toEqual(anna);
+  expect(requests.getQueryData(['me'])).toEqual(anna);
+  await waitFor(() => expect(tab.heard).toEqual(['user-changed']));
+  tab.close();
+});
+
+it('takes the late answer to a sign-out after another tab has signed in, and tells the other tabs', async () => {
+  const tab = anotherTab();
+  const held = heldBack('delete', CURRENT_SESSION_PATH, 204);
+  const requests = newRequests();
+  requests.setQueryData(['me'], teacher);
+  const { result } = renderHook(() => useSignOut(), {
+    wrapper: ({ children }) => <MemoryRouter>{withRequests(children, requests)}</MemoryRouter>,
+  });
+  const signedOut = result.current.mutateAsync();
+  await waitFor(() => expect(held.asked()).toBe(true));
+
+  startAnotherSession();
+  held.letItGo();
+
+  await signedOut;
+  await waitFor(() => expect(requests.getQueryData(['me'])).toBeNull());
+  await waitFor(() => expect(tab.heard).toEqual(['user-changed']));
+  tab.close();
+});
+
+it('names the sign-in, so a sign-in waiting for the network can be found when its page is left', async () => {
+  server.use(
+    http.post('/api/v1/sessions', () => new HttpResponse(null, { status: 201 })),
+    signedInAs(teacher),
+  );
+  const requests = newRequests();
+  const { result } = renderHook(() => useSignIn(), {
+    wrapper: ({ children }) => withRequests(children, requests),
+  });
+
+  await act(() => result.current.mutateAsync(FORM));
+
+  expect(requests.getMutationCache().getAll()[0]?.options.mutationKey).toEqual(SIGN_IN_KEY);
+  expect(SIGN_IN_KEY).toEqual(['sign-in']);
 });

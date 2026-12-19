@@ -4,6 +4,7 @@ import { LANGUAGES_PATH, languages, problem, server } from '../testing/server';
 import {
   AnswerOfAnEarlierSession,
   ApiError,
+  currentSession,
   failureKey,
   isAnswerOfAnEarlierSession,
   isApiError,
@@ -526,4 +527,101 @@ it('does not take an error of a request for an answer of an earlier session', ()
     name: 'AnswerOfAnEarlierSession',
     message: 'The answer came after the user had changed.',
   });
+});
+
+// The request for the token waits until the test lets it go, so the user can change between the token and the request.
+function theTokenHeldBack(token: string) {
+  let letItGo = () => {};
+  const untilLetGo = new Promise<void>((resolve) => {
+    letItGo = resolve;
+  });
+  let asked = false;
+  server.use(
+    http.get(LANGUAGES_PATH, async () => {
+      asked = true;
+      await untilLetGo;
+      theBrowserHolds(`XSRF-TOKEN=${token}`);
+      return HttpResponse.json(languages);
+    }),
+  );
+  return { letItGo, asked: () => asked };
+}
+
+it('sends nothing for an owner whose session has ended before the request', async () => {
+  const owner = currentSession();
+  theBrowserHolds('XSRF-TOKEN=token-of-the-cookie');
+  const tokens = theServerRemembersTheTokens();
+  startAnotherSession();
+
+  const error = await failureOf(request(PATH, { method: 'PATCH' }, { owner }));
+
+  expect(error).toBeInstanceOf(AnswerOfAnEarlierSession);
+  expect(tokens).toEqual([]);
+});
+
+it('sends the request of the owner whose session is still there', async () => {
+  const owner = currentSession();
+  theBrowserHolds('XSRF-TOKEN=token-of-the-cookie');
+  const tokens = theServerRemembersTheTokens();
+
+  await request(PATH, { method: 'PATCH' }, { owner });
+
+  expect(tokens).toEqual(['token-of-the-cookie']);
+});
+
+it('does not send a changing request when the user changes while the token is asked for', async () => {
+  const held = theTokenHeldBack('token-of-the-next-user');
+  const tokens = theServerRemembersTheTokens();
+  const sent = failureOf(request(PATH, { method: 'PATCH' }, { owner: currentSession() }));
+  await vi.waitFor(() => expect(held.asked()).toBe(true));
+
+  startAnotherSession();
+  held.letItGo();
+
+  expect(await sent).toBeInstanceOf(AnswerOfAnEarlierSession);
+  expect(tokens).toEqual([]);
+});
+
+it('does not send a refused request again when the user changes while a new token is asked for', async () => {
+  theBrowserHolds('XSRF-TOKEN=refused');
+  const held = theTokenHeldBack('token-of-the-next-user');
+  const tokens = theServerRemembersTheTokens(() => refusal(403, 'auth.csrf'));
+  const sent = failureOf(request(PATH, { method: 'PATCH' }, { owner: currentSession() }));
+  await vi.waitFor(() => expect(held.asked()).toBe(true));
+
+  startAnotherSession();
+  held.letItGo();
+
+  expect(await sent).toBeInstanceOf(AnswerOfAnEarlierSession);
+  expect(tokens).toEqual(['refused']);
+});
+
+it('gives the answer that sets the cookie also when the user has changed while it was on its way', async () => {
+  const held = anAnswerHeldBack(() => new HttpResponse(null, { status: 201 }));
+  const sent = request<void>(
+    PATH,
+    { method: 'GET' },
+    { owner: currentSession(), keptAfterAChange: true },
+  );
+  await vi.waitFor(() => expect(held.asked()).toBe(true));
+
+  startAnotherSession();
+  held.letItGo();
+
+  await expect(sent).resolves.toBeUndefined();
+});
+
+it('gives a refusal of a request that sets the cookie, after the user has changed, as an answer of an earlier session', async () => {
+  const held = anAnswerHeldBack(() =>
+    HttpResponse.json(problem(401, 'auth.invalid-credentials'), { status: 401 }),
+  );
+  const sent = failureOf(
+    request<void>(PATH, { method: 'GET' }, { owner: currentSession(), keptAfterAChange: true }),
+  );
+  await vi.waitFor(() => expect(held.asked()).toBe(true));
+
+  startAnotherSession();
+  held.letItGo();
+
+  expect(await sent).toBeInstanceOf(AnswerOfAnEarlierSession);
 });

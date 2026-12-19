@@ -7,7 +7,14 @@ export type ToastMessage = 'errors.network' | 'errors.server' | 'errors.unexpect
 type ErrorToast = { id: string; kind: 'error'; message: ToastMessage; refusal?: Refusal };
 
 // The timer stays with its message, so removing the message stops its count too.
-type DoneToast = { id: string; kind: 'done'; text: string; timer: ReturnType<typeof setTimeout> };
+type DoneToast = {
+  id: string;
+  kind: 'done';
+  text: string;
+  timer: ReturnType<typeof setTimeout>;
+  // A message of a success has no reason of a refusal.
+  refusal?: never;
+};
 
 export type Toast = ErrorToast | DoneToast;
 

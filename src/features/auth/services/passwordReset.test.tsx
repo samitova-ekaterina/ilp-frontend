@@ -1,8 +1,10 @@
-import { act, renderHook } from '@testing-library/react';
+import { act, renderHook, waitFor } from '@testing-library/react';
 import { http, HttpResponse } from 'msw';
 import { expect, it } from 'vitest';
 import { useToasts } from '../../../shared/services/toasts';
 import { newRequests, withRequests } from '../../../shared/testing/render';
+import { sentForTheNextUser } from '../../../shared/testing/waitingAction';
+import { startAnotherSession } from '../../../shared/services/request';
 import { silenceTheErrorLog } from '../../../shared/testing/log';
 import {
   learner,
@@ -100,4 +102,60 @@ it('keeps the password changed and the user as known when the question after it 
   expect(still).toBeUndefined();
   expect(requests.getQueryData(['me'])).toEqual(learner);
   expect(useToasts.getState().toasts).toEqual([]);
+});
+
+// The server holds its answer until the test lets it go, so the user can change in the meantime.
+function heldBack(path: string) {
+  let letItGo = () => {};
+  const untilLetGo = new Promise<void>((resolve) => {
+    letItGo = resolve;
+  });
+  let asked = false;
+  server.use(
+    http.post(path, async () => {
+      asked = true;
+      await untilLetGo;
+      return new HttpResponse(null, { status: 204 });
+    }),
+  );
+  return { letItGo, asked: () => asked };
+}
+
+it.each([
+  [
+    'a letter',
+    () => useSendPasswordResetLetter(),
+    { email: 'anna@example.com' },
+    '/api/v1/password-reset-letters',
+  ],
+  [
+    'a new password',
+    () => useResetPassword(),
+    { value: 'v', password: 'a new long password' },
+    '/api/v1/password-resets',
+  ],
+] as const)(
+  'does not send %s for the next user when it waited for the network',
+  async (_, useAction, variables, path) => {
+    const sent = await sentForTheNextUser(useAction, variables, 'post', path);
+
+    expect(sent).toBe(0);
+  },
+);
+
+it('keeps the result of a new password when the user has changed while it was on its way', async () => {
+  const held = heldBack('/api/v1/password-resets');
+  server.use(signedInAs(teacher));
+  document.cookie = 'XSRF-TOKEN=a-token; Path=/';
+  const requests = newRequests();
+  const { result } = renderHook(() => useResetPassword(), {
+    wrapper: ({ children }) => withRequests(children, requests),
+  });
+  const reset = result.current.mutateAsync({ value: 'v', password: 'a new long password' });
+  await waitFor(() => expect(held.asked()).toBe(true));
+
+  startAnotherSession();
+  held.letItGo();
+
+  await expect(reset).resolves.toEqual(teacher);
 });

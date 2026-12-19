@@ -1,11 +1,13 @@
-import { MutationCache, QueryClient } from '@tanstack/react-query';
+import { MutationCache, onlineManager, QueryClient } from '@tanstack/react-query';
 import { act, render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { delay, http, HttpResponse } from 'msw';
+import { useState } from 'react';
 import { MemoryRouter } from 'react-router';
 import { afterEach, expect, it, vi } from 'vitest';
 import type { Problem } from '../../../shared/models/api';
 import { silenceTheErrorLog } from '../../../shared/testing/log';
+import { aTurnForTheMessages } from '../../../shared/testing/otherTab';
 import { withRequests } from '../../../shared/testing/render';
 import { ME_PATH, problem, server, teacher } from '../../../shared/testing/server';
 import SignInPage from './SignInPage';
@@ -33,7 +35,7 @@ function refusal(status: number, body: Problem, headers?: Record<string, string>
   return HttpResponse.json(body, { status, headers });
 }
 
-function openThePage(address = '/sign-in') {
+function openThePage(address = '/sign-in', page = <SignInPage />) {
   const requests = new QueryClient({
     defaultOptions: { queries: { retry: false } },
     // Only what the request of the form is marked with is seen here: the common handler of the application reads the mark.
@@ -43,11 +45,7 @@ function openThePage(address = '/sign-in') {
       },
     }),
   });
-  render(
-    <MemoryRouter initialEntries={[address]}>
-      {withRequests(<SignInPage />, requests)}
-    </MemoryRouter>,
-  );
+  render(<MemoryRouter initialEntries={[address]}>{withRequests(page, requests)}</MemoryRouter>);
   return { requests, user: userEvent.setup() };
 }
 
@@ -292,4 +290,52 @@ it('keeps the address to return to on the link to a forgotten password', async (
     'href',
     '/forgot-password?from=%2Fprofile%2Fname',
   );
+});
+
+// The sign-in page and a button that takes the user to another page, as a link of the menu does.
+function SignInOrElsewhere() {
+  const [left, setLeft] = useState(false);
+  return (
+    <>
+      <button type="button" onClick={() => setLeft(true)}>
+        Elsewhere
+      </button>
+      {left ? <h2>Another page</h2> : <SignInPage />}
+    </>
+  );
+}
+
+it('does not sign in when the user leaves the page while the sign-in waits for the network', async () => {
+  theServerAnswersTheSignIn(() => new HttpResponse(null, { status: 201 }));
+  const { user, requests } = openThePage('/sign-in', <SignInOrElsewhere />);
+  act(() => onlineManager.setOnline(false));
+
+  try {
+    await signInAs(user, 'anna@example.com', 'a password');
+    expect(await screen.findByRole('button', { name: 'Signing in…' })).toBeDisabled();
+    await user.click(screen.getByRole('button', { name: 'Elsewhere' }));
+    await screen.findByRole('heading', { name: 'Another page' });
+  } finally {
+    act(() => onlineManager.setOnline(true));
+  }
+  await aTurnForTheMessages();
+
+  expect(sent).toEqual([]);
+  expect(requests.getMutationCache().getAll()).toEqual([]);
+});
+
+it('signs in when the network comes back while the user is still on the page', async () => {
+  theServerAnswersTheSignIn(() => new HttpResponse(null, { status: 201 }));
+  const { user } = openThePage();
+  act(() => onlineManager.setOnline(false));
+
+  try {
+    await signInAs(user, 'anna@example.com', 'a password');
+    expect(await screen.findByRole('button', { name: 'Signing in…' })).toBeDisabled();
+  } finally {
+    act(() => onlineManager.setOnline(true));
+  }
+
+  await waitFor(() => expect(asksWhoAmI).toBe(1));
+  expect(sent).toEqual([{ email: 'anna@example.com', password: 'a password' }]);
 });

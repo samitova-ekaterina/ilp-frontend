@@ -2,31 +2,87 @@
 export const USER_CHANNEL = 'ilp.user';
 // The message names nothing of the user: a tab that gets it asks the server itself who is signed in now.
 export const USER_CHANGED = 'user-changed';
+// A browser without the channel tells the other tabs through its storage: a new value of the key reaches each of them.
+export const USER_CHANGED_KEY = 'ilp.user-changed';
 
-let channel: BroadcastChannel | null = null;
+type Way = {
+  post: () => void;
+  listen: (heard: () => void) => () => void;
+};
 
-// An old browser without the channel works as before: each tab learns of the change at its next request.
-function theChannel(): BroadcastChannel | null {
-  if (channel === null && typeof BroadcastChannel === 'function') {
-    channel = new BroadcastChannel(USER_CHANNEL);
+function theChannel(): Way {
+  const channel = new BroadcastChannel(USER_CHANNEL);
+  return {
+    post: () => channel.postMessage(USER_CHANGED),
+    listen: (heard) => {
+      const onMessage = (event: MessageEvent) => {
+        if (event.data === USER_CHANGED) {
+          heard();
+        }
+      };
+      channel.addEventListener('message', onMessage);
+      return () => channel.removeEventListener('message', onMessage);
+    },
+  };
+}
+
+// A private window may refuse the storage too: then the tabs have no way to tell each other anything.
+function theStorage(): Way | null {
+  try {
+    localStorage.getItem(USER_CHANGED_KEY);
+  } catch {
+    return null;
   }
-  return channel;
+  return {
+    post: () => {
+      try {
+        localStorage.setItem(USER_CHANGED_KEY, crypto.randomUUID());
+      } catch {
+        // Nothing to do: each tab checks the user before its next change.
+      }
+    },
+    listen: (heard) => {
+      const onStorage = (event: StorageEvent) => {
+        if (event.key === USER_CHANGED_KEY) {
+          heard();
+        }
+      };
+      window.addEventListener('storage', onStorage);
+      return () => window.removeEventListener('storage', onStorage);
+    },
+  };
+}
+
+let way: Way | null | undefined;
+
+function theWay(): Way | null {
+  if (way === undefined) {
+    way = typeof BroadcastChannel === 'function' ? theChannel() : theStorage();
+  }
+  return way;
+}
+
+// Without any way the tab cannot hear of a change, so an action checks the user itself before it is sent.
+export function canHearTheOtherTabs(): boolean {
+  return theWay() !== null;
 }
 
 export function tellTheOtherTabs(): void {
-  theChannel()?.postMessage(USER_CHANGED);
+  theWay()?.post();
 }
 
+const inThisTab = new Set<() => void>();
+
 export function listenToTheOtherTabs(onChange: () => void): () => void {
-  const own = theChannel();
-  if (own === null) {
-    return () => {};
-  }
-  const heard = (event: MessageEvent) => {
-    if (event.data === USER_CHANGED) {
-      onChange();
-    }
+  inThisTab.add(onChange);
+  const stop = theWay()?.listen(onChange);
+  return () => {
+    inThisTab.delete(onChange);
+    stop?.();
   };
-  own.addEventListener('message', heard);
-  return () => own.removeEventListener('message', heard);
+}
+
+// The tab has found the change itself, before any message: it acts as on a message of another tab.
+export function actOnAChangeOfTheUser(): void {
+  inThisTab.forEach((onChange) => onChange());
 }

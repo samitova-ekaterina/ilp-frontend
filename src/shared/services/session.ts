@@ -4,6 +4,7 @@ import { create } from 'zustand';
 import type { SignInRequest } from '../models/api';
 import { forgetTheUser, showTheChange } from './me';
 import { tellTheOtherTabs } from './otherTabs';
+import { owned } from './owner';
 import { request, startAnotherSession } from './request';
 
 export const SIGN_IN_PATH = '/sign-in';
@@ -19,19 +20,28 @@ const CURRENT_SESSION_PATH = '/api/v1/sessions/current';
 
 // The answer to a sign-in has no body, so the form waits for the new answer "who am I" before it lets the user go.
 // Nobody in that answer means that the browser has not kept the session; no answer at all is shown by the frame.
+export const SIGN_IN_KEY = ['sign-in'];
+
 export function useSignIn() {
-  const client = useQueryClient();
   return useMutation({
-    mutationFn: async (form: SignInRequest) => {
-      await request<void>(SESSIONS_PATH, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(form),
-      });
-      aNewUserHasSignedIn();
-      // Asked anew also when no page is waiting for the answer: the next page must find the new user.
-      return showTheChange(client);
-    },
+    mutationKey: SIGN_IN_KEY,
+    ...owned(
+      async (form: SignInRequest, owner, client) => {
+        await request<void>(
+          SESSIONS_PATH,
+          {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify(form),
+          },
+          { owner, keptAfterAChange: true },
+        );
+        aNewUserHasSignedIn();
+        // Asked anew also when no page is waiting for the answer: the next page must find the new user.
+        return showTheChange(client);
+      },
+      { resultKeptAfterAChange: true },
+    ),
     meta: { refusalShownByForm: true },
   });
 }
@@ -53,7 +63,15 @@ export function useSignOut() {
   const client = useQueryClient();
   const navigate = useNavigate();
   return useMutation({
-    mutationFn: () => request<void>(CURRENT_SESSION_PATH, { method: 'DELETE' }),
+    ...owned(
+      (_: void, owner) =>
+        request<void>(
+          CURRENT_SESSION_PATH,
+          { method: 'DELETE' },
+          { owner, keptAfterAChange: true },
+        ),
+      { resultKeptAfterAChange: true },
+    ),
     onSuccess: () => {
       signingOut.setState({ leaving: true });
       forgetTheUser(client, { tellThatTheSessionEnded: false });

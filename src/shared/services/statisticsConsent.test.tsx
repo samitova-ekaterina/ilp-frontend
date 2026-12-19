@@ -3,6 +3,7 @@ import { http, HttpResponse } from 'msw';
 import { expect, it } from 'vitest';
 import { silenceTheErrorLog } from '../testing/log';
 import { newRequests, withRequests } from '../testing/render';
+import { sentForTheNextUser } from '../testing/waitingAction';
 import { learner, ME_PATH, problem, server } from '../testing/server';
 import { useGiveStatisticsConsent } from './statisticsConsent';
 
@@ -72,4 +73,15 @@ it('keeps the choice done when "who am I" fails after it, and leaves the failure
 
   await waitFor(() => expect(result.current.isSuccess).toBe(true));
   expect(requests.getQueryState(['me'])?.status).toBe('error');
+});
+
+it('does not send the choice for the next user when it waited for the network', async () => {
+  const sent = await sentForTheNextUser(
+    () => useGiveStatisticsConsent(),
+    true,
+    'put',
+    CONSENT_PATH,
+  );
+
+  expect(sent).toBe(0);
 });

@@ -627,3 +627,33 @@ it('withdraws only the question "who am I" when it asks whether the tab is still
   await expect(list).resolves.toBe('the list');
   expect(requests.getQueryData(ME_KEY)).toEqual(teacher);
 });
+
+it('takes away the message about the end of the session when someone has signed in, and keeps the other messages', async () => {
+  const { show } = useToasts.getState();
+  show('errors.unexpected', { code: 'auth.unauthenticated', waitSeconds: null });
+  show('errors.unexpected', { code: 'common.internal-error', waitSeconds: null });
+  show('errors.network');
+  server.use(signedInAs(teacher));
+  const requests = newRequests();
+
+  await askWhoAmIAnew(requests);
+
+  expect(useToasts.getState().toasts).toMatchObject([
+    { kind: 'error', refusal: { code: 'common.internal-error' } },
+    { kind: 'error', message: 'errors.network' },
+  ]);
+});
+
+it('keeps the message about the end of the session while nobody is signed in', async () => {
+  useToasts
+    .getState()
+    .show('errors.unexpected', { code: 'auth.unauthenticated', waitSeconds: null });
+  server.use(nobodySignedIn);
+  const requests = newRequests();
+
+  await askWhoAmIAnew(requests);
+
+  expect(useToasts.getState().toasts).toMatchObject([
+    { kind: 'error', refusal: { code: 'auth.unauthenticated' } },
+  ]);
+});

@@ -3,8 +3,14 @@ import { http, HttpResponse } from 'msw';
 import { expect, it } from 'vitest';
 import { silenceTheErrorLog } from '../testing/log';
 import { newRequests, withRequests } from '../testing/render';
+import { sentForTheNextUser } from '../testing/waitingAction';
 import { learner, ME_PATH, problem, server } from '../testing/server';
-import { useConfirmEmail, useSendConfirmationLetter } from './emailConfirmation';
+import {
+  EMAIL_CONFIRMED_KEY,
+  useConfirmEmail,
+  useSendConfirmationLetter,
+} from './emailConfirmation';
+import { startAnotherSession } from './request';
 import { useToasts } from './toasts';
 
 const CONFIRMATIONS_PATH = '/api/v1/email-confirmations';
@@ -129,4 +135,51 @@ it('keeps the result of a used link under its own name for as long as the user s
   const kept = requests.getQueryCache().find({ queryKey: ['email-confirmation', 'done'] });
   expect(kept?.state.data).toBe(true);
   expect(kept?.gcTime).toBe(Infinity);
+});
+
+// The server holds its answer until the test lets it go, so the user can change in the meantime.
+function heldBack(path: string) {
+  let letItGo = () => {};
+  const untilLetGo = new Promise<void>((resolve) => {
+    letItGo = resolve;
+  });
+  let asked = false;
+  server.use(
+    http.post(path, async () => {
+      asked = true;
+      await untilLetGo;
+      return new HttpResponse(null, { status: 204 });
+    }),
+  );
+  return { letItGo, asked: () => asked };
+}
+
+it.each([
+  ['a confirmation', () => useConfirmEmail(), 'a-value', CONFIRMATIONS_PATH],
+  ['a new letter', () => useSendConfirmationLetter(), undefined, LETTERS_PATH],
+] as const)(
+  'does not send %s for the next user when it waited for the network',
+  async (_, useAction, variables, path) => {
+    const sent = await sentForTheNextUser(useAction, variables, 'post', path);
+
+    expect(sent).toBe(0);
+  },
+);
+
+it('keeps the result of a confirmed link when the user has changed while it was on its way', async () => {
+  const held = heldBack(CONFIRMATIONS_PATH);
+  server.use(http.get(ME_PATH, () => HttpResponse.json(learner)));
+  document.cookie = 'XSRF-TOKEN=a-token; Path=/';
+  const requests = newRequests();
+  const { result } = renderHook(() => useConfirmEmail(), {
+    wrapper: ({ children }) => withRequests(children, requests),
+  });
+  const confirmed = result.current.mutateAsync('a-value');
+  await waitFor(() => expect(held.asked()).toBe(true));
+
+  startAnotherSession();
+  held.letItGo();
+
+  await expect(confirmed).resolves.toBeUndefined();
+  expect(requests.getQueryData(EMAIL_CONFIRMED_KEY)).toBe(true);
 });

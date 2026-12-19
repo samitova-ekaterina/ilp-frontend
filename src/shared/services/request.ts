@@ -46,6 +46,10 @@ export function startAnotherSession(): void {
   session = Symbol('session');
 }
 
+export function currentSession(): symbol {
+  return session;
+}
+
 // The answer to a request asked before the user changed says nothing to the user there is now.
 export class AnswerOfAnEarlierSession extends Error {
   constructor() {
@@ -142,23 +146,44 @@ async function bodyOf<T>(response: Response): Promise<T> {
   return (text === '' ? undefined : JSON.parse(text)) as T;
 }
 
-export async function request<T>(path: string, init?: RequestInit): Promise<T> {
-  const asked = session;
+type Asked = {
+  // The session in which the user pressed the button; a request of a page belongs to the session it is asked in.
+  owner?: symbol;
+  // A sign-in, a sign-out or a new account sets the cookie of the browser: their answer is used whoever is on the screen now.
+  keptAfterAChange?: boolean;
+};
+
+export async function request<T>(
+  path: string,
+  init?: RequestInit,
+  { owner = session, keptAfterAChange = false }: Asked = {},
+): Promise<T> {
+  // Nothing is sent for a user who is not there any more: it is checked right before each sending.
+  const stillTheOwner = () => {
+    if (owner !== session) {
+      throw new AnswerOfAnEarlierSession();
+    }
+  };
   let answer: T;
   try {
-    answer = await ask<T>(path, init);
+    answer = await ask<T>(path, init, stillTheOwner);
   } catch (error) {
-    throw asked === session ? error : new AnswerOfAnEarlierSession();
+    throw owner === session ? error : new AnswerOfAnEarlierSession();
   }
-  if (asked !== session) {
+  if (owner !== session && !keptAfterAChange) {
     throw new AnswerOfAnEarlierSession();
   }
   return answer;
 }
 
-async function ask<T>(path: string, init?: RequestInit): Promise<T> {
+async function ask<T>(
+  path: string,
+  init: RequestInit | undefined,
+  stillTheOwner: () => void,
+): Promise<T> {
   const changing = (init?.method ?? READING_METHOD).toUpperCase() !== READING_METHOD;
   const token = changing ? (tokenInTheBrowser() ?? (await tokenFromTheServer())) : null;
+  stillTheOwner();
   let response = await answerTo(path, init, token);
   if (response.ok) {
     return bodyOf<T>(response);
@@ -168,6 +193,7 @@ async function ask<T>(path: string, init?: RequestInit): Promise<T> {
     const newToken = await tokenFromTheServer();
     // The server has not carried out the refused request, so it is sent once more, but only with another token.
     if (newToken !== token) {
+      stillTheOwner();
       response = await answerTo(path, init, newToken);
       if (response.ok) {
         return bodyOf<T>(response);

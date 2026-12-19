@@ -3,6 +3,7 @@ import i18n from 'i18next';
 import { http, HttpResponse } from 'msw';
 import { beforeAll, expect, it } from 'vitest';
 import { silenceTheErrorLog } from '../../../shared/testing/log';
+import { sentForTheNextUser } from '../../../shared/testing/waitingAction';
 import { newRequests, withRequests } from '../../../shared/testing/render';
 import {
   LEARNING_LINKS_PATH,
@@ -13,6 +14,7 @@ import {
   teacher,
 } from '../../../shared/testing/server';
 import { useLearningLinks } from '../../../shared/services/learningLinks';
+import { AnswerOfAnEarlierSession, startAnotherSession } from '../../../shared/services/request';
 import { useToasts } from '../../../shared/services/toasts';
 import { useGiveStatisticsConsent } from '../../../shared/services/statisticsConsent';
 import {
@@ -350,3 +352,109 @@ it('keeps a new role done when "who am I" fails after it', async () => {
   expect(doneTexts()).toEqual(['You can teach now.']);
   expect(requests.getQueryState(['me'])?.status).toBe('error');
 });
+
+// The answer "who am I" after a change waits until the test lets it go, so the user can change in the meantime.
+function whoAmIHeldBack(user: typeof learner) {
+  let letItGo = () => {};
+  const untilLetGo = new Promise<void>((resolve) => {
+    letItGo = resolve;
+  });
+  let asked = false;
+  server.use(
+    http.get(ME_PATH, async () => {
+      asked = true;
+      await untilLetGo;
+      return HttpResponse.json(user);
+    }),
+  );
+  return { letItGo, asked: () => asked };
+}
+
+it('says nothing about a new role when the user has changed while "who am I" was asked', async () => {
+  server.use(http.put('/api/v1/users/me/teaching', () => new HttpResponse(null, { status: 204 })));
+  const held = whoAmIHeldBack({ ...learner, roles: ['learner', 'teacher'] });
+  const requests = newRequests();
+  requests.setQueryData(['me'], learner);
+  const { result } = renderHook(() => useStartRole('teaching'), {
+    wrapper: ({ children }) => withRequests(children, requests),
+  });
+  const started = result.current.mutateAsync().catch((error: unknown) => error);
+  await waitFor(() => expect(held.asked()).toBe(true));
+
+  startAnotherSession();
+  held.letItGo();
+
+  expect(await started).toBeInstanceOf(AnswerOfAnEarlierSession);
+  expect(doneTexts()).toEqual([]);
+});
+
+it('says nothing about a left group when the user has changed while the links were asked', async () => {
+  let left = false;
+  server.use(
+    http.delete(MEMBERSHIP_PATH, () => {
+      left = true;
+      return new HttpResponse(null, { status: 204 });
+    }),
+    http.get(LEARNING_LINKS_PATH, () => {
+      if (left) {
+        startAnotherSession();
+      }
+      return HttpResponse.json([]);
+    }),
+  );
+  const requests = newRequests();
+  requests.setQueryData(['me'], learner);
+  const links = renderHook(() => useLearningLinks(), {
+    wrapper: ({ children }) => withRequests(children, requests),
+  });
+  await waitFor(() => expect(links.result.current.isSuccess).toBe(true));
+  const { result } = renderHook(() => useLeaveGroup(), {
+    wrapper: ({ children }) => withRequests(children, requests),
+  });
+
+  const error = await result.current.mutateAsync('group-1').catch((failure: unknown) => failure);
+
+  expect(left).toBe(true);
+  expect(error).toBeInstanceOf(AnswerOfAnEarlierSession);
+  expect(doneTexts()).toEqual([]);
+});
+
+it.each([
+  ['the name', () => useChangeProfile(), { displayName: 'Anna' }, 'patch', ME_PATH],
+  [
+    'the e-mail',
+    () => useCorrectEmail(),
+    { email: 'anna@example.com', currentPassword: 'a password' },
+    'put',
+    '/api/v1/users/me/email',
+  ],
+  [
+    'the password',
+    () => useChangePassword(),
+    { currentPassword: 'a password', newPassword: 'a new long password' },
+    'put',
+    '/api/v1/users/me/password',
+  ],
+  [
+    'the role of a teacher',
+    () => useStartRole('teaching'),
+    undefined,
+    'put',
+    '/api/v1/users/me/teaching',
+  ],
+  [
+    'the role of a learner',
+    () => useStartRole('learning'),
+    undefined,
+    'put',
+    '/api/v1/users/me/learning',
+  ],
+  ['leaving a group', () => useLeaveGroup(), 'group-1', 'delete', MEMBERSHIP_PATH],
+] as const)(
+  'does not send %s for the next user when it waited for the network',
+  async (_, useAction, variables, method, path) => {
+    const sent = await sentForTheNextUser(useAction, variables, method, path);
+
+    expect(sent).toBe(0);
+  },
+);

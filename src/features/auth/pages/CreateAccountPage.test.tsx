@@ -1,11 +1,13 @@
 import { act, render, screen, waitFor } from '@testing-library/react';
+import { onlineManager } from '@tanstack/react-query';
 import userEvent from '@testing-library/user-event';
 import i18n from 'i18next';
-import { delay, http, HttpResponse } from 'msw';
+import { http, HttpResponse } from 'msw';
 import { createMemoryRouter } from 'react-router';
 import { RouterProvider } from 'react-router/dom';
 import { expect, it, vi } from 'vitest';
 import type { CountryResponse, PolicyVersionResponse, Problem } from '../../../shared/models/api';
+import { aTurnForTheMessages } from '../../../shared/testing/otherTab';
 import { withRequests } from '../../../shared/testing/render';
 import { learner, ME_PATH, problem, server } from '../../../shared/testing/server';
 import { setInSight, watched } from '../../../shared/testing/sight';
@@ -27,7 +29,9 @@ type Answer = () => Response;
 function prepare(answer?: Answer, policies: PolicyVersionResponse[] = [POLICY]) {
   const sent: Record<string, unknown>[] = [];
   let asksWhoAmI = 0;
-  let slow = false;
+  // The answer to the registration may be held until the test lets it go, to see the screen while it is on its way.
+  let held: Promise<void> | null = null;
+  let letItGo = () => {};
   let policyAsked = 0;
   server.use(
     http.get('/api/v1/countries', () => HttpResponse.json(COUNTRIES)),
@@ -38,8 +42,8 @@ function prepare(answer?: Answer, policies: PolicyVersionResponse[] = [POLICY]) 
     }),
     http.post('/api/v1/users', async ({ request }) => {
       sent.push((await request.json()) as Record<string, unknown>);
-      if (slow) {
-        await delay(200);
+      if (held) {
+        await held;
       }
       return answer?.() ?? new HttpResponse(null, { status: 201 });
     }),
@@ -52,9 +56,12 @@ function prepare(answer?: Answer, policies: PolicyVersionResponse[] = [POLICY]) 
     sent,
     whoAmI: () => asksWhoAmI,
     policyAsked: () => policyAsked,
-    slow: () => {
-      slow = true;
+    holdTheAnswer: () => {
+      held = new Promise<void>((resolve) => {
+        letItGo = resolve;
+      });
     },
+    letTheAnswerGo: () => letItGo(),
   };
 }
 
@@ -257,17 +264,65 @@ it('sends an adult with the role, the version of the terms, the language and the
   ]);
 });
 
-it('says that the account is being created and keeps the button closed until the answer', async () => {
+it('says that the account is being created and keeps the button and every choice closed until the answer', async () => {
   const server = prepare();
-  server.slow();
+  server.holdTheAnswer();
   const { user } = open();
   await fillTheFirstScreen(user);
   await asAnAdult(user);
+  await user.click(screen.getByRole('checkbox', { name: 'Statistics' }));
 
   await user.click(screen.getByRole('button', { name: 'Create account' }));
 
   expect(await screen.findByRole('button', { name: 'Creating…' })).toBeDisabled();
+  expect(screen.getByLabelText('Age')).toBeDisabled();
+  expect(screen.getByLabelText('Role')).toBeDisabled();
+  expect(screen.getByRole('checkbox', { name: 'I agree to the Terms and policy' })).toBeDisabled();
+  expect(screen.getByRole('checkbox', { name: 'Statistics' })).toBeDisabled();
+  await user.click(screen.getByRole('link', { name: 'Back' }));
+  expect(await screen.findByLabelText('E-mail')).toBeDisabled();
+  expect(screen.getByLabelText('Password')).toBeDisabled();
+  expect(screen.getByLabelText('Country')).toBeDisabled();
+  expect(screen.getByRole('button', { name: 'Next' })).toBeDisabled();
+  server.letTheAnswerGo();
   await waitFor(() => expect(server.whoAmI()).toBe(1));
+  expect(server.sent).toMatchObject([{ role: 'teacher', statisticsConsent: true }]);
+});
+
+it('keeps the choices open before the form is sent', async () => {
+  prepare();
+  const { user } = open();
+  await fillTheFirstScreen(user);
+  await asAnAdult(user);
+
+  expect(screen.getByLabelText('Age')).toBeEnabled();
+  expect(screen.getByLabelText('Role')).toBeEnabled();
+  expect(screen.getByRole('checkbox', { name: 'Statistics' })).toBeEnabled();
+  await user.click(screen.getByRole('link', { name: 'Back' }));
+  expect(await screen.findByLabelText('E-mail')).toBeEnabled();
+  expect(screen.getByLabelText('Country')).toBeEnabled();
+  expect(screen.getByRole('button', { name: 'Next' })).toBeEnabled();
+});
+
+it('does not create the account when the user leaves the page while it waits for the network', async () => {
+  const server = prepare();
+  const { user, router } = open();
+  await fillTheFirstScreen(user);
+  await asAnAdult(user);
+  act(() => onlineManager.setOnline(false));
+
+  try {
+    await user.click(screen.getByRole('button', { name: 'Create account' }));
+    expect(await screen.findByRole('button', { name: 'Creating…' })).toBeDisabled();
+    expect(screen.getByLabelText('Role')).toBeDisabled();
+    await act(() => router.navigate('/sign-in'));
+    await screen.findByRole('heading', { name: 'Sign in page' });
+  } finally {
+    act(() => onlineManager.setOnline(true));
+  }
+  await aTurnForTheMessages();
+
+  expect(server.sent).toEqual([]);
 });
 
 it('sends a user up to 17 as a learner with the year and the month of birth', async () => {

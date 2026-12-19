@@ -12,9 +12,10 @@ import { PasswordField } from '../../../shared/components/PasswordField';
 import { TextField } from '../../../shared/components/TextField';
 import { TextLink } from '../../../shared/components/TextLink';
 import { applyRefusal, fieldErrorText } from '../../../shared/services/formRefusals';
+import { useNotSentAfterLeaving } from '../../../shared/services/owner';
 import { refusalText } from '../../../shared/services/refusals';
 import { keptReturn } from '../../../shared/services/returnAddress';
-import { useSignIn } from '../../../shared/services/session';
+import { SIGN_IN_KEY, useSignIn } from '../../../shared/services/session';
 import { useShownRefusal } from '../../../shared/services/shownRefusal';
 import { FORGOT_PASSWORD_PATH } from '../paths';
 import styles from './AuthForm.module.css';
@@ -36,6 +37,7 @@ export default function SignInPage() {
   const common = i18n.getFixedT(null, 'common');
   const refusalId = useId();
   const signIn = useSignIn();
+  useNotSentAfterLeaving(SIGN_IN_KEY);
   const shown = useShownRefusal();
   const {
     register,
