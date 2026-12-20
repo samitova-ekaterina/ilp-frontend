@@ -2,20 +2,26 @@ import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { useTranslation } from 'react-i18next';
 import { showTheChange } from './me';
 import { owned } from './owner';
-import { isApiError, request } from './request';
+import { currentSession, isApiError, request } from './request';
 import { useToasts } from './toasts';
 
 // The one refusal of a new letter with this status: the address is confirmed already.
 const CONFLICT = 409;
 
-// The link of a letter works once: its result is kept until the user changes, also when the page opens anew.
+// The link of a letter works once: its result is kept for the session of the tab, also when the page opens anew.
 export const EMAIL_CONFIRMED_KEY = ['email-confirmation', 'done'];
+
+// The result is shown only to the session in which the link was confirmed, and only for the last link.
+export function useConfirmedInThisSession(): boolean {
+  return useQueryClient().getQueryData(EMAIL_CONFIRMED_KEY) === currentSession();
+}
 
 // The confirmation is open without a sign-in; a signed-in user then gets the new state of the address at once.
 export function useConfirmEmail() {
   return useMutation({
     ...owned(
       async (value: string, owner, client) => {
+        client.removeQueries({ queryKey: EMAIL_CONFIRMED_KEY });
         await request<void>(
           '/api/v1/email-confirmations',
           {
@@ -26,7 +32,7 @@ export function useConfirmEmail() {
           { owner, keptAfterAChange: true },
         );
         client.setQueryDefaults(EMAIL_CONFIRMED_KEY, { gcTime: Infinity });
-        client.setQueryData(EMAIL_CONFIRMED_KEY, true);
+        client.setQueryData(EMAIL_CONFIRMED_KEY, currentSession());
         await showTheChange(client);
       },
       { resultKeptAfterAChange: true },

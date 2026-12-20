@@ -2,10 +2,12 @@ import {
   isCancelledError,
   type QueryClient,
   type QueryFunctionContext,
+  queryOptions,
   useQuery,
 } from '@tanstack/react-query';
 import type { MeResponse } from '../models/api';
 import { type Role, ROLES } from '../models/role';
+import { rememberTheAcceptedAction } from './acceptedAction';
 import { LANGUAGES_KEY } from './languages';
 import { isAnswerOfAnEarlierSession, isApiError, request, startAnotherSession } from './request';
 import { useToasts } from './toasts';
@@ -70,7 +72,7 @@ type Question = Pick<QueryFunctionContext, 'client' | 'signal'>;
 
 // The answer "nobody has signed in" is a state of the application, not a failure of the request.
 export async function fetchMe({ client, signal }: Question): Promise<MeResponse | null> {
-  let me: MeResponse;
+  let me: MeResponse | null;
   try {
     me = await request<MeResponse>('/api/v1/users/me');
   } catch (error) {
@@ -84,16 +86,27 @@ export async function fetchMe({ client, signal }: Question): Promise<MeResponse 
     }
     throw error;
   }
-  forgetTheEndOfTheSession();
+  // Someone has signed in: neither the end of the earlier session nor a result still unknown is news any more.
+  if (me !== null) {
+    forgetTheEndOfTheSession();
+    rememberTheAcceptedAction(null);
+  }
   return me;
 }
+
+// The frame shows a failure of "who am I" in place of the page, for every way of asking it.
+const WHO_AM_I = queryOptions({
+  queryKey: ME_KEY,
+  queryFn: fetchMe,
+  meta: { failureShownByThePage: true },
+});
 
 // After a change "who am I" is asked anew: an answer already on its way may have been asked before the change.
 export async function askWhoAmIAnew(client: QueryClient): Promise<MeResponse | null> {
   await client.cancelQueries({ queryKey: ME_KEY });
   for (;;) {
     try {
-      return await client.fetchQuery({ queryKey: ME_KEY, queryFn: fetchMe, staleTime: 0 });
+      return await client.fetchQuery({ ...WHO_AM_I, staleTime: 0 });
     } catch (error) {
       // Another change has asked anew in the meantime: its answer, asked later still, is waited for.
       if (!isCancelledError(error)) {
@@ -132,25 +145,28 @@ export async function askAfterAnotherTab(client: QueryClient): Promise<void> {
   const wasSignedIn = Boolean(client.getQueryData(ME_KEY));
   startAnotherSession();
   forgetWhatWasReceivedAndSent(client);
+  // An open page asks anew itself; the question is asked here only when no page waits for the answer.
   await client.resetQueries({ queryKey: ME_KEY });
+  const asked = client.getQueryState(ME_KEY);
   // A failure of the question is shown by the frame in place of the page, with Try again.
-  const now = await client
-    .fetchQuery({ queryKey: ME_KEY, queryFn: fetchMe })
-    .catch(() => undefined);
+  const now =
+    asked === undefined || asked.status === 'pending'
+      ? await client.fetchQuery(WHO_AM_I).catch(() => undefined)
+      : asked.data;
   if (wasSignedIn && now === null) {
     showTheEndOfTheSession();
   }
 }
 
+// The last answer "who am I" has come and names nobody: not a failure, not a question still on its way.
+export function nobodyIsKnown(client: QueryClient): boolean {
+  const state = client.getQueryState(ME_KEY);
+  return state?.status === 'success' && state.data === null;
+}
+
 // Who has signed in is asked from the server and kept only in the store of requests, never in the browser.
 export function useMe() {
-  return useQuery({
-    queryKey: ME_KEY,
-    queryFn: fetchMe,
-    staleTime: Infinity,
-    throwOnError: false,
-    meta: { failureShownByThePage: true },
-  });
+  return useQuery({ ...WHO_AM_I, staleTime: Infinity, throwOnError: false });
 }
 
 export function rolesOf(user: MeResponse): Role[] {

@@ -458,3 +458,47 @@ it.each([
     expect(sent).toBe(0);
   },
 );
+
+it('asks "who am I" after a refused correction of the e-mail only when the address is confirmed already', async () => {
+  let asked = 0;
+  server.use(
+    http.put('/api/v1/users/me/email', () =>
+      HttpResponse.json(problem(400, 'auth.invalid-credentials'), { status: 400 }),
+    ),
+    http.get(ME_PATH, () => {
+      asked += 1;
+      return HttpResponse.json(learner);
+    }),
+  );
+  const requests = newRequests();
+  requests.setQueryData(['me'], learner);
+  const { result } = renderHook(() => useCorrectEmail(), {
+    wrapper: ({ children }) => withRequests(children, requests),
+  });
+
+  await act(() =>
+    result.current
+      .mutateAsync({ email: 'new@example.com', currentPassword: 'wrong' })
+      .catch(() => undefined),
+  );
+
+  expect(asked).toBe(0);
+  expect(doneTexts()).toEqual([]);
+});
+
+it('gives a failure of the correction without a description as it is', async () => {
+  silenceTheErrorLog();
+  server.use(http.put('/api/v1/users/me/email', () => new HttpResponse('broken', { status: 500 })));
+  const { result } = renderHook(() => useCorrectEmail(), {
+    wrapper: ({ children }) => withRequests(children),
+  });
+
+  const error = await act(() =>
+    result.current
+      .mutateAsync({ email: 'new@example.com', currentPassword: 'a password' })
+      .catch((failure: unknown) => failure),
+  );
+
+  expect(error).toMatchObject({ name: 'ApiError', status: 500, problem: null });
+  expect(doneTexts()).toEqual([]);
+});

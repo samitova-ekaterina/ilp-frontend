@@ -10,7 +10,7 @@ import {
   useConfirmEmail,
   useSendConfirmationLetter,
 } from './emailConfirmation';
-import { startAnotherSession } from './request';
+import { currentSession, startAnotherSession } from './request';
 import { useToasts } from './toasts';
 
 const CONFIRMATIONS_PATH = '/api/v1/email-confirmations';
@@ -133,7 +133,7 @@ it('keeps the result of a used link under its own name for as long as the user s
   await act(() => result.current.mutateAsync('a-value'));
 
   const kept = requests.getQueryCache().find({ queryKey: ['email-confirmation', 'done'] });
-  expect(kept?.state.data).toBe(true);
+  expect(kept?.state.data).toBe(currentSession());
   expect(kept?.gcTime).toBe(Infinity);
 });
 
@@ -181,5 +181,5 @@ it('keeps the result of a confirmed link when the user has changed while it was 
   held.letItGo();
 
   await expect(confirmed).resolves.toBeUndefined();
-  expect(requests.getQueryData(EMAIL_CONFIRMED_KEY)).toBe(true);
+  expect(requests.getQueryData(EMAIL_CONFIRMED_KEY)).toBe(currentSession());
 });

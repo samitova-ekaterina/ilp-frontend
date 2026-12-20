@@ -1,3 +1,4 @@
+import { QueryClient } from '@tanstack/react-query';
 import { act, renderHook, waitFor } from '@testing-library/react';
 import { http, HttpResponse } from 'msw';
 import { MemoryRouter } from 'react-router';
@@ -6,6 +7,7 @@ import { newRequests, withRequests } from '../testing/render';
 import { ME_PATH, problem, server, signedInAs, teacher } from '../testing/server';
 import { aTurnForTheMessages, anotherTab } from '../testing/otherTab';
 import { AnswerOfAnEarlierSession, request, startAnotherSession } from './request';
+import { rememberTheAcceptedAction, useAcceptedAction } from './acceptedAction';
 import { useToasts } from './toasts';
 import {
   arrivedAfterTheSignOut,
@@ -271,4 +273,52 @@ it('names the sign-in, so a sign-in waiting for the network can be found when it
 
   expect(requests.getMutationCache().getAll()[0]?.options.mutationKey).toEqual(SIGN_IN_KEY);
   expect(SIGN_IN_KEY).toEqual(['sign-in']);
+});
+
+it.each([
+  ['nobody, so the browser has not kept the session', () => HttpResponse.json(null), 'sign-in'],
+  [
+    'nobody, as an answer 401',
+    () => HttpResponse.json(problem(401, 'auth.unauthenticated'), { status: 401 }),
+    'sign-in',
+  ],
+  [
+    'no answer, so the page asks again after Try again',
+    () => HttpResponse.json(problem(503, 'common.internal-error'), { status: 503 }),
+    'sign-in',
+  ],
+  ['the user', () => HttpResponse.json(teacher), null],
+] as const)(
+  'remembers the accepted sign-in when "who am I" names %s',
+  async (_, whoAmI, remembered) => {
+    server.use(
+      http.post('/api/v1/sessions', () => new HttpResponse(null, { status: 201 })),
+      http.get(ME_PATH, () => whoAmI()),
+    );
+    const requests = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    requests.setQueryData(['me'], null);
+    const { result } = renderHook(() => ({ signIn: useSignIn(), accepted: useAcceptedAction() }), {
+      wrapper: ({ children }) => withRequests(children, requests),
+    });
+
+    await act(() => result.current.signIn.mutateAsync(FORM));
+
+    expect(result.current.accepted).toBe(remembered);
+  },
+);
+
+it('forgets an earlier accepted sign-in when the next one starts', async () => {
+  server.use(
+    http.post('/api/v1/sessions', () =>
+      HttpResponse.json(problem(401, 'auth.invalid-credentials'), { status: 401 }),
+    ),
+  );
+  rememberTheAcceptedAction('sign-in');
+  const { result } = renderHook(() => ({ signIn: useSignIn(), accepted: useAcceptedAction() }), {
+    wrapper: ({ children }) => withRequests(children),
+  });
+
+  await act(() => result.current.signIn.mutateAsync(FORM).catch(() => undefined));
+
+  expect(result.current.accepted).toBeNull();
 });

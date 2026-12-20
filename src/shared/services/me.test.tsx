@@ -1,5 +1,6 @@
-import { renderHook, waitFor } from '@testing-library/react';
-import { delay, http, HttpResponse } from 'msw';
+import { QueryClient } from '@tanstack/react-query';
+import { act, renderHook, waitFor } from '@testing-library/react';
+import { http, HttpResponse } from 'msw';
 import { describe, expect, it } from 'vitest';
 import { silenceTheErrorLog } from '../testing/log';
 import { newRequests, withRequests } from '../testing/render';
@@ -20,6 +21,7 @@ import {
   fetchMe,
   forgetTheUser,
   ME_KEY,
+  nobodyIsKnown,
   rolesOf,
   showTheChange,
   useMe,
@@ -534,11 +536,15 @@ describe('asking "who am I" anew after a change', () => {
 
   it('gives a change whose question the next change has withdrawn the answer of the next one, without withdrawing it in turn', async () => {
     let asked = 0;
+    let letThemGo = () => {};
+    const untilLetGo = new Promise<void>((resolve) => {
+      letThemGo = resolve;
+    });
     server.use(
       http.get(ME_PATH, async () => {
         asked += 1;
         const answer = asked;
-        await delay(300);
+        await untilLetGo;
         return HttpResponse.json({ ...teacher, displayName: `Answer ${answer}` });
       }),
     );
@@ -546,7 +552,10 @@ describe('asking "who am I" anew after a change', () => {
     const first = askWhoAmIAnew(requests);
     await waitFor(() => expect(asked).toBe(1));
 
-    const answers = await Promise.all([first, askWhoAmIAnew(requests)]);
+    const second = askWhoAmIAnew(requests);
+    await waitFor(() => expect(asked).toBe(2));
+    letThemGo();
+    const answers = await Promise.all([first, second]);
 
     expect(answers).toMatchObject([{ displayName: 'Answer 2' }, { displayName: 'Answer 2' }]);
     expect(asked).toBe(2);
@@ -656,4 +665,130 @@ it('keeps the message about the end of the session while nobody is signed in', a
   expect(useToasts.getState().toasts).toMatchObject([
     { kind: 'error', refusal: { code: 'auth.unauthenticated' } },
   ]);
+});
+
+describe('after a sign-in or a sign-out in another tab, with a page open', () => {
+  function anOpenPage(requests = newRequests()) {
+    const page = renderMe(requests);
+    return { page, requests };
+  }
+
+  function theServerCountsWhoAmI(...answers: (() => Response)[]) {
+    let asked = 0;
+    server.use(
+      http.get(ME_PATH, () => {
+        const answer = answers[Math.min(asked, answers.length - 1)];
+        asked += 1;
+        return answer();
+      }),
+    );
+    return { asked: () => asked };
+  }
+
+  it('asks "who am I" once and keeps the answer', async () => {
+    const me = theServerCountsWhoAmI(() => HttpResponse.json(teacher));
+    const { page, requests } = anOpenPage();
+    await waitFor(() => expect(page.result.current.data).toEqual(teacher));
+    const before = me.asked();
+    const after = theServerCountsWhoAmI(
+      () => HttpResponse.json(learner),
+      () => HttpResponse.json(problem(503, 'common.internal-error'), { status: 503 }),
+    );
+
+    await askAfterAnotherTab(requests);
+
+    expect(before).toBe(1);
+    expect(after.asked()).toBe(1);
+    expect(requests.getQueryData(ME_KEY)).toEqual(learner);
+    await waitFor(() => expect(page.result.current.data).toEqual(learner));
+    expect(after.asked()).toBe(1);
+  });
+
+  it('tells the end of the session once when nobody is signed in now', async () => {
+    server.use(signedInAs(teacher));
+    const { page, requests } = anOpenPage();
+    await waitFor(() => expect(page.result.current.data).toEqual(teacher));
+    const after = theServerCountsWhoAmI(() =>
+      HttpResponse.json(problem(401, 'auth.unauthenticated'), { status: 401 }),
+    );
+
+    await askAfterAnotherTab(requests);
+
+    expect(after.asked()).toBe(1);
+    expect(requests.getQueryData(ME_KEY)).toBeNull();
+    expect(useToasts.getState().toasts).toHaveLength(1);
+  });
+
+  it('leaves a real failure to the page, which can ask again', async () => {
+    server.use(signedInAs(teacher));
+    const requests = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    const { page } = anOpenPage(requests);
+    await waitFor(() => expect(page.result.current.data).toEqual(teacher));
+    const after = theServerCountsWhoAmI(
+      () => HttpResponse.json(problem(503, 'common.internal-error'), { status: 503 }),
+      () => HttpResponse.json(learner),
+    );
+
+    await askAfterAnotherTab(requests);
+    expect(after.asked()).toBe(1);
+    await waitFor(() => expect(page.result.current.isError).toBe(true));
+    await act(() => page.result.current.refetch());
+
+    // The hook of the page takes the new answer at its next render, which a slow machine makes later.
+    await waitFor(() => expect(page.result.current.data).toEqual(learner));
+    expect(after.asked()).toBe(2);
+  });
+});
+
+it.each([
+  ['asked anew after a change', (requests: QueryClient) => askWhoAmIAnew(requests)],
+  ['asked after another tab', (requests: QueryClient) => askAfterAnotherTab(requests)],
+])('marks "who am I" %s as a failure the page shows', async (_, ask) => {
+  server.use(signedInAs(teacher));
+  const requests = newRequests();
+  requests.setQueryData(ME_KEY, teacher);
+
+  await ask(requests);
+
+  expect(requests.getQueryCache().find({ queryKey: ME_KEY })?.meta).toEqual({
+    failureShownByThePage: true,
+  });
+});
+
+it('asks "who am I" after another tab also when nothing has been asked yet', async () => {
+  server.use(signedInAs(learner));
+  const requests = newRequests();
+
+  await askAfterAnotherTab(requests);
+
+  expect(requests.getQueryData(ME_KEY)).toEqual(learner);
+});
+
+describe('whether the last answer "who am I" names nobody', () => {
+  it('is so only for an answer that has come and names nobody', () => {
+    const requests = newRequests();
+    expect(nobodyIsKnown(requests)).toBe(false);
+
+    requests.setQueryData(ME_KEY, teacher);
+    expect(nobodyIsKnown(requests)).toBe(false);
+
+    requests.setQueryData(ME_KEY, null);
+    expect(nobodyIsKnown(requests)).toBe(true);
+  });
+
+  it('is not so after a failure, though the answer before it named nobody', async () => {
+    silenceTheErrorLog();
+    const requests = newRequests();
+    requests.setQueryData(ME_KEY, null);
+    server.use(
+      http.get(ME_PATH, () =>
+        HttpResponse.json(problem(503, 'common.internal-error'), { status: 503 }),
+      ),
+    );
+
+    await askWhoAmIAnew(requests).catch(() => undefined);
+
+    expect(requests.getQueryData(ME_KEY)).toBeNull();
+    expect(nobodyIsKnown(requests)).toBe(false);
+  });
 });

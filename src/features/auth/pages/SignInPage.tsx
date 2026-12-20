@@ -1,5 +1,6 @@
+import { useQueryClient } from '@tanstack/react-query';
 import { zodResolver } from '@hookform/resolvers/zod';
-import { useId, useState } from 'react';
+import { useId } from 'react';
 import { useForm } from 'react-hook-form';
 import { useTranslation } from 'react-i18next';
 import { useLocation } from 'react-router';
@@ -11,7 +12,12 @@ import { PageHeading } from '../../../shared/components/PageHeading';
 import { PasswordField } from '../../../shared/components/PasswordField';
 import { TextField } from '../../../shared/components/TextField';
 import { TextLink } from '../../../shared/components/TextLink';
+import {
+  rememberTheAcceptedAction,
+  useAcceptedAction,
+} from '../../../shared/services/acceptedAction';
 import { applyRefusal, fieldErrorText } from '../../../shared/services/formRefusals';
+import { nobodyIsKnown } from '../../../shared/services/me';
 import { useNotSentAfterLeaving } from '../../../shared/services/owner';
 import { refusalText } from '../../../shared/services/refusals';
 import { keptReturn } from '../../../shared/services/returnAddress';
@@ -53,11 +59,11 @@ export default function SignInPage() {
 
   // The server has signed the user in, but the browser has not kept the session: the user is told what to do.
   const { search } = useLocation();
-  const [notKept, setNotKept] = useState(false);
+  const client = useQueryClient();
+  const notKept = useAcceptedAction() === 'sign-in' && !signIn.isPending && nobodyIsKnown(client);
 
   const send = handleSubmit((values) => {
     signIn.mutate(values, {
-      onSuccess: (me) => setNotKept(me === null),
       onError: (error) => {
         const refusal = applyRefusal(error, setError, FIELDS);
         if (refusal === null) {
@@ -89,7 +95,7 @@ export default function SignInPage() {
         onSubmit={(event) => {
           // A new try starts without the refusal of the last one.
           shown.clear();
-          setNotKept(false);
+          rememberTheAcceptedAction(null);
           void send(event);
         }}
       >

@@ -1,8 +1,12 @@
-import { renderHook, waitFor } from '@testing-library/react';
+import { act, renderHook, waitFor } from '@testing-library/react';
 import { http, HttpResponse } from 'msw';
 import { expect, it } from 'vitest';
 import type { CountryResponse, RegistrationRequest } from '../../../shared/models/api';
-import { ME_KEY } from '../../../shared/services/me';
+import {
+  rememberTheAcceptedAction,
+  useAcceptedAction,
+} from '../../../shared/services/acceptedAction';
+import { askWhoAmIAnew, ME_KEY } from '../../../shared/services/me';
 import { newRequests, withRequests } from '../../../shared/testing/render';
 import { aTurnForTheMessages, anotherTab } from '../../../shared/testing/otherTab';
 import { learner, ME_PATH, problem, server } from '../../../shared/testing/server';
@@ -120,4 +124,40 @@ it('takes the late answer to a registration after another tab has signed in, ask
   expect(requests.getQueryData(ME_KEY)).toEqual(learner);
   await waitFor(() => expect(tab.heard).toEqual(['user-changed']));
   tab.close();
+});
+
+it('remembers the new account while "who am I" has not named its user, and forgets it when it has', async () => {
+  let whoAmI: () => Response = () => HttpResponse.json(null);
+  server.use(
+    http.post('/api/v1/users', () => new HttpResponse(null, { status: 201 })),
+    http.get(ME_PATH, () => whoAmI()),
+  );
+  const { requests, result } = renderWith(() => ({
+    register: useRegister(),
+    accepted: useAcceptedAction(),
+  }));
+
+  await act(() => result.current.register.mutateAsync(FORM));
+  expect(result.current.accepted).toBe('registration');
+  whoAmI = () => HttpResponse.json(learner);
+  await act(() => askWhoAmIAnew(requests));
+
+  expect(result.current.accepted).toBeNull();
+});
+
+it('forgets an earlier accepted account when the next registration starts', async () => {
+  server.use(
+    http.post('/api/v1/users', () =>
+      HttpResponse.json(problem(409, 'user.email-taken'), { status: 409 }),
+    ),
+  );
+  rememberTheAcceptedAction('registration');
+  const { result } = renderWith(() => ({
+    register: useRegister(),
+    accepted: useAcceptedAction(),
+  }));
+
+  await act(() => result.current.register.mutateAsync(FORM).catch(() => undefined));
+
+  expect(result.current.accepted).toBeNull();
 });

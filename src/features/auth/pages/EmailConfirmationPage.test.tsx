@@ -6,6 +6,7 @@ import { createMemoryRouter, RouterProvider } from 'react-router';
 import { afterEach, expect, it } from 'vitest';
 import type { MeResponse } from '../../../shared/models/api';
 import { forgetTheUser } from '../../../shared/services/me';
+import { aNewUserHasSignedIn } from '../../../shared/services/session';
 import { useToasts } from '../../../shared/services/toasts';
 import { silenceTheErrorLog } from '../../../shared/testing/log';
 import { newRequests, withRequests } from '../../../shared/testing/render';
@@ -214,7 +215,7 @@ it('keeps the result of a used link when "who am I" fails after it and when the 
 });
 
 it('forgets the result of a used link when the user changes', async () => {
-  server.use(signedInAs(learner));
+  server.use(signedInAs({ ...learner, emailConfirmed: true }));
   theServerAnswers(() => new HttpResponse(null, { status: 204 }));
   const requests = newRequests();
   openAt('/email-confirmation#a-value-from-the-letter', requests);
@@ -240,4 +241,63 @@ it('confirms a second link opened on the same page once, without the reason of t
 
   expect(await screen.findByText('Your e-mail is confirmed.')).toBeVisible();
   expect(sent).toEqual([{ value: 'first' }, { value: 'second' }]);
+});
+
+it('does not show the result of a link confirmed by a guest after someone has signed in on the same tab', async () => {
+  server.use(nobodySignedIn);
+  theServerAnswers(() => new HttpResponse(null, { status: 204 }));
+  const requests = newRequests();
+  openAt('/email-confirmation#a-link-of-anna', requests);
+  expect(await screen.findByText('Your e-mail is confirmed.')).toBeVisible();
+  cleanup();
+
+  aNewUserHasSignedIn();
+  server.use(signedInAs(learner));
+  openAt('/email-confirmation', requests);
+
+  expect(await screen.findByText('Open the link from the letter again.')).toBeVisible();
+  expect(screen.queryByText('Your e-mail is confirmed.')).not.toBeInTheDocument();
+});
+
+it('does not show the result of the first link after a second link has been refused', async () => {
+  server.use(nobodySignedIn);
+  let answer: () => Response = () => new HttpResponse(null, { status: 204 });
+  theServerAnswers(() => answer());
+  const requests = newRequests();
+  openAt('/email-confirmation#first', requests);
+  expect(await screen.findByText('Your e-mail is confirmed.')).toBeVisible();
+  cleanup();
+  answer = linkRefused('auth.link-expired');
+  openAt('/email-confirmation#second', requests);
+  await screen.findByRole('link', { name: 'Sign in' });
+  cleanup();
+
+  openAt('/email-confirmation', requests);
+
+  expect(await screen.findByText('Open the link from the letter again.')).toBeVisible();
+  expect(screen.queryByText('Your e-mail is confirmed.')).not.toBeInTheDocument();
+});
+
+it('shows the result again in the same session when the page opens anew without the link', async () => {
+  server.use(signedInAs(confirmed));
+  theServerAnswers(() => new HttpResponse(null, { status: 204 }));
+  const requests = newRequests();
+  openAt('/email-confirmation#a-value', requests);
+  expect(await screen.findByText('Your e-mail is confirmed.')).toBeVisible();
+  cleanup();
+
+  openAt('/email-confirmation', requests);
+
+  expect(await screen.findByText('Your e-mail is confirmed.')).toBeVisible();
+  expect(sent).toEqual([{ value: 'a-value' }]);
+});
+
+it('says that the address of the letter is confirmed when the link belongs to another account', async () => {
+  server.use(signedInAs(learner));
+  theServerAnswers(() => new HttpResponse(null, { status: 204 }));
+
+  openAt('/email-confirmation#a-link-of-anna');
+
+  expect(await screen.findByText('The e-mail address from the letter is confirmed.')).toBeVisible();
+  expect(screen.queryByText('Your e-mail is confirmed.')).not.toBeInTheDocument();
 });

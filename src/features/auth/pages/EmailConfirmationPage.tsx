@@ -1,4 +1,3 @@
-import { useQueryClient } from '@tanstack/react-query';
 import { useEffect, useRef } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Button } from '../../../shared/components/Button';
@@ -8,7 +7,7 @@ import { LoadingPlaceholder } from '../../../shared/components/LoadingPlaceholde
 import { MainActions } from '../../../shared/components/MainActions';
 import { PageHeading } from '../../../shared/components/PageHeading';
 import {
-  EMAIL_CONFIRMED_KEY,
+  useConfirmedInThisSession,
   useConfirmEmail,
   useSendConfirmationLetter,
 } from '../../../shared/services/emailConfirmation';
@@ -44,9 +43,14 @@ function useReason(error: unknown, confirmed: boolean | undefined): string | nul
 function Confirmed() {
   const { t } = useTranslation('auth');
   const user = useMe().data ?? null;
+  // A link of another account: the address of the letter is confirmed, the own one is not.
+  const ofAnotherAccount = user?.emailConfirmed === false;
   return (
     <>
-      <FormRefusal text={t('emailConfirmation.done')} done />
+      <FormRefusal
+        text={t(ofAnotherAccount ? 'emailConfirmation.doneForLetter' : 'emailConfirmation.done')}
+        done
+      />
       {user === null ? (
         <MainActions>
           <ButtonLink to={SIGN_IN_PATH} main>
@@ -120,8 +124,8 @@ function Confirmation({ value }: { value: string }) {
 export default function EmailConfirmationPage() {
   const { t } = useTranslation('auth');
   const value = useLinkValue();
-  // The link is used: after the page has opened anew without it, its result is still shown.
-  const confirmed = useQueryClient().getQueryData(EMAIL_CONFIRMED_KEY) === true;
+  // The link is used: after the page has opened anew without it, its result is still shown in the same session.
+  const confirmed = useConfirmedInThisSession();
   let content = <p className={styles.text}>{t('link.missing')}</p>;
   if (value !== null) {
     // Another link is confirmed anew: the result of the last link does not stay.

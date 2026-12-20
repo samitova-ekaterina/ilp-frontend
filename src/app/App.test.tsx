@@ -404,3 +404,99 @@ it('shows a message a user can close', async () => {
 
   expect(screen.queryByText('It did not work.')).not.toBeInTheDocument();
 });
+
+// The server of the sign-in: the answer "who am I" changes as the test says, the sign-in is accepted.
+function aSignInWhoseAnswerChanges() {
+  let whoAmI: () => Response = () =>
+    HttpResponse.json(problem(401, 'auth.unauthenticated'), { status: 401 });
+  server.use(
+    http.get(ME_PATH, () => whoAmI()),
+    http.post('/api/v1/sessions', () => new HttpResponse(null, { status: 201 })),
+  );
+  document.cookie = 'XSRF-TOKEN=a-token; Path=/';
+  return {
+    answers: (next: () => Response) => {
+      whoAmI = next;
+    },
+  };
+}
+
+async function signInOnThePage() {
+  const user = userEvent.setup();
+  await user.type(await screen.findByLabelText('E-mail'), 'anna@example.com');
+  await user.type(screen.getByLabelText('Password'), 'a long password of the teacher');
+  await user.click(screen.getByRole('button', { name: 'Sign in' }));
+  return user;
+}
+
+it('tells after Try again that the browser has not kept the session, when "who am I" failed after the sign-in', async () => {
+  silenceTheErrorLog();
+  const signIn = aSignInWhoseAnswerChanges();
+  await router.navigate('/sign-in?from=%2Fprofile');
+  render(<App />);
+  await screen.findByRole('heading', { level: 1, name: 'Sign in' });
+  signIn.answers(() => HttpResponse.json(problem(503, 'common.internal-error'), { status: 503 }));
+
+  const user = await signInOnThePage();
+  // The app asks twice more after a failure of the server, a second and then two seconds later.
+  await screen.findByText('This page failed to open', undefined, { timeout: 5000 });
+  signIn.answers(() => HttpResponse.json(problem(401, 'auth.unauthenticated'), { status: 401 }));
+  await user.click(screen.getByRole('button', { name: 'Try again' }));
+
+  expect(await screen.findByRole('heading', { level: 1, name: 'Sign in' })).toBeVisible();
+  expect(
+    screen.getByText(
+      'You have signed in, but the browser did not keep the session. Allow cookies for this site and sign in again.',
+    ),
+  ).toBeVisible();
+});
+
+it('goes on to the remembered page after Try again, when "who am I" failed after the sign-in and then names the user', async () => {
+  silenceTheErrorLog();
+  const signIn = aSignInWhoseAnswerChanges();
+  await router.navigate('/sign-in?from=%2Fprofile');
+  render(<App />);
+  await screen.findByRole('heading', { level: 1, name: 'Sign in' });
+  signIn.answers(() => HttpResponse.json(problem(503, 'common.internal-error'), { status: 503 }));
+
+  const user = await signInOnThePage();
+  // The app asks twice more after a failure of the server, a second and then two seconds later.
+  await screen.findByText('This page failed to open', undefined, { timeout: 5000 });
+  signIn.answers(() => HttpResponse.json(teacher));
+  await user.click(screen.getByRole('button', { name: 'Try again' }));
+
+  expect(await screen.findByRole('heading', { level: 1, name: 'Profile' })).toBeVisible();
+  expect(address()).toBe('/profile');
+  expect(screen.queryByText(/did not keep the session/)).not.toBeInTheDocument();
+});
+
+it('shows the failure of "who am I" after a saved change once, on the page and not in a message, before Try again', async () => {
+  silenceTheErrorLog();
+  let failing = false;
+  server.use(
+    http.get(ME_PATH, () =>
+      failing
+        ? HttpResponse.json(problem(503, 'common.internal-error'), { status: 503 })
+        : HttpResponse.json(teacher),
+    ),
+    http.patch(ME_PATH, () => {
+      failing = true;
+      return new HttpResponse(null, { status: 204 });
+    }),
+  );
+  document.cookie = 'XSRF-TOKEN=a-token; Path=/';
+  await router.navigate('/profile/name');
+  render(<App />);
+  const user = userEvent.setup();
+  const field = await screen.findByRole('textbox', { name: 'Name' });
+
+  await user.clear(field);
+  await user.type(field, 'Anna K.');
+  await user.click(screen.getByRole('button', { name: 'Save' }));
+
+  expect(
+    await screen.findByText('This page failed to open', undefined, { timeout: 5000 }),
+  ).toBeVisible();
+  expect(screen.getAllByText('It did not work. Try again in a minute.')).toHaveLength(1);
+  expect(useToasts.getState().toasts.filter((toast) => toast.kind === 'error')).toEqual([]);
+});

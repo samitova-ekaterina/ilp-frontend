@@ -28,7 +28,9 @@ import { TextField } from '../../../shared/components/TextField';
 import { TextLink } from '../../../shared/components/TextLink';
 import type { CountryResponse } from '../../../shared/models/api';
 import { monthsForAgeGroup, nameOfMonth } from '../../../shared/services/comingOfAge';
+import { useAcceptedAction } from '../../../shared/services/acceptedAction';
 import { applyRefusal, fieldErrorText } from '../../../shared/services/formRefusals';
+import { nobodyIsKnown } from '../../../shared/services/me';
 import { useNotSentAfterLeaving } from '../../../shared/services/owner';
 import { passwordRuleState } from '../../../shared/services/passwordRule';
 import { CURRENT_POLICY_KEY, useCurrentPolicy } from '../../../shared/services/policy';
@@ -117,7 +119,8 @@ export default function CreateAccountPage() {
   // The first screen is passed by "Next"; the second screen opened without it goes back to the first.
   const [firstDone, setFirstDone] = useState(false);
   // The account is created, but the browser has not kept the session: the form is not sent a second time.
-  const [notKept, setNotKept] = useState(false);
+  const notKept =
+    useAcceptedAction() === 'registration' && !register.isPending && nobodyIsKnown(client);
   // The version whose text has been read to the end: the agreement is given to that version, and it is sent.
   const [readVersion, setReadVersion] = useState<string | null>(null);
   const read = readVersion !== null && readVersion === policy.data?.versionNumber;
@@ -228,10 +231,7 @@ export default function CreateAccountPage() {
         timeZone: Intl.DateTimeFormat().resolvedOptions().timeZone,
       },
       {
-        onSuccess: (me) => {
-          setSending(false);
-          setNotKept(me === null);
-        },
+        onSuccess: () => setSending(false),
         onError: (error) => {
           // The fields open before a refused one takes the focus.
           flushSync(() => setSending(false));
@@ -254,6 +254,17 @@ export default function CreateAccountPage() {
     <PageHeading note={t('createAccount.step', { step })}>{t('createAccount.title')}</PageHeading>
   );
 
+  if (notKept) {
+    return (
+      <>
+        {heading(2)}
+        {/* The way to the sign-in, with the address to return to, is the menu of a guest under the line. */}
+        <div className={styles.form}>
+          <FormRefusal text={t('createAccount.notKept')} done />
+        </div>
+      </>
+    );
+  }
   if (countries.isError && countries.data === undefined) {
     return (
       <ErrorMessage
@@ -276,17 +287,6 @@ export default function CreateAccountPage() {
   }
   if (second && !firstDone) {
     return <Navigate to={{ search: firstSearch.toString() }} replace />;
-  }
-  if (notKept) {
-    return (
-      <>
-        {heading(2)}
-        {/* The way to the sign-in, with the address to return to, is the menu of a guest under the line. */}
-        <div className={styles.form}>
-          <FormRefusal text={t('createAccount.notKept')} done />
-        </div>
-      </>
-    );
   }
 
   const textOf = (name: keyof Values) => {

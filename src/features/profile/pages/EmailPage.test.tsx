@@ -5,7 +5,7 @@ import { expect, it } from 'vitest';
 import { useToasts } from '../../../shared/services/toasts';
 import { silenceTheErrorLog } from '../../../shared/testing/log';
 import { openPageAt } from '../../../shared/testing/pageAt';
-import { liza, problem, server } from '../../../shared/testing/server';
+import { liza, ME_PATH, problem, server } from '../../../shared/testing/server';
 import EmailPage from './EmailPage';
 
 const EMAIL_PATH = '/api/v1/users/me/email';
@@ -113,14 +113,24 @@ it('says under the current password that it is wrong', async () => {
   expect(await screen.findByText('Current password is incorrect')).toBeVisible();
 });
 
-it('says as a line of the form that the address is confirmed already', async () => {
+it('goes back to the profile and tells the reason when the address has been confirmed in the meantime', async () => {
   silenceTheErrorLog();
-  refuseWith(409, problem(409, 'user.email-already-confirmed'));
-  openTheEmail();
+  let confirmed = false;
+  const router = openTheEmail();
+  server.use(
+    http.put(EMAIL_PATH, () => {
+      confirmed = true;
+      return HttpResponse.json(problem(409, 'user.email-already-confirmed'), { status: 409 });
+    }),
+    http.get(ME_PATH, () => HttpResponse.json({ ...liza, emailConfirmed: confirmed })),
+  );
 
   await fillAndSend();
 
-  expect(await screen.findByText('Your e-mail is already confirmed.')).toBeVisible();
+  await waitFor(() => expect(router.state.location.pathname).toBe('/profile'));
+  expect(useToasts.getState().toasts).toMatchObject([
+    { kind: 'done', text: 'Your e-mail is already confirmed.' },
+  ]);
 });
 
 it('keeps the button closed during a pause of the server', async () => {

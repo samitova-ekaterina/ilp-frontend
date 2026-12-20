@@ -3,6 +3,7 @@ import { cleanup, configure } from '@testing-library/react';
 import i18n from 'i18next';
 import { afterAll, afterEach, beforeAll, expect, vi } from 'vitest';
 import { startI18n } from '../i18n/i18n';
+import { rememberTheAcceptedAction } from '../services/acceptedAction';
 import { useCurrentRole } from '../services/currentRole';
 import { useToasts } from '../services/toasts';
 import { installScreenWidth, setWideScreen } from './screenWidth';
@@ -67,6 +68,7 @@ afterEach(async () => {
   }
   useToasts.getState().clear();
   useCurrentRole.setState({ role: null, section: null });
+  rememberTheAcceptedAction(null);
   setWideScreen(false);
   await i18n.changeLanguage('en');
   // A request no test has prepared an answer for fails the test, also a test that expects a failure of the network.

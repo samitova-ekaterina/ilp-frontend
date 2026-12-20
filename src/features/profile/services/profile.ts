@@ -8,7 +8,7 @@ import type {
 import { LEARNING_LINKS_KEY } from '../../../shared/services/learningLinks';
 import { showTheChange } from '../../../shared/services/me';
 import { owned } from '../../../shared/services/owner';
-import { type ApiError, request } from '../../../shared/services/request';
+import { type ApiError, isApiError, request } from '../../../shared/services/request';
 import { useToasts } from '../../../shared/services/toasts';
 
 const NOT_FOUND = 404;
@@ -83,12 +83,33 @@ export function useChangeProfile() {
   });
 }
 
+// The address was confirmed in the meantime, by a link of a letter: there is nothing to correct any more.
+const ALREADY_CONFIRMED = 'user.email-already-confirmed';
+
+function isConfirmedAlready(error: unknown): boolean {
+  return isApiError(error) && error.problem?.code === ALREADY_CONFIRMED;
+}
+
+// The page of the correction leads back to the profile once the address is confirmed, so the reason goes in a message.
 export function useCorrectEmail() {
+  const { t } = useTranslation();
   return useMutation({
     ...owned(async (correction: EmailCorrectionRequest, owner, client) => {
-      await sendJson('/api/v1/users/me/email', 'PUT', correction, owner);
+      try {
+        await sendJson('/api/v1/users/me/email', 'PUT', correction, owner);
+      } catch (error) {
+        if (isConfirmedAlready(error)) {
+          await showTheChange(client);
+        }
+        throw error;
+      }
       await showTheChange(client);
     }),
+    onError: (error) => {
+      if (isConfirmedAlready(error)) {
+        useToasts.getState().showDone(t(`refusals.${ALREADY_CONFIRMED}`));
+      }
+    },
     meta: { refusalShownByForm: true },
   });
 }

@@ -2,6 +2,7 @@ import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { useNavigate } from 'react-router';
 import { create } from 'zustand';
 import type { SignInRequest } from '../models/api';
+import { rememberTheAcceptedAction } from './acceptedAction';
 import { forgetTheUser, showTheChange } from './me';
 import { tellTheOtherTabs } from './otherTabs';
 import { owned } from './owner';
@@ -27,6 +28,7 @@ export function useSignIn() {
     mutationKey: SIGN_IN_KEY,
     ...owned(
       async (form: SignInRequest, owner, client) => {
+        rememberTheAcceptedAction(null);
         await request<void>(
           SESSIONS_PATH,
           {
@@ -37,6 +39,8 @@ export function useSignIn() {
           { owner, keptAfterAChange: true },
         );
         aNewUserHasSignedIn();
+        // Kept until "who am I" names a user: after a failure and Try again the page still tells the result.
+        rememberTheAcceptedAction('sign-in');
         // Asked anew also when no page is waiting for the answer: the next page must find the new user.
         return showTheChange(client);
       },

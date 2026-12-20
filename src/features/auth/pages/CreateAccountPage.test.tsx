@@ -8,7 +8,8 @@ import { RouterProvider } from 'react-router/dom';
 import { expect, it, vi } from 'vitest';
 import type { CountryResponse, PolicyVersionResponse, Problem } from '../../../shared/models/api';
 import { aTurnForTheMessages } from '../../../shared/testing/otherTab';
-import { withRequests } from '../../../shared/testing/render';
+import { newRequests, withRequests } from '../../../shared/testing/render';
+import { rememberTheAcceptedAction } from '../../../shared/services/acceptedAction';
 import { learner, ME_PATH, problem, server } from '../../../shared/testing/server';
 import { setInSight, watched } from '../../../shared/testing/sight';
 import CreateAccountPage from './CreateAccountPage';
@@ -646,4 +647,49 @@ it('keeps the address to return to on the links under a taken e-mail', async () 
     'href',
     '/forgot-password?from=%2Fprofile%2Fname',
   );
+});
+
+it('still tells that the account is created when the page opens anew after a failure of "who am I"', async () => {
+  prepare();
+  const requests = newRequests();
+  requests.setQueryData(['me'], null);
+  rememberTheAcceptedAction('registration');
+
+  render(
+    withRequests(
+      <RouterProvider
+        router={createMemoryRouter([{ path: '/create-account', Component: CreateAccountPage }], {
+          initialEntries: ['/create-account?step=2'],
+        })}
+      />,
+      requests,
+    ),
+  );
+
+  expect(
+    await screen.findByText(
+      'Your account has been created, but the browser did not keep the session. Allow cookies for this site and sign in.',
+    ),
+  ).toBeVisible();
+  expect(screen.queryByLabelText('E-mail')).not.toBeInTheDocument();
+});
+
+it('opens the form when the remembered result is of a sign-in, not of a new account', async () => {
+  prepare();
+  const requests = newRequests();
+  requests.setQueryData(['me'], null);
+  rememberTheAcceptedAction('sign-in');
+
+  render(
+    withRequests(
+      <RouterProvider
+        router={createMemoryRouter([{ path: '/create-account', Component: CreateAccountPage }], {
+          initialEntries: ['/create-account'],
+        })}
+      />,
+      requests,
+    ),
+  );
+
+  expect(await screen.findByLabelText('E-mail')).toBeVisible();
 });
