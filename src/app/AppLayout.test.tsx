@@ -1,10 +1,11 @@
 import { render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { http, HttpResponse } from 'msw';
-import { createMemoryRouter } from 'react-router';
+import { createBrowserRouter, createMemoryRouter } from 'react-router';
 import { RouterProvider } from 'react-router/dom';
 import { expect, it, vi } from 'vitest';
 import { PageHeading } from '../shared/components/PageHeading';
+import type { MeResponse } from '../shared/models/api';
 import EmailConfirmationPage from '../features/auth/pages/EmailConfirmationPage';
 import { useMe } from '../shared/services/me';
 import { useSignOut } from '../shared/services/session';
@@ -345,6 +346,28 @@ it('opens the page anew for the user who has signed in in another tab, without w
   tab.close();
 });
 
+it('shows the address corrected in another tab and keeps the form open here as it was', async () => {
+  const tab = anotherTab();
+  server.use(signedInAs({ ...teacher, emailConfirmed: false }));
+  const user = userEvent.setup();
+  const requests = newRequests();
+  openTheNameFormOf(requests);
+  const field = await screen.findByRole('textbox', { name: 'Name' });
+  await user.clear(field);
+  await user.type(field, 'A name typed meanwhile');
+  requests.setQueryData(['groups'], ['a group of the teacher']);
+  server.use(signedInAs({ ...teacher, emailConfirmed: false, email: 'teacher.new@example.com' }));
+
+  tab.correctsTheAddress();
+
+  await waitFor(() =>
+    expect(requests.getQueryData<MeResponse>(['me'])?.email).toBe('teacher.new@example.com'),
+  );
+  expect(screen.getByDisplayValue('A name typed meanwhile')).toBeVisible();
+  expect(requests.getQueryData(['groups'])).toEqual(['a group of the teacher']);
+  tab.close();
+});
+
 it('opens the sign-in page with the address to return to when the user has signed out in another tab', async () => {
   const tab = anotherTab();
   server.use(signedInAs(teacher));
@@ -407,22 +430,21 @@ it('shows the result of a used link again after Try again, when "who am I" faile
     }),
     http.post('/api/v1/email-confirmations', () => new HttpResponse(null, { status: 204 })),
   );
-  const router = createMemoryRouter(
-    [
-      {
-        path: '/',
-        Component: AppLayout,
-        children: [
-          {
-            path: 'email-confirmation',
-            handle: { forEveryone: true },
-            Component: EmailConfirmationPage,
-          },
-        ],
-      },
-    ],
-    { initialEntries: ['/email-confirmation#a-value-from-the-letter'] },
-  );
+  // The result of a link is kept for the entry of the history of the browser it was opened in.
+  window.history.replaceState(null, '', '/email-confirmation#a-value-from-the-letter');
+  const router = createBrowserRouter([
+    {
+      path: '/',
+      Component: AppLayout,
+      children: [
+        {
+          path: 'email-confirmation',
+          handle: { forEveryone: true },
+          Component: EmailConfirmationPage,
+        },
+      ],
+    },
+  ]);
   render(withRequests(<RouterProvider router={router} />));
   const user = userEvent.setup();
 
@@ -433,6 +455,7 @@ it('shows the result of a used link again after Try again, when "who am I" faile
   expect(await screen.findByText('Your e-mail is confirmed.')).toBeVisible();
   expect(screen.queryByText('Open the link from the letter again.')).not.toBeInTheDocument();
   expect(screen.getAllByRole('alert').length).toBeLessThanOrEqual(1);
+  router.dispose();
 });
 
 it('sends one letter for two presses of Send again and opens the button at the answer', async () => {

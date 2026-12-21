@@ -1,7 +1,7 @@
 import { cleanup, render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { http, HttpResponse } from 'msw';
-import { createMemoryRouter, RouterProvider } from 'react-router';
+import { createBrowserRouter, RouterProvider } from 'react-router';
 import { afterEach, expect, it } from 'vitest';
 import type { Problem } from '../../../shared/models/api';
 import { silenceTheErrorLog } from '../../../shared/testing/log';
@@ -9,6 +9,7 @@ import { anAnswerHeldBack } from '../../../shared/testing/heldAnswer';
 import { newRequests, withRequests } from '../../../shared/testing/render';
 import {
   learner,
+  ME_PATH,
   nobodySignedIn,
   problem,
   server,
@@ -37,15 +38,22 @@ function refusal(status: number, body: Problem) {
   return HttpResponse.json(body, { status });
 }
 
+const routers: { dispose: () => void }[] = [];
+
+afterEach(() => {
+  routers.splice(0).forEach((router) => router.dispose());
+});
+
 function openAt(address: string, requests = newRequests()) {
-  const router = createMemoryRouter(
-    [
-      { path: '/password-reset', Component: PasswordResetPage },
-      { path: '/sign-in', Component: () => <h1>Sign in</h1> },
-      { path: '/forgot-password', Component: () => <h1>Forgot password</h1> },
-    ],
-    { initialEntries: [address] },
-  );
+  // The page keeps the result of a link for the entry of the history of the browser, as in the application:
+  // a page drawn anew without the link stands in the same entry.
+  window.history.replaceState(window.history.state, '', address);
+  const router = createBrowserRouter([
+    { path: '/password-reset', Component: PasswordResetPage },
+    { path: '/sign-in', Component: () => <h1>Sign in</h1> },
+    { path: '/forgot-password', Component: () => <h1>Forgot password</h1> },
+  ]);
+  routers.push(router);
   render(withRequests(<RouterProvider router={router} />, requests));
   return { router, user: userEvent.setup() };
 }
@@ -241,6 +249,37 @@ it('tells a user signed in to another account that the own account stays, with n
   ).toBeVisible();
   expect(screen.queryByRole('link', { name: 'Sign in' })).not.toBeInTheDocument();
   expect(requests.getQueryData(['me'])).toEqual(learner);
+});
+
+it('does not say that the own session stays when the check after the password failed', async () => {
+  silenceTheErrorLog();
+  theServerAnswers(() => new HttpResponse(null, { status: 204 }));
+  server.use(
+    http.get(ME_PATH, () => HttpResponse.json(problem(503, 'common.unavailable'), { status: 503 })),
+  );
+  const requests = newRequests();
+  requests.setQueryData(['me'], learner);
+  const { user } = openAt('/password-reset#a-value-of-the-own-account', requests);
+
+  await save(user, GOOD_PASSWORD);
+
+  expect(await screen.findByText('Password changed. Sign in with the new password.')).toBeVisible();
+  expect(screen.queryByText(/You are still signed in/)).not.toBeInTheDocument();
+});
+
+it('tells again on the page opened anew that the own session stays, once the check has named the user', async () => {
+  theServerAnswers(() => new HttpResponse(null, { status: 204 }));
+  server.use(signedInAs(learner));
+  const requests = newRequests();
+  requests.setQueryData(['me'], learner);
+  const { user } = openAt('/password-reset#a-value-of-another-account', requests);
+  await save(user, GOOD_PASSWORD);
+  await screen.findByText(/You are still signed in/);
+  cleanup();
+
+  openAt('/password-reset', requests);
+
+  expect(await screen.findByText(/You are still signed in/)).toBeVisible();
 });
 
 it('closes the new password while it is being saved and opens it when the server refuses it', async () => {

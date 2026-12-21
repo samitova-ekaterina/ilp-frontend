@@ -11,6 +11,8 @@ type Attempt = {
   state: 'pending' | 'done' | 'failed';
   // The refusal of the link, told also on the page opened anew without it.
   failure: unknown;
+  // After a new password: whether "who am I" named a user, nobody, or failed and said nothing.
+  signedIn: boolean | null;
 };
 
 // The last attempt of each link of a letter in this tab, kept apart from what is forgotten at a change of the user.
@@ -33,15 +35,20 @@ export function startAnAttempt(action: LetterAction): number {
       session: currentSession(),
       state: 'pending',
       failure: null,
+      signedIn: null,
     },
   });
   return counter;
 }
 
-export function endTheAttempt(action: LetterAction, number: number): void {
+export function endTheAttempt(
+  action: LetterAction,
+  number: number,
+  signedIn: boolean | null = null,
+): void {
   const last = attempts.getState()[action];
   if (last?.number === number) {
-    attempts.setState({ [action]: { ...last, state: 'done' } });
+    attempts.setState({ [action]: { ...last, state: 'done', signedIn } });
   }
 }
 
@@ -59,19 +66,23 @@ export function failTheAttempt(action: LetterAction, number: number, failure: un
   }
 }
 
-export type ShownAttempt = Pick<Attempt, 'state' | 'failure'> & { sameSession: boolean };
+export type ShownAttempt = Pick<Attempt, 'state' | 'failure' | 'signedIn'> & {
+  sameSession: boolean;
+};
 
-// The last attempt as the page without a link shows it: in the same entry of the history or in the same session.
+// The last attempt as the page without a link shows it, only in the entry of the history the link was opened in:
+// another entry, as one of an earlier link, has no result of its own any more.
 export function useLastAttempt(action: LetterAction, place: string): ShownAttempt | null {
   const last = attempts((state) => state[action]);
-  if (last === undefined) {
+  if (last?.place !== place) {
     return null;
   }
-  const sameSession = last.session === currentSession();
-  if (last.place !== place && !sameSession) {
-    return null;
-  }
-  return { state: last.state, failure: last.failure, sameSession };
+  return {
+    state: last.state,
+    failure: last.failure,
+    signedIn: last.signedIn,
+    sameSession: last.session === currentSession(),
+  };
 }
 
 export function forgetTheAttempts(): void {

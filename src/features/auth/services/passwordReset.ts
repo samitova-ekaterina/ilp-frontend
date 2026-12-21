@@ -14,12 +14,14 @@ const JSON_TYPE = { 'Content-Type': 'application/json' };
 // The answer is the same for any address: it does not tell whether an account has it.
 export function useSendPasswordResetLetter() {
   return useMutation({
-    ...owned((form: PasswordResetLetterRequest, asked) =>
-      request<void>(
-        '/api/v1/password-reset-letters',
-        { method: 'POST', headers: JSON_TYPE, body: JSON.stringify(form) },
-        asked,
-      ),
+    ...owned(
+      (form: PasswordResetLetterRequest, asked) =>
+        request<void>(
+          '/api/v1/password-reset-letters',
+          { method: 'POST', headers: JSON_TYPE, body: JSON.stringify(form) },
+          asked,
+        ),
+      { action: 'password-reset-letter' },
     ),
     meta: { refusalShownByForm: true },
   });
@@ -42,8 +44,10 @@ export function useResetPassword() {
           failTheAttempt('password-reset', attempt, error);
           throw error;
         }
-        endTheAttempt('password-reset', attempt);
-        return askWhetherStillSignedIn(client);
+        const now = await askWhetherStillSignedIn(client);
+        // The page says that a user is still signed in only when the answer has named one.
+        endTheAttempt('password-reset', attempt, now === undefined ? null : now !== null);
+        return now;
       },
       { resultKeptAfterAChange: true },
     ),

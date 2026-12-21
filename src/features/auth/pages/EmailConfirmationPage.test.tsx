@@ -2,7 +2,7 @@ import { cleanup, render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { http, HttpResponse } from 'msw';
 import { StrictMode } from 'react';
-import { createMemoryRouter, RouterProvider } from 'react-router';
+import { createBrowserRouter, RouterProvider } from 'react-router';
 import { afterEach, expect, it } from 'vitest';
 import type { MeResponse } from '../../../shared/models/api';
 import { forgetTheUser } from '../../../shared/services/me';
@@ -40,14 +40,25 @@ function linkRefused(code: string) {
   return () => HttpResponse.json(problem(409, code), { status: 409 });
 }
 
-function openAt(address: string, requests = newRequests()) {
-  const router = createMemoryRouter(
-    [
-      { path: '/email-confirmation', Component: EmailConfirmationPage },
-      { path: '/sign-in', Component: () => <h1>Sign in</h1> },
-    ],
-    { initialEntries: [address] },
-  );
+const routers: { dispose: () => void }[] = [];
+
+afterEach(() => {
+  routers.splice(0).forEach((router) => router.dispose());
+});
+
+function openAt(address: string, requests = newRequests(), { anotherEntry = false } = {}) {
+  // The page keeps the result of a link for the entry of the history of the browser, as in the application:
+  // a page drawn anew without the link stands in the same entry, a page opened from the menu in another one.
+  if (anotherEntry) {
+    window.history.pushState({ key: crypto.randomUUID(), idx: 1 }, '', address);
+  } else {
+    window.history.replaceState(window.history.state, '', address);
+  }
+  const router = createBrowserRouter([
+    { path: '/email-confirmation', Component: EmailConfirmationPage },
+    { path: '/sign-in', Component: () => <h1>Sign in</h1> },
+  ]);
+  routers.push(router);
   render(<StrictMode>{withRequests(<RouterProvider router={router} />, requests)}</StrictMode>);
   return { router, user: userEvent.setup() };
 }
@@ -169,6 +180,30 @@ it('tells a user whose address is confirmed already that it is, when an old link
   expect(screen.queryByRole('link', { name: 'Sign in' })).not.toBeInTheDocument();
 });
 
+it.each([
+  ['an expired link', linkRefused('auth.link-expired'), 'The link has expired.'],
+  [
+    'an unknown link',
+    () =>
+      HttpResponse.json(
+        { ...problem(400, 'common.bad-request'), errors: [{ field: 'value', code: 'unknown' }] },
+        { status: 400 },
+      ),
+    'This link does not work.',
+  ],
+])(
+  'tells a user whose address is confirmed already why %s was refused',
+  async (_, answer, reason) => {
+    silenceTheErrorLog();
+    server.use(signedInAs(confirmed));
+    theServerAnswers(answer);
+    openAt('/email-confirmation#a-value');
+
+    expect(await screen.findByRole('alert')).toHaveTextContent(reason);
+    expect(screen.queryByText('Your e-mail is already confirmed.')).not.toBeInTheDocument();
+  },
+);
+
 it('checks the same link again after a failure of the server', async () => {
   silenceTheErrorLog();
   server.use(nobodySignedIn);
@@ -215,7 +250,7 @@ it('keeps the result of a used link when "who am I" fails after it and when the 
   expect(sent).toEqual([{ value: 'a-value-from-the-letter' }]);
 });
 
-it('forgets the result of a used link when the user changes', async () => {
+it('does not show the result of a used link in another entry of the history after the user has changed', async () => {
   server.use(signedInAs({ ...learner, emailConfirmed: true }));
   theServerAnswers(() => new HttpResponse(null, { status: 204 }));
   const requests = newRequests();
@@ -225,7 +260,7 @@ it('forgets the result of a used link when the user changes', async () => {
 
   forgetTheUser(requests, { tellThatTheSessionEnded: false });
   server.use(nobodySignedIn);
-  openAt('/email-confirmation', requests);
+  openAt('/email-confirmation', requests, { anotherEntry: true });
 
   expect(await screen.findByText(/Open the link from the letter again/)).toBeVisible();
 });
@@ -254,7 +289,7 @@ it('does not show the result of a link confirmed by a guest after someone has si
 
   aNewUserHasSignedIn();
   server.use(signedInAs(learner));
-  openAt('/email-confirmation', requests);
+  openAt('/email-confirmation', requests, { anotherEntry: true });
 
   expect(await screen.findByText('Open the link from the letter again.')).toBeVisible();
   expect(screen.queryByText('Your e-mail is confirmed.')).not.toBeInTheDocument();
@@ -337,11 +372,7 @@ it('tells the refusal of the link itself, not the state of the own address, afte
 
   aNewUserHasSignedIn();
   held.letItGo();
-  const router = createMemoryRouter(
-    [{ path: '/email-confirmation', Component: EmailConfirmationPage }],
-    { initialEntries: [{ pathname: '/email-confirmation', key: 'the-page-of-the-link' }] },
-  );
-  render(withRequests(<RouterProvider router={router} />, requests));
+  openAt('/email-confirmation', requests);
 
   expect(await screen.findByText('The link has expired.')).toBeVisible();
   expect(screen.queryByText('Your e-mail is already confirmed.')).not.toBeInTheDocument();

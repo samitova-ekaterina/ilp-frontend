@@ -1,5 +1,5 @@
 import { MutationCache, onlineManager, QueryClient } from '@tanstack/react-query';
-import { act, render, screen, waitFor } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { delay, http, HttpResponse } from 'msw';
 import { useState } from 'react';
@@ -8,6 +8,7 @@ import { afterEach, expect, it, vi } from 'vitest';
 import type { Problem } from '../../../shared/models/api';
 import { silenceTheErrorLog } from '../../../shared/testing/log';
 import { anAnswerHeldBack } from '../../../shared/testing/heldAnswer';
+import { askOnce } from '../../../shared/services/oneAtATime';
 import { aTurnForTheMessages } from '../../../shared/testing/otherTab';
 import { withRequests } from '../../../shared/testing/render';
 import { ME_PATH, problem, server, teacher } from '../../../shared/testing/server';
@@ -357,4 +358,42 @@ it('closes the fields while the sign-in is on its way and opens them for wrong d
 
   await waitFor(() => expect(screen.getByLabelText('Password')).toHaveFocus());
   expect(screen.getByLabelText('E-mail')).toBeEnabled();
+});
+
+it('keeps the page opened again closed while a sign-in sent before is on its way, and sends nothing more', async () => {
+  theServerAnswersTheSignIn(() => new HttpResponse(null, { status: 201 }));
+  askOnce('sign-in');
+  const { user } = openThePage();
+
+  const button = await screen.findByRole('button', { name: 'Signing in…' });
+  expect(button).toBeDisabled();
+  await user.type(screen.getByLabelText('E-mail'), 'anna@example.com');
+  await user.type(screen.getByLabelText('Password'), 'a password');
+  await act(async () => {
+    fireEvent.submit(button.closest('form')!);
+  });
+
+  expect(sent).toEqual([]);
+});
+
+it('keeps the pause the server asked for after the page was left, and shows it on the page opened again', async () => {
+  const answer = anAnswerHeldBack();
+  theServerAnswersTheSignIn(async () => {
+    await answer.held();
+    return refusal(429, problem(429, 'auth.too-many-attempts'), { 'Retry-After': '60' });
+  });
+  const requests = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  const page = () => <MemoryRouter>{withRequests(<SignInPage />, requests)}</MemoryRouter>;
+  const { rerender } = render(page());
+  const user = userEvent.setup();
+  await signInAs(user, 'anna@example.com', 'a password');
+  await waitFor(() => expect(answer.asked()).toBe(1));
+
+  rerender(<MemoryRouter>{withRequests(<p>Another page</p>, requests)}</MemoryRouter>);
+  rerender(page());
+  answer.letItGo();
+
+  expect(await screen.findByRole('alert')).toHaveTextContent('Try again in 1 minute.');
+  expect(screen.getByRole('button', { name: 'Sign in' })).toBeDisabled();
+  expect(sent).toHaveLength(1);
 });

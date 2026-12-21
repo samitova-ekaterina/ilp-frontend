@@ -1,10 +1,11 @@
-import { render, screen, waitFor, within } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { http, HttpResponse } from 'msw';
 import { createMemoryRouter } from 'react-router';
 import { RouterProvider } from 'react-router/dom';
 import { expect, it } from 'vitest';
 import type { LearningLinkResponse, MeResponse } from '../../../shared/models/api';
+import { askOnce } from '../../../shared/services/oneAtATime';
 import { useToasts } from '../../../shared/services/toasts';
 import { anAnswerHeldBack } from '../../../shared/testing/heldAnswer';
 import { silenceTheErrorLog } from '../../../shared/testing/log';
@@ -289,4 +290,72 @@ it('signs the user out and opens the sign-in page', async () => {
 
   await waitFor(() => expect(router.state.location.pathname).toBe('/sign-in'));
   expect(closed).toBe(true);
+});
+
+it('shows the choice of the statistics on its way, sent from elsewhere, and keeps the switch closed until it is answered', async () => {
+  openTheProfile();
+  const row = await screen.findByRole('switch', { name: 'Statistics' });
+
+  act(() => {
+    askOnce('statistics-consent', true);
+  });
+
+  expect(row).toHaveAttribute('aria-checked', 'true');
+  expect(row).toHaveAttribute('aria-disabled', 'true');
+});
+
+it.each([
+  ['the switch of the statistics', CONSENT_PATH, 'put'],
+  ['Sign out', '/api/v1/sessions/current', 'delete'],
+] as const)('sends one request for two presses of %s', async (name, path, method) => {
+  const answer = anAnswerHeldBack();
+  let sent = 0;
+  server.use(
+    http[method](path, async () => {
+      sent += 1;
+      await answer.held();
+      return new HttpResponse(null, { status: 204 });
+    }),
+  );
+  openTheProfile();
+  const control =
+    name === 'Sign out'
+      ? await screen.findByRole('button', { name: 'Sign out' })
+      : await screen.findByRole('switch', { name: 'Statistics' });
+
+  act(() => {
+    fireEvent.click(control);
+    fireEvent.click(control);
+  });
+
+  await waitFor(() => expect(sent).toBe(1));
+  answer.letItGo();
+  await waitFor(() => expect(answer.asked()).toBe(1));
+  expect(sent).toBe(1);
+});
+
+it('sends one role for two presses of the action of the question', async () => {
+  const answer = anAnswerHeldBack();
+  let sent = 0;
+  server.use(
+    http.put('/api/v1/users/me/teaching', async () => {
+      sent += 1;
+      await answer.held();
+      return new HttpResponse(null, { status: 204 });
+    }),
+  );
+  const user = userEvent.setup();
+  openTheProfile();
+  await user.click(await screen.findByRole('button', { name: 'I teach' }));
+  const start = screen.getByRole('button', { name: 'Start teaching' });
+
+  act(() => {
+    fireEvent.click(start);
+    fireEvent.click(start);
+  });
+
+  await waitFor(() => expect(sent).toBe(1));
+  expect(screen.getByRole('button', { name: 'Starting…' })).toBeDisabled();
+  answer.letItGo();
+  expect(sent).toBe(1);
 });

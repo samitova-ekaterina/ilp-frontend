@@ -3,7 +3,7 @@ import { useTranslation } from 'react-i18next';
 import { showTheChange } from './me';
 import { owned } from './owner';
 import { endTheAttempt, failTheAttempt, startAnAttempt } from './letterAttempts';
-import { answered, askOnce, useOnItsWay } from './oneAtATime';
+import { askOnce, useOnItsWay } from './oneAtATime';
 import { isApiError, request } from './request';
 import { windowOf } from './toastHost';
 import { useToasts } from './toasts';
@@ -46,8 +46,10 @@ export function useSendConfirmationLetter() {
   const client = useQueryClient();
   const { t } = useTranslation();
   return useMutation({
-    ...owned((_: void, asked) =>
-      request<void>('/api/v1/email-confirmation-letters', { method: 'POST' }, asked),
+    ...owned(
+      (_: void, asked) =>
+        request<void>('/api/v1/email-confirmation-letters', { method: 'POST' }, asked),
+      { action: 'confirmation-letter' },
     ),
     onSuccess: (_data, _variables, _result, context) =>
       useToasts.getState().showDone(t('emailLine.sent'), windowOf(context)),
@@ -57,8 +59,6 @@ export function useSendConfirmationLetter() {
         void showTheChange(client);
       }
     },
-    onSettled: (_data, _error, _variables, _result, context) =>
-      answered('confirmation-letter', context),
   });
 }
 

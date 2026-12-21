@@ -28,6 +28,8 @@ import { TextField } from '../../../shared/components/TextField';
 import { TextLink } from '../../../shared/components/TextLink';
 import type { CountryResponse } from '../../../shared/models/api';
 import { monthsForAgeGroup, nameOfMonth } from '../../../shared/services/comingOfAge';
+import { emailRule } from '../../../shared/services/emailAddress';
+import { askOnce, useOnItsWay } from '../../../shared/services/oneAtATime';
 import { useAcceptedAction } from '../../../shared/services/acceptedAction';
 import { applyRefusal, fieldErrorText } from '../../../shared/services/formRefusals';
 import { nobodyIsKnown } from '../../../shared/services/me';
@@ -62,7 +64,7 @@ const SERVER_FIELDS = [
 // The month of birth is one list: its value holds the year and the month, as "2011-3".
 const rules = z
   .object({
-    email: z.string().min(1, { error: 'not-blank' }),
+    email: emailRule,
     password: z.string(),
     countryCode: z.string().min(1, { error: 'not-blank' }),
     ageGroup: z.string(),
@@ -112,10 +114,13 @@ export default function CreateAccountPage() {
   const countries = useCountries();
   const policy = useCurrentPolicy();
   const register = useRegister();
-  useNotSentAfterLeaving(REGISTRATION_KEY);
+  useNotSentAfterLeaving(REGISTRATION_KEY, 'registration');
   // While the account is being created, nothing on the screen changes what has been sent.
-  const [sending, setSending] = useState(false);
-  const shown = useShownRefusal();
+  const [sendingHere, setSending] = useState(false);
+  // An account asked for on this page opened earlier is still on its way: nothing is sent again meanwhile.
+  const sentBefore = useOnItsWay('registration');
+  const sending = sendingHere || sentBefore;
+  const shown = useShownRefusal('registration');
   // The first screen is passed by "Next"; the second screen opened without it goes back to the first.
   const [firstDone, setFirstDone] = useState(false);
   // The account is created, but the browser has not kept the session: the form is not sent a second time.
@@ -158,12 +163,13 @@ export default function CreateAccountPage() {
   secondSearch.set(STEP, '2');
 
   // After a refusal of a field of the first screen the user is brought back to it, to the refused field.
+  const [returns, setReturns] = useState(0);
   useEffect(() => {
     if (!second && focusOnReturn.current !== null) {
       setFocus(focusOnReturn.current);
       focusOnReturn.current = null;
     }
-  }, [second, setFocus]);
+  }, [second, setFocus, returns]);
 
   const [countryCode, ageGroup, agreed] = useWatch({
     control,
@@ -177,6 +183,9 @@ export default function CreateAccountPage() {
   const backToTheFirstScreen = (name: FieldPath<Values>) => {
     if (focusOnReturn.current === null) {
       focusOnReturn.current = name;
+      // The first screen may be open already, as after Back while the account was being created: then only the
+      // focus is waited for, and going to the first screen again changes nothing.
+      setReturns((count) => count + 1);
       void navigate({ search: firstSearch.toString() });
     }
   };
@@ -214,6 +223,9 @@ export default function CreateAccountPage() {
   };
 
   const send = handleSubmit((values) => {
+    if (!askOnce('registration')) {
+      return;
+    }
     const minor = values.ageGroup === MINOR;
     const [year, month] = values.birthMonth.split('-').map(Number);
     setSending(true);

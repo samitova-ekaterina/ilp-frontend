@@ -12,6 +12,7 @@ import styles from '../components/ChangeScreen.module.css';
 import { displayNameFault } from '../services/displayName';
 import { useClosedWhileSending } from '../../../shared/services/closedWhileSending';
 import { useChangeProfile } from '../services/profile';
+import { askOnce, useOnItsWay } from '../../../shared/services/oneAtATime';
 import { useRefusalLine } from '../services/refusalLine';
 import { useBackToTheProfile } from '../services/saved';
 
@@ -31,7 +32,8 @@ type Values = z.infer<typeof rules>;
 export default function NamePage() {
   const { t } = useTranslation('profile');
   const me = useMe();
-  const change = useChangeProfile();
+  const change = useChangeProfile('name');
+  const onItsWay = useOnItsWay('name');
   const back = useBackToTheProfile();
   const refusalId = useId();
   const {
@@ -44,10 +46,14 @@ export default function NamePage() {
     values: { displayName: me.data?.displayName ?? '' },
     resetOptions: { keepDirtyValues: true },
   });
-  const refusal = useRefusalLine(setError, FIELDS);
+  const refusal = useRefusalLine(setError, FIELDS, 'name');
   const fields = useClosedWhileSending();
 
   const send = handleSubmit((values) => {
+    // The name saved from this form opened earlier is still on its way: one is sent at a time.
+    if (!askOnce('name')) {
+      return;
+    }
     refusal.clear();
     fields.close();
     change.mutate(values, {
@@ -67,7 +73,7 @@ export default function NamePage() {
   return (
     <ChangeScreen
       title={t('rows.name')}
-      busy={change.isPending}
+      busy={change.isPending || onItsWay}
       closed={fields.closed}
       waiting={refusal.waiting}
       onSubmit={(event) => void send(event)}

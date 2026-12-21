@@ -69,11 +69,19 @@ function NoLink() {
   );
 }
 
+type Kept = {
+  // What the answer "who am I" after the new password said: a user, nobody, or nothing, as when it failed.
+  signedIn: boolean | null;
+  sameSession: boolean;
+};
+
 // A link of another account: the user stays signed in to the own account and has the menu of the sections.
-// Who is signed in is read when the page is drawn: a user may have signed in since the password was sent.
-function PasswordChanged() {
+// That a session is kept is said only when the answer after the new password has named a user,
+// or when a user has signed in since, which the page reads when it is drawn.
+function PasswordChanged({ signedIn, sameSession }: Kept) {
   const { t } = useTranslation('auth');
-  if (useMe().data) {
+  const user = useMe().data;
+  if (user && (signedIn === true || !sameSession)) {
     return (
       <>
         <PageHeading>{t('resetPassword.title')}</PageHeading>
@@ -164,7 +172,12 @@ function PasswordResetForm({ value }: { value: string }) {
   });
 
   if (reset.isSuccess) {
-    return <PasswordChanged />;
+    return (
+      <PasswordChanged
+        signedIn={reset.data === undefined ? null : reset.data !== null}
+        sameSession
+      />
+    );
   }
 
   if (linkFault !== null) {
@@ -213,7 +226,7 @@ export default function PasswordResetPage() {
     return <PasswordResetForm key={value} value={value} />;
   }
   if (last?.state === 'done') {
-    return <PasswordChanged />;
+    return <PasswordChanged signedIn={last.signedIn} sameSession={last.sameSession} />;
   }
   if (last?.state === 'failed') {
     return <LastLink failure={last.failure} />;

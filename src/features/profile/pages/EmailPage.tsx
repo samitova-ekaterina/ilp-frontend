@@ -7,6 +7,7 @@ import { z } from 'zod';
 import { FormRefusal } from '../../../shared/components/FormRefusal';
 import { PasswordField } from '../../../shared/components/PasswordField';
 import { TextField } from '../../../shared/components/TextField';
+import { emailRule } from '../../../shared/services/emailAddress';
 import { fieldErrorText } from '../../../shared/services/formRefusals';
 import { useMe } from '../../../shared/services/me';
 import { isApiError } from '../../../shared/services/request';
@@ -15,16 +16,15 @@ import styles from '../components/ChangeScreen.module.css';
 import { PROFILE_PATH } from '../paths';
 import { useClosedWhileSending } from '../../../shared/services/closedWhileSending';
 import { useCorrectEmail } from '../services/profile';
+import { askOnce, useOnItsWay } from '../../../shared/services/oneAtATime';
 import { useRefusalLine } from '../services/refusalLine';
 import { useBackToTheProfile } from '../services/saved';
 
 const FIELDS = ['email', 'currentPassword'] as const;
 // The address belongs to another account: said under the field of the address, not under the last field.
 const TAKEN = 'user.email-taken';
-const EMAIL_MAX = 254;
-
 const rules = z.object({
-  email: z.string().min(1, { error: 'not-blank' }).max(EMAIL_MAX, { error: 'size' }),
+  email: emailRule,
   currentPassword: z.string().min(1, { error: 'not-blank' }),
 });
 
@@ -33,6 +33,7 @@ type Values = z.infer<typeof rules>;
 function EmailForm() {
   const { t } = useTranslation('profile');
   const correct = useCorrectEmail();
+  const onItsWay = useOnItsWay('email');
   const back = useBackToTheProfile();
   const refusalId = useId();
   const {
@@ -44,10 +45,13 @@ function EmailForm() {
     resolver: zodResolver(rules),
     defaultValues: { email: '', currentPassword: '' },
   });
-  const refusal = useRefusalLine(setError, FIELDS);
+  const refusal = useRefusalLine(setError, FIELDS, 'email');
   const fields = useClosedWhileSending();
 
   const send = handleSubmit((values) => {
+    if (!askOnce('email')) {
+      return;
+    }
     refusal.clear();
     fields.close();
     correct.mutate(values, {
@@ -76,7 +80,7 @@ function EmailForm() {
     <ChangeScreen
       title={t('rows.email')}
       intro={t('email.text')}
-      busy={correct.isPending}
+      busy={correct.isPending || onItsWay}
       closed={fields.closed}
       waiting={refusal.waiting}
       onSubmit={(event) => void send(event)}

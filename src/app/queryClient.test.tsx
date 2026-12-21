@@ -9,6 +9,7 @@ import { http, HttpResponse } from 'msw';
 import { Component, type ReactNode } from 'react';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { forgetTheUser, ME_KEY } from '../shared/services/me';
+import { ActionTakenBack } from '../shared/services/oneAtATime';
 import { request } from '../shared/services/request';
 import { aNewUserHasSignedIn } from '../shared/services/session';
 import { useToasts } from '../shared/services/toasts';
@@ -286,6 +287,17 @@ it('tells to try in a minute when the server fails during an action of a user', 
   await untilItFails(action());
 
   expect(messages()).toEqual(['errors.server']);
+});
+
+it('tells nothing and writes nothing to the log of an action taken back before it was sent', async () => {
+  const takenBack = new MutationObserver(queryClient, {
+    mutationFn: () => Promise.reject(new ActionTakenBack()),
+  }).mutate();
+
+  await untilItFails(takenBack);
+
+  expect(messages()).toEqual([]);
+  expect(errorLog).not.toHaveBeenCalled();
 });
 
 it('shows the spare message after one attempt when an answer cannot be used', async () => {

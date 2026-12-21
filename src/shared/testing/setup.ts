@@ -6,6 +6,7 @@ import { startI18n } from '../i18n/i18n';
 import { rememberTheAcceptedAction } from '../services/acceptedAction';
 import { forgetTheAttempts } from '../services/letterAttempts';
 import { forgetWhatIsOnItsWay } from '../services/oneAtATime';
+import { forgetThePauses } from '../services/shownRefusal';
 import { useCurrentRole } from '../services/currentRole';
 import { useToasts } from '../services/toasts';
 import { installScreenWidth, setWideScreen } from './screenWidth';
@@ -73,6 +74,7 @@ afterEach(async () => {
   rememberTheAcceptedAction(null);
   forgetTheAttempts();
   forgetWhatIsOnItsWay();
+  forgetThePauses();
   setWideScreen(false);
   await i18n.changeLanguage('en');
   // A request no test has prepared an answer for fails the test, also a test that expects a failure of the network.

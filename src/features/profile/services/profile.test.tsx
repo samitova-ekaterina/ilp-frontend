@@ -183,7 +183,7 @@ it.each([
     }),
   );
   const requests = newRequests();
-  const { result } = renderHook(() => useChangeProfile(), {
+  const { result } = renderHook(() => useChangeProfile('name'), {
     wrapper: ({ children }) => withRequests(children, requests),
   });
 
@@ -229,7 +229,7 @@ it.each([
 });
 
 it.each([
-  ['the profile', (() => useChangeProfile()) as Sending],
+  ['the profile', (() => useChangeProfile('name')) as Sending],
   ['the e-mail', (() => useCorrectEmail()) as Sending],
   ['the password', (() => useChangePassword()) as Sending],
 ])(
@@ -282,7 +282,7 @@ it('shows the saved name after two changes in a row, also when the first answer 
   const requests = newRequests();
   requests.setQueryData(['me'], { ...learner, displayName: 'Anna' });
   const { result } = renderHook(
-    () => ({ statistics: useGiveStatisticsConsent(), profile: useChangeProfile() }),
+    () => ({ statistics: useGiveStatisticsConsent(), profile: useChangeProfile('name') }),
     { wrapper: ({ children }) => withRequests(children, requests) },
   );
   const statistics = result.current.statistics.mutateAsync(true);
@@ -296,7 +296,7 @@ it('shows the saved name after two changes in a row, also when the first answer 
 });
 
 it.each([
-  ['the profile', () => useChangeProfile(), { displayName: 'Zoe' }, 'patch', ME_PATH],
+  ['the profile', () => useChangeProfile('name'), { displayName: 'Zoe' }, 'patch', ME_PATH],
   [
     'the e-mail',
     () => useCorrectEmail(),
@@ -420,7 +420,7 @@ it('says nothing about a left group when the user has changed while the links we
 });
 
 it.each([
-  ['the name', () => useChangeProfile(), { displayName: 'Anna' }, 'patch', ME_PATH],
+  ['the name', () => useChangeProfile('name'), { displayName: 'Anna' }, 'patch', ME_PATH],
   [
     'the e-mail',
     () => useCorrectEmail(),

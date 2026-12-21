@@ -15,6 +15,12 @@ import { ClosedFields } from '../../../shared/components/ClosedFields';
 import { useClosedWhileSending } from '../../../shared/services/closedWhileSending';
 import { useHoldThePasswordLayout } from '../services/passwordLayout';
 import { useChangePassword } from '../services/profile';
+import {
+  askOnce,
+  takeBack,
+  useOnItsWay,
+  useSentAlready,
+} from '../../../shared/services/oneAtATime';
 import { useRefusalLine } from '../services/refusalLine';
 import { useBackToTheProfile } from '../services/saved';
 import { ChangeScreen } from './ChangeScreen';
@@ -50,6 +56,8 @@ type PasswordFormProps = {
 export function PasswordForm({ inline = false }: PasswordFormProps) {
   const { t } = useTranslation('profile');
   const change = useChangePassword();
+  const onItsWay = useOnItsWay('password');
+  const sent = useSentAlready('password');
   const back = useBackToTheProfile();
   const navigate = useNavigate();
   const refusalId = useId();
@@ -64,11 +72,14 @@ export function PasswordForm({ inline = false }: PasswordFormProps) {
     resolver: zodResolver(rules),
     defaultValues: { currentPassword: '', password: '' },
   });
-  useHoldThePasswordLayout(isDirty || change.isPending);
-  const refusal = useRefusalLine(setError, FIELDS);
+  useHoldThePasswordLayout(isDirty || change.isPending || onItsWay);
+  const refusal = useRefusalLine(setError, FIELDS, 'password');
   const closing = useClosedWhileSending();
 
   const send = handleSubmit((values) => {
+    if (!askOnce('password')) {
+      return;
+    }
     refusal.clear();
     closing.close();
     change.mutate(values, {
@@ -126,7 +137,7 @@ export function PasswordForm({ inline = false }: PasswordFormProps) {
     return (
       <ChangeScreen
         title={t('rows.password')}
-        busy={change.isPending}
+        busy={change.isPending || onItsWay}
         closed={closing.closed}
         waiting={refusal.waiting}
         submit={t('password.submit')}
@@ -148,10 +159,22 @@ export function PasswordForm({ inline = false }: PasswordFormProps) {
       </h2>
       <ClosedFields closed={closing.closed}>{fields}</ClosedFields>
       <div className={styles.buttons}>
-        <Button variant="main" type="submit" disabled={change.isPending || refusal.waiting}>
-          {change.isPending ? t('common:busy.save') : t('password.submit')}
+        <Button
+          variant="main"
+          type="submit"
+          disabled={change.isPending || onItsWay || refusal.waiting}
+        >
+          {change.isPending || onItsWay ? t('common:busy.save') : t('password.submit')}
         </Button>
-        <Button variant="secondary" onClick={() => void navigate(PROFILE_PATH)}>
+        {/* A password not sent yet is taken back; one sent already waits for its answer, which is told. */}
+        <Button
+          variant="secondary"
+          disabled={sent}
+          onClick={() => {
+            takeBack('password');
+            void navigate(PROFILE_PATH);
+          }}
+        >
           {t('common:cancel')}
         </Button>
       </div>

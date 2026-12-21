@@ -5,8 +5,11 @@ import { afterEach, expect, it, vi } from 'vitest';
 import { newRequests, withRequests } from '../testing/render';
 import { ME_PATH, server, teacher } from '../testing/server';
 import { ME_KEY } from './me';
+import { anAnswerHeldBack } from '../testing/heldAnswer';
+import { ActionTakenBack, askOnce } from './oneAtATime';
 import { owned, useNotSentAfterLeaving } from './owner';
 import { AnswerOfAnEarlierSession, request, startAnotherSession } from './request';
+import { rememberThePause, useShownRefusal } from './shownRefusal';
 
 const PATH = '/api/v1/things';
 
@@ -244,15 +247,43 @@ const WAITING_KEY = ['waiting-action'];
 function aPageWithAnAction(requests = newRequests()) {
   return renderHook(
     () => {
-      useNotSentAfterLeaving(WAITING_KEY);
+      useNotSentAfterLeaving(WAITING_KEY, 'sign-in');
       return useMutation({
         mutationKey: WAITING_KEY,
-        ...owned((_: void, asked) => request<void>(PATH, { method: 'PATCH' }, asked)),
+        ...owned((_: void, asked) => request<void>(PATH, { method: 'PATCH' }, asked), {
+          action: 'sign-in',
+        }),
       });
     },
     { wrapper: ({ children }) => withRequests(children, requests) },
   );
 }
+
+it('does not send an action that waits for the token once its page is left', async () => {
+  const changes = theServerCountsTheChanges();
+  const token = anAnswerHeldBack();
+  document.cookie = 'XSRF-TOKEN=; Max-Age=0; Path=/';
+  server.use(
+    http.get('/api/v1/languages', async () => {
+      await token.held();
+      document.cookie = 'XSRF-TOKEN=a-token; Path=/';
+      return HttpResponse.json([]);
+    }),
+  );
+  const requests = newRequests();
+  const { result, unmount } = aPageWithAnAction(requests);
+  act(() => result.current.mutate());
+  await waitFor(() => expect(token.asked()).toBe(1));
+
+  unmount();
+  token.letItGo();
+
+  await waitFor(() =>
+    expect(requests.getMutationCache().getAll()[0]?.state.error).toBeInstanceOf(ActionTakenBack),
+  );
+  expect(changes.count).toBe(0);
+  expect(askOnce('sign-in')).toBe(true);
+});
 
 it('does not send an action that waits for the network once its page is left', async () => {
   const changes = theServerCountsTheChanges();
@@ -375,7 +406,7 @@ it('does not send a waiting action of a page that has become another page', asyn
   const requests = newRequests();
   const { result, rerender } = renderHook(
     ({ key }) => {
-      useNotSentAfterLeaving(key);
+      useNotSentAfterLeaving(key, 'sign-in');
       return useMutation({
         mutationKey: key,
         ...owned((_: void, asked) => request<void>(PATH, { method: 'PATCH' }, asked)),
@@ -483,4 +514,16 @@ it('asks who is signed in again before a second try after the token was refused,
   expect(error).toBeInstanceOf(modules.request.AnswerOfAnEarlierSession);
   expect(whoAmI).toBe(2);
   expect(tries).toBe(1);
+});
+
+it('keeps the pause of the action when the action fails without an answer of the server', async () => {
+  rememberThePause('sign-in', { code: 'auth.too-many-attempts', waitSeconds: 60 });
+  server.use(http.patch(PATH, () => HttpResponse.error()));
+  const requests = newRequests();
+  const { result } = aPageWithAnAction(requests);
+
+  act(() => result.current.mutate());
+  await waitFor(() => expect(result.current.isError).toBe(true));
+
+  expect(renderHook(() => useShownRefusal('sign-in')).result.current.waiting).toBe(true);
 });

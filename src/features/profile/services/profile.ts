@@ -2,12 +2,13 @@ import { useMutation } from '@tanstack/react-query';
 import { useTranslation } from 'react-i18next';
 import type {
   EmailCorrectionRequest,
+  LearningLinkResponse,
   PasswordChangeRequest,
   ProfileChangeRequest,
 } from '../../../shared/models/api';
 import { LEARNING_LINKS_KEY } from '../../../shared/services/learningLinks';
-import { showTheChange } from '../../../shared/services/me';
-import { answered } from '../../../shared/services/oneAtATime';
+import { expectTheAddress, showTheChange } from '../../../shared/services/me';
+import { tellTheCorrectedAddress } from '../../../shared/services/otherTabs';
 import { type Owner, owned } from '../../../shared/services/owner';
 import { type ApiError, isApiError, request } from '../../../shared/services/request';
 import { windowOf } from '../../../shared/services/toastHost';
@@ -21,10 +22,13 @@ const NOT_FOUND_CODE = 'common.not-found';
 export function useStartRole(kind: 'teaching' | 'learning') {
   const { t } = useTranslation();
   return useMutation({
-    ...owned(async (_: void, asked, client) => {
-      await request<void>(`/api/v1/users/me/${kind}`, { method: 'PUT' }, asked);
-      await showTheChange(client);
-    }),
+    ...owned(
+      async (_: void, asked, client) => {
+        await request<void>(`/api/v1/users/me/${kind}`, { method: 'PUT' }, asked);
+        await showTheChange(client);
+      },
+      { action: kind },
+    ),
     // The message comes also after the window was closed with Cancel while the server answered.
     onSuccess: (_data, _variables, _result, context) =>
       useToasts
@@ -56,14 +60,22 @@ async function leave(groupId: string, asked: Owner): Promise<void> {
 export function useLeaveGroup() {
   const { t } = useTranslation();
   return useMutation({
-    ...owned(async (groupId: string, asked, client) => {
-      await leave(groupId, asked);
-      await client.refetchQueries({ queryKey: LEARNING_LINKS_KEY });
-    }),
+    ...owned(
+      async (groupId: string, asked, client) => {
+        await leave(groupId, asked);
+        // The group left goes from the list at once: a list asked again and failing still has no action for it.
+        client.setQueryData<LearningLinkResponse[]>(LEARNING_LINKS_KEY, (links) =>
+          links?.map((link) => ({
+            ...link,
+            groups: link.groups.filter((group) => group.id !== groupId),
+          })),
+        );
+        await client.refetchQueries({ queryKey: LEARNING_LINKS_KEY });
+      },
+      { action: 'leaving-a-group' },
+    ),
     onSuccess: (_data, _variables, _result, context) =>
       useToasts.getState().showDone(t('profile:groups.left'), windowOf(context)),
-    onSettled: (_data, _error, _variables, _result, context) =>
-      answered('leaving-a-group', context),
   });
 }
 
@@ -81,12 +93,16 @@ function sendJson(
 }
 
 // After each change the profile shows what the server has saved, so "who am I" is asked anew.
-export function useChangeProfile() {
+// Each row of the profile is its own action: a name on its way does not hold the time zone.
+export function useChangeProfile(action: 'name' | 'time-zone' | 'language') {
   return useMutation({
-    ...owned(async (change: ProfileChangeRequest, asked, client) => {
-      await sendJson('/api/v1/users/me', 'PATCH', change, asked);
-      await showTheChange(client);
-    }),
+    ...owned(
+      async (change: ProfileChangeRequest, asked, client) => {
+        await sendJson('/api/v1/users/me', 'PATCH', change, asked);
+        await showTheChange(client);
+      },
+      { action },
+    ),
     meta: { refusalShownByForm: true },
   });
 }
@@ -102,17 +118,24 @@ function isConfirmedAlready(error: unknown): boolean {
 export function useCorrectEmail() {
   const { t } = useTranslation();
   return useMutation({
-    ...owned(async (correction: EmailCorrectionRequest, asked, client) => {
-      try {
-        await sendJson('/api/v1/users/me/email', 'PUT', correction, asked);
-      } catch (error) {
-        if (isConfirmedAlready(error)) {
-          await showTheChange(client);
+    ...owned(
+      async (correction: EmailCorrectionRequest, asked, client) => {
+        try {
+          await sendJson('/api/v1/users/me/email', 'PUT', correction, asked);
+        } catch (error) {
+          if (isConfirmedAlready(error)) {
+            await showTheChange(client);
+          }
+          throw error;
         }
-        throw error;
-      }
-      await showTheChange(client);
-    }),
+        // The next answer names the same user with the new address: it is not taken for another user,
+        // here or in the other tabs, which are told to ask it.
+        expectTheAddress(correction.email);
+        tellTheCorrectedAddress();
+        await showTheChange(client);
+      },
+      { action: 'email' },
+    ),
     onError: (error, _variables, _result, context) => {
       if (isConfirmedAlready(error)) {
         useToasts.getState().showDone(t(`refusals.${ALREADY_CONFIRMED}`), windowOf(context));
@@ -124,10 +147,13 @@ export function useCorrectEmail() {
 
 export function useChangePassword() {
   return useMutation({
-    ...owned(async (change: PasswordChangeRequest, asked, client) => {
-      await sendJson('/api/v1/users/me/password', 'PUT', change, asked);
-      await showTheChange(client);
-    }),
+    ...owned(
+      async (change: PasswordChangeRequest, asked, client) => {
+        await sendJson('/api/v1/users/me/password', 'PUT', change, asked);
+        await showTheChange(client);
+      },
+      { action: 'password' },
+    ),
     meta: { refusalShownByForm: true },
   });
 }

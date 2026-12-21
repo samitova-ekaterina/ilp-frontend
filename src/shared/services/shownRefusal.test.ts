@@ -1,6 +1,7 @@
 import { act, renderHook } from '@testing-library/react';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
-import { useShownRefusal } from './shownRefusal';
+import { startAnotherSession } from './request';
+import { forgetThePauses, rememberThePause, useShownRefusal } from './shownRefusal';
 
 beforeEach(() => {
   vi.useFakeTimers();
@@ -11,14 +12,26 @@ afterEach(() => {
 });
 
 it('shows nothing and waits for nothing at first', () => {
-  const { result } = renderHook(() => useShownRefusal());
+  const { result } = renderHook(() => useShownRefusal('sign-in'));
 
   expect(result.current.refusal).toBeNull();
   expect(result.current.waiting).toBe(false);
+  expect(vi.getTimerCount()).toBe(0);
+});
+
+it('does not bring back a refusal shown before a pause when the pause ends', () => {
+  const { result } = renderHook(() => useShownRefusal('sign-in'));
+  act(() => result.current.show({ code: 'auth.invalid-credentials', waitSeconds: null }));
+
+  act(() => result.current.show({ code: 'auth.too-many-attempts', waitSeconds: 2 }));
+  act(() => vi.advanceTimersByTime(2000));
+
+  expect(result.current.refusal).toBeNull();
+  expect(vi.getTimerCount()).toBe(0);
 });
 
 it('keeps a refusal without a pause until it is cleared', () => {
-  const { result } = renderHook(() => useShownRefusal());
+  const { result } = renderHook(() => useShownRefusal('sign-in'));
 
   act(() => result.current.show({ code: 'auth.invalid-credentials', waitSeconds: null }));
   act(() => vi.advanceTimersByTime(60_000));
@@ -30,7 +43,7 @@ it('keeps a refusal without a pause until it is cleared', () => {
 });
 
 it('counts a pause down every second and takes the refusal away at its end', () => {
-  const { result } = renderHook(() => useShownRefusal());
+  const { result } = renderHook(() => useShownRefusal('sign-in'));
 
   act(() => result.current.show({ code: 'auth.too-many-attempts', waitSeconds: 3 }));
 
@@ -46,7 +59,7 @@ it('counts a pause down every second and takes the refusal away at its end', () 
 });
 
 it('never counts below one second while the pause is shown', () => {
-  const { result } = renderHook(() => useShownRefusal());
+  const { result } = renderHook(() => useShownRefusal('sign-in'));
 
   act(() => result.current.show({ code: null, waitSeconds: 1 }));
   act(() => vi.advanceTimersByTime(999));
@@ -55,10 +68,63 @@ it('never counts below one second while the pause is shown', () => {
 });
 
 it('stops counting when the page is closed', () => {
-  const { result, unmount } = renderHook(() => useShownRefusal());
+  const { result, unmount } = renderHook(() => useShownRefusal('sign-in'));
   act(() => result.current.show({ code: null, waitSeconds: 5 }));
 
   unmount();
 
   expect(vi.getTimerCount()).toBe(0);
+});
+
+it('keeps a pause for the form of the same action opened again, until its end', () => {
+  const first = renderHook(() => useShownRefusal('sign-in'));
+  act(() => first.result.current.show({ code: 'auth.too-many-attempts', waitSeconds: 120 }));
+  first.unmount();
+
+  const again = renderHook(() => useShownRefusal('sign-in'));
+
+  expect(again.result.current.waiting).toBe(true);
+  expect(again.result.current.refusal).toEqual({
+    code: 'auth.too-many-attempts',
+    waitSeconds: 120,
+  });
+  act(() => vi.advanceTimersByTime(120_000));
+  expect(again.result.current.waiting).toBe(false);
+});
+
+it('holds no other action and no other user with a pause', () => {
+  const { result } = renderHook(() => useShownRefusal('sign-in'));
+  act(() => result.current.show({ code: 'auth.too-many-attempts', waitSeconds: 60 }));
+
+  expect(renderHook(() => useShownRefusal('registration')).result.current.waiting).toBe(false);
+  startAnotherSession();
+  expect(renderHook(() => useShownRefusal('sign-in')).result.current.waiting).toBe(false);
+});
+
+it('keeps a pause when a refusal without a pause comes for the same action', () => {
+  rememberThePause('sign-in', { code: 'auth.too-many-attempts', waitSeconds: 60 });
+
+  rememberThePause('sign-in', { code: 'auth.invalid-credentials', waitSeconds: null });
+
+  expect(renderHook(() => useShownRefusal('sign-in')).result.current.waiting).toBe(true);
+});
+
+it('forgets every pause', () => {
+  const { result } = renderHook(() => useShownRefusal('sign-in'));
+  act(() => result.current.show({ code: null, waitSeconds: 60 }));
+
+  act(() => forgetThePauses());
+
+  expect(result.current.waiting).toBe(false);
+});
+
+it('ends a pause once when two forms of the same action count it', () => {
+  const first = renderHook(() => useShownRefusal('sign-in'));
+  const second = renderHook(() => useShownRefusal('sign-in'));
+  act(() => first.result.current.show({ code: null, waitSeconds: 1 }));
+
+  act(() => vi.advanceTimersByTime(1000));
+
+  expect(first.result.current.waiting).toBe(false);
+  expect(second.result.current.waiting).toBe(false);
 });

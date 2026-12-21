@@ -254,3 +254,60 @@ it('follows the width of the window again once the form is no longer in use', as
 
   expect(await screen.findByRole('heading', { level: 1, name: 'Profile' })).toBeVisible();
 });
+
+it('takes back on Cancel a new password not sent yet, while it waits for the token', async () => {
+  setWideScreen(true);
+  const token = anAnswerHeldBack();
+  let sent = 0;
+  server.use(
+    http.put(PASSWORD_PATH, () => {
+      sent += 1;
+      return new HttpResponse(null, { status: 204 });
+    }),
+  );
+  const router = openThePassword();
+  await screen.findByRole('form', { name: 'Change password' });
+  await screen.findByText('English');
+  // The token is asked from the server only now, for the new password.
+  document.cookie = 'XSRF-TOKEN=; Max-Age=0; Path=/';
+  server.use(
+    http.get('/api/v1/languages', async () => {
+      await token.held();
+      document.cookie = 'XSRF-TOKEN=a-token; Path=/';
+      return HttpResponse.json([]);
+    }),
+  );
+  await fillAndSend();
+  await waitFor(() => expect(token.asked()).toBe(1));
+
+  await userEvent.setup().click(screen.getByRole('button', { name: 'Cancel' }));
+  await waitFor(() => expect(router.state.location.pathname).toBe('/profile'));
+  token.letItGo();
+
+  await waitFor(() => expect(screen.getByRole('link', { name: 'Change password' })).toBeVisible());
+  await act(() => Promise.resolve());
+  expect(sent).toBe(0);
+});
+
+it('keeps Cancel closed once the new password has gone, until its answer is told', async () => {
+  setWideScreen(true);
+  const answer = anAnswerHeldBack();
+  server.use(
+    http.put(PASSWORD_PATH, async () => {
+      await answer.held();
+      return new HttpResponse(null, { status: 204 });
+    }),
+  );
+  openThePassword();
+  await screen.findByRole('form', { name: 'Change password' });
+  await fillAndSend();
+  await waitFor(() => expect(answer.asked()).toBe(1));
+
+  expect(screen.getByRole('button', { name: 'Cancel' })).toBeDisabled();
+  answer.letItGo();
+  await waitFor(() =>
+    expect(useToasts.getState().toasts).toMatchObject([
+      { kind: 'done', text: 'Password changed. Other devices are signed out.' },
+    ]),
+  );
+});

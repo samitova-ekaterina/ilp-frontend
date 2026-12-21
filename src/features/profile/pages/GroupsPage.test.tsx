@@ -1,4 +1,4 @@
-import { render, screen, waitFor, within } from '@testing-library/react';
+import { act, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { http, HttpResponse } from 'msw';
 import { createMemoryRouter } from 'react-router';
@@ -8,7 +8,7 @@ import type { LearningLinkResponse } from '../../../shared/models/api';
 import { useToasts } from '../../../shared/services/toasts';
 import { anAnswerHeldBack } from '../../../shared/testing/heldAnswer';
 import { silenceTheErrorLog } from '../../../shared/testing/log';
-import { withRequests } from '../../../shared/testing/render';
+import { newRequests, withRequests } from '../../../shared/testing/render';
 import {
   LEARNING_LINKS_PATH,
   learner,
@@ -52,8 +52,9 @@ function openTheGroups(links: LearningLinkResponse[] | null) {
     ],
     { initialEntries: ['/profile/groups'] },
   );
-  render(withRequests(<RouterProvider router={router} />));
-  return router;
+  const requests = newRequests();
+  render(withRequests(<RouterProvider router={router} />, requests));
+  return Object.assign(router, { requests });
 }
 
 it('shows each group of a link with a teacher: its name, its language and the teacher', async () => {
@@ -272,4 +273,48 @@ it('sends one leaving for two presses of Leave', async () => {
     expect(useToasts.getState().toasts).toMatchObject([{ text: 'You left the group.' }]),
   );
   expect(left).toEqual(['g-1']);
+});
+
+it('takes a group left out of the list at once, also while the list asked again has not come', async () => {
+  silenceTheErrorLog();
+  const user = userEvent.setup();
+  const again = anAnswerHeldBack();
+  let left = false;
+  server.use(
+    http.get(LEARNING_LINKS_PATH, async () => {
+      if (!left) {
+        return HttpResponse.json([withTeacher]);
+      }
+      await again.held();
+      return HttpResponse.json([{ ...withTeacher, groups: [{ id: 'g-2', name: 'B1 Morning' }] }]);
+    }),
+    http.delete(MEMBERSHIP_PATH, () => {
+      left = true;
+      return new HttpResponse(null, { status: 204 });
+    }),
+  );
+  openTheGroups(null);
+
+  const [first] = await screen.findAllByRole('button', { name: 'Leave group' });
+  await user.click(first!);
+  await user.click(screen.getByRole('button', { name: 'Leave' }));
+
+  await waitFor(() => expect(screen.queryByText('B1 Evening')).not.toBeInTheDocument());
+  expect(screen.getByText('B1 Morning')).toBeVisible();
+  again.letItGo();
+});
+
+it('closes the question about a group that has gone from the list meanwhile', async () => {
+  const user = userEvent.setup();
+  let links = [withTeacher];
+  server.use(http.get(LEARNING_LINKS_PATH, () => HttpResponse.json(links)));
+  const { requests } = openTheGroups(null);
+  const [first] = await screen.findAllByRole('button', { name: 'Leave group' });
+  await user.click(first!);
+  const dialog = screen.getByRole('dialog', { name: 'Leave the group?' });
+  links = [{ ...withTeacher, groups: [{ id: 'g-2', name: 'B1 Morning' }] }];
+
+  await act(() => requests.refetchQueries({ queryKey: ['learning-links'] }));
+
+  await waitFor(() => expect(dialog).not.toHaveAttribute('open'));
 });

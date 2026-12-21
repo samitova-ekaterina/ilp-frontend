@@ -1,4 +1,4 @@
-import { QueryClient } from '@tanstack/react-query';
+import { onlineManager, QueryClient } from '@tanstack/react-query';
 import { act, renderHook, waitFor } from '@testing-library/react';
 import { http, HttpResponse } from 'msw';
 import { describe, expect, it } from 'vitest';
@@ -14,9 +14,14 @@ import {
   teacher,
   teacherAndLearner,
 } from '../testing/server';
+import type { MeResponse } from '../models/api';
+import { anAnswerHeldBack } from '../testing/heldAnswer';
 import {
   theUserHasChanged,
   askWhetherStillSignedIn,
+  expectAnotherAddress,
+  expectTheAddress,
+  useChangesOfTheUser,
   askWhoAmIAnew,
   fetchMe,
   forgetTheUser,
@@ -26,7 +31,7 @@ import {
   showTheChange,
   useMe,
 } from './me';
-import { AnswerOfAnEarlierSession, request, startAnotherSession } from './request';
+import { AnswerOfAnEarlierSession, currentSession, request, startAnotherSession } from './request';
 import { useToasts } from './toasts';
 
 function renderMe(requests = newRequests()) {
@@ -824,4 +829,298 @@ it('says nothing of an ended session when asked not to, after a change to nobody
   await theUserHasChanged(requests, { tellTheEnd: false });
 
   expect(useToasts.getState().toasts).toEqual([]);
+});
+
+describe('an answer "who am I" that names another user than the one shown', () => {
+  it('forgets the user before and opens the page anew before the new user is shown', async () => {
+    server.use(signedInAs({ ...learner, email: 'bob@example.com' }));
+    const requests = newRequests();
+    requests.setQueryData(ME_KEY, { ...learner, email: 'anna@example.com' });
+    requests.setQueryData(['learning-links'], ['a link of Anna']);
+    const changes = renderHook(() => useChangesOfTheUser());
+    const before = changes.result.current;
+    const owner = currentSession();
+
+    const now = await askWhoAmIAnew(requests);
+
+    expect(now?.email).toBe('bob@example.com');
+    expect(requests.getQueryData(['learning-links'])).toBeUndefined();
+    expect(changes.result.current).toBe(before + 1);
+    expect(currentSession()).not.toBe(owner);
+  });
+
+  it('takes the own address just corrected for the same user', async () => {
+    server.use(signedInAs({ ...learner, email: 'anna.new@example.com' }));
+    const requests = newRequests();
+    requests.setQueryData(ME_KEY, { ...learner, email: 'anna@example.com' });
+    requests.setQueryData(['learning-links'], ['a link of Anna']);
+    const owner = currentSession();
+
+    expectTheAddress('anna.new@example.com');
+    await askWhoAmIAnew(requests);
+
+    expect(requests.getQueryData(['learning-links'])).toEqual(['a link of Anna']);
+    expect(currentSession()).toBe(owner);
+  });
+
+  it('takes the own address typed with capitals and spaces as the server keeps it', async () => {
+    server.use(signedInAs({ ...learner, email: 'anna.new@example.com' }));
+    const requests = newRequests();
+    requests.setQueryData(ME_KEY, { ...learner, email: 'anna@example.com' });
+    const owner = currentSession();
+
+    expectTheAddress(' Anna.New@Example.com ');
+    await askWhoAmIAnew(requests);
+
+    expect(currentSession()).toBe(owner);
+  });
+
+  it('takes one answer with any new address for the same user after another tab corrected it', async () => {
+    let email = 'anna.new@example.com';
+    server.use(http.get(ME_PATH, () => HttpResponse.json({ ...learner, email })));
+    const requests = newRequests();
+    requests.setQueryData(ME_KEY, { ...learner, email: 'anna@example.com' });
+    const owner = currentSession();
+
+    expectAnotherAddress();
+    await askWhoAmIAnew(requests);
+    expect(currentSession()).toBe(owner);
+    email = 'bob@example.com';
+    await askWhoAmIAnew(requests);
+
+    expect(currentSession()).not.toBe(owner);
+  });
+
+  it('waits for the corrected address: an answer with the old one changes nothing and keeps the wait', async () => {
+    let email = 'anna@example.com';
+    server.use(http.get(ME_PATH, () => HttpResponse.json({ ...learner, email })));
+    const requests = newRequests();
+    requests.setQueryData(ME_KEY, { ...learner, email: 'anna@example.com' });
+    const owner = currentSession();
+
+    expectTheAddress('anna.new@example.com');
+    await askWhoAmIAnew(requests);
+    email = 'anna.new@example.com';
+    await askWhoAmIAnew(requests);
+
+    expect(currentSession()).toBe(owner);
+  });
+
+  it('forgets the expected address with the user', async () => {
+    server.use(signedInAs({ ...learner, email: 'anna.new@example.com' }));
+    const requests = newRequests();
+    requests.setQueryData(ME_KEY, { ...learner, email: 'anna@example.com' });
+    expectTheAddress('anna.new@example.com');
+    forgetTheUser(requests, { tellThatTheSessionEnded: false });
+    requests.setQueryData(ME_KEY, { ...learner, email: 'anna@example.com' });
+    const owner = currentSession();
+
+    await askWhoAmIAnew(requests);
+
+    expect(currentSession()).not.toBe(owner);
+  });
+
+  it('is no change for a guest: the user who signs in is shown', async () => {
+    server.use(signedInAs(learner));
+    const requests = newRequests();
+    requests.setQueryData(ME_KEY, null);
+    requests.setQueryData(['countries'], ['a country']);
+    const owner = currentSession();
+
+    await askWhoAmIAnew(requests);
+
+    expect(requests.getQueryData(['countries'])).toEqual(['a country']);
+    expect(currentSession()).toBe(owner);
+  });
+
+  it('takes the answer after a new password by a link for another user too', async () => {
+    server.use(signedInAs({ ...learner, email: 'bob@example.com' }));
+    const requests = newRequests();
+    requests.setQueryData(ME_KEY, { ...learner, email: 'anna@example.com' });
+    requests.setQueryData(['learning-links'], ['a link of Anna']);
+
+    await askWhetherStillSignedIn(requests);
+
+    expect(requests.getQueryData(['learning-links'])).toBeUndefined();
+    expect(requests.getQueryData<MeResponse>(ME_KEY)?.email).toBe('bob@example.com');
+  });
+});
+
+describe('an answer "who am I" no longer waited for', () => {
+  it('ends no session when it names nobody', async () => {
+    const late = anAnswerHeldBack();
+    server.use(
+      http.get(ME_PATH, async () => {
+        await late.held();
+        return HttpResponse.json(problem(401, 'auth.unauthenticated'), { status: 401 });
+      }),
+    );
+    const requests = newRequests();
+    requests.setQueryData(ME_KEY, teacher);
+    let theQuestion: Promise<unknown> = Promise.resolve();
+    const withdrawn = requests
+      .fetchQuery({
+        queryKey: ME_KEY,
+        queryFn: (context) => (theQuestion = fetchMe(context)),
+        staleTime: 0,
+      })
+      .catch(() => undefined);
+    await waitFor(() => expect(late.asked()).toBe(1));
+    const owner = currentSession();
+
+    await requests.cancelQueries({ queryKey: ME_KEY });
+    await withdrawn;
+    late.letItGo();
+
+    await expect(theQuestion).rejects.toMatchObject({ status: 401 });
+    expect(currentSession()).toBe(owner);
+    expect(useToasts.getState().toasts).toEqual([]);
+    expect(requests.getQueryData(ME_KEY)).toEqual(teacher);
+  });
+
+  it('forgets nobody when it names another user', async () => {
+    const late = anAnswerHeldBack();
+    server.use(
+      http.get(ME_PATH, async () => {
+        await late.held();
+        return HttpResponse.json({ ...teacher, email: 'bob@example.com' });
+      }),
+    );
+    const requests = newRequests();
+    requests.setQueryData(ME_KEY, teacher);
+    requests.setQueryData(['learning-links'], ['a link']);
+    let theQuestion: Promise<unknown> = Promise.resolve();
+    const withdrawn = requests
+      .fetchQuery({
+        queryKey: ME_KEY,
+        queryFn: (context) => (theQuestion = fetchMe(context)),
+        staleTime: 0,
+      })
+      .catch(() => undefined);
+    await waitFor(() => expect(late.asked()).toBe(1));
+
+    await requests.cancelQueries({ queryKey: ME_KEY });
+    await withdrawn;
+    late.letItGo();
+
+    await expect(theQuestion).resolves.toMatchObject({ email: 'bob@example.com' });
+    expect(requests.getQueryData(['learning-links'])).toEqual(['a link']);
+  });
+});
+
+describe('the answer after a new password set by a link', () => {
+  it('does not replace a later answer "who am I"', async () => {
+    const late = anAnswerHeldBack();
+    let asked = 0;
+    server.use(
+      http.get(ME_PATH, async () => {
+        asked += 1;
+        if (asked === 1) {
+          await late.held();
+          return HttpResponse.json({ ...learner, displayName: 'Anna' });
+        }
+        return HttpResponse.json({ ...learner, displayName: 'Annastasia' });
+      }),
+    );
+    const requests = newRequests();
+    requests.setQueryData(ME_KEY, { ...learner, displayName: 'Anna' });
+    const checked = askWhetherStillSignedIn(requests);
+    await waitFor(() => expect(late.asked()).toBe(1));
+    await askWhoAmIAnew(requests);
+
+    late.letItGo();
+
+    await expect(checked).resolves.toMatchObject({ displayName: 'Anna' });
+    expect(requests.getQueryData<MeResponse>(ME_KEY)?.displayName).toBe('Annastasia');
+  });
+
+  it('tells that nobody is signed in when a later answer is on its way, and leaves the user to it', async () => {
+    const late = anAnswerHeldBack();
+    let asked = 0;
+    server.use(
+      http.get(ME_PATH, async () => {
+        asked += 1;
+        if (asked === 1) {
+          await late.held();
+          return HttpResponse.json(problem(401, 'auth.unauthenticated'), { status: 401 });
+        }
+        return HttpResponse.json(learner);
+      }),
+    );
+    const requests = newRequests();
+    requests.setQueryData(ME_KEY, learner);
+    const checked = askWhetherStillSignedIn(requests);
+    await waitFor(() => expect(late.asked()).toBe(1));
+    await askWhoAmIAnew(requests);
+
+    late.letItGo();
+
+    await expect(checked).resolves.toBeNull();
+    expect(requests.getQueryData(ME_KEY)).toEqual(learner);
+  });
+
+  it('does not take its own answer after a later check, also when a question was asked between the two', async () => {
+    const first = anAnswerHeldBack();
+    const between = anAnswerHeldBack();
+    let asked = 0;
+    server.use(
+      http.get(ME_PATH, async () => {
+        asked += 1;
+        if (asked === 1) {
+          await first.held();
+          return HttpResponse.json({ ...learner, displayName: 'Anna before' });
+        }
+        if (asked === 2) {
+          await between.held();
+        }
+        return HttpResponse.json({ ...learner, displayName: 'Anna now' });
+      }),
+    );
+    const requests = newRequests();
+    requests.setQueryData(ME_KEY, learner);
+    const earlier = askWhetherStillSignedIn(requests);
+    await waitFor(() => expect(first.asked()).toBe(1));
+    void requests
+      .fetchQuery({ queryKey: ME_KEY, queryFn: fetchMe, staleTime: 0 })
+      .catch(() => undefined);
+    await waitFor(() => expect(between.asked()).toBe(1));
+    await askWhetherStillSignedIn(requests);
+
+    first.letItGo();
+    await earlier;
+    between.letItGo();
+
+    expect(requests.getQueryData<MeResponse>(ME_KEY)?.displayName).toBe('Anna now');
+  });
+
+  it('says nothing when the answer fails', async () => {
+    silenceTheErrorLog();
+    server.use(
+      http.get(ME_PATH, () =>
+        HttpResponse.json(problem(503, 'common.unavailable'), { status: 503 }),
+      ),
+    );
+    const requests = newRequests();
+    requests.setQueryData(ME_KEY, learner);
+
+    await expect(askWhetherStillSignedIn(requests)).resolves.toBeUndefined();
+    expect(requests.getQueryData(ME_KEY)).toEqual(learner);
+  });
+});
+
+it('keeps the message that there is no connection when the user changes while the browser is offline', async () => {
+  server.use(nobodySignedIn);
+  const requests = newRequests();
+  requests.setQueryData(ME_KEY, teacher);
+  onlineManager.setOnline(false);
+  useToasts.getState().show('errors.network');
+  useToasts.getState().showDone('A done action of the user before.');
+
+  void theUserHasChanged(requests);
+
+  expect(useToasts.getState().toasts).toEqual([
+    expect.objectContaining({ kind: 'error', message: 'errors.network' }),
+  ]);
+  onlineManager.setOnline(true);
+  await waitFor(() => expect(requests.getQueryData(ME_KEY)).toBeNull());
 });

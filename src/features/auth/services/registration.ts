@@ -43,7 +43,7 @@ export function useRegister() {
         );
         return aSessionHasOpened(client, 'registration');
       },
-      { resultKeptAfterAChange: true },
+      { resultKeptAfterAChange: true, action: 'registration' },
     ),
     meta: { refusalShownByForm: true },
   });

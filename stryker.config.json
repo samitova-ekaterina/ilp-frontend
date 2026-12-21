@@ -36,7 +36,8 @@
     "src/shared/services/returnAddress.ts",
     "src/shared/services/thePage.ts",
     "src/app/openedRoute.ts",
-    "src/app/queryClient.ts"
+    "src/app/queryClient.ts",
+    "src/shared/services/emailAddress.ts"
   ],
   "coverageAnalysis": "perTest",
   "reporters": ["clear-text", "progress", "html", "json"],

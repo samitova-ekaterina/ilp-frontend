@@ -24,6 +24,7 @@ import { useNotSentAfterLeaving } from '../../../shared/services/owner';
 import { refusalText } from '../../../shared/services/refusals';
 import { keptReturn } from '../../../shared/services/returnAddress';
 import { SIGN_IN_KEY, useSignIn } from '../../../shared/services/session';
+import { askOnce, useOnItsWay } from '../../../shared/services/oneAtATime';
 import { useShownRefusal } from '../../../shared/services/shownRefusal';
 import { FORGOT_PASSWORD_PATH } from '../paths';
 import styles from './AuthForm.module.css';
@@ -45,8 +46,9 @@ export default function SignInPage() {
   const common = i18n.getFixedT(null, 'common');
   const refusalId = useId();
   const signIn = useSignIn();
-  useNotSentAfterLeaving(SIGN_IN_KEY);
-  const shown = useShownRefusal();
+  const signingIn = useOnItsWay('sign-in') || signIn.isPending;
+  useNotSentAfterLeaving(SIGN_IN_KEY, 'sign-in');
+  const shown = useShownRefusal('sign-in');
   const {
     register,
     handleSubmit,
@@ -67,6 +69,10 @@ export default function SignInPage() {
   const fields = useClosedWhileSending();
 
   const send = handleSubmit((values) => {
+    // A sign-in sent from this page opened earlier is still on its way: one is sent at a time.
+    if (!askOnce('sign-in')) {
+      return;
+    }
     fields.close();
     signIn.mutate(values, {
       onSuccess: fields.open,
@@ -133,8 +139,8 @@ export default function SignInPage() {
           </TextLink>
         </div>
         <MainActions>
-          <Button variant="main" type="submit" disabled={signIn.isPending || shown.waiting}>
-            {signIn.isPending ? t('common:busy.signIn') : t('signIn.submit')}
+          <Button variant="main" type="submit" disabled={signingIn || shown.waiting}>
+            {signingIn ? t('common:busy.signIn') : t('signIn.submit')}
           </Button>
         </MainActions>
       </form>

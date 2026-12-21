@@ -10,6 +10,7 @@ import type { CountryResponse, PolicyVersionResponse, Problem } from '../../../s
 import { aTurnForTheMessages } from '../../../shared/testing/otherTab';
 import { newRequests, withRequests } from '../../../shared/testing/render';
 import { rememberTheAcceptedAction } from '../../../shared/services/acceptedAction';
+import { askOnce } from '../../../shared/services/oneAtATime';
 import { learner, ME_PATH, problem, server } from '../../../shared/testing/server';
 import { setInSight, watched } from '../../../shared/testing/sight';
 import CreateAccountPage from './CreateAccountPage';
@@ -729,4 +730,58 @@ it('opens the form when the remembered result is of a sign-in, not of a new acco
   );
 
   expect(await screen.findByLabelText('E-mail')).toBeVisible();
+});
+
+it('puts the focus on the refused e-mail at once when the answer comes on the first screen, and the next refusal too', async () => {
+  const { holdTheAnswer, letTheAnswerGo, sent } = prepare(
+    refused(409, problem(409, 'user.email-taken')),
+  );
+  const { router, user } = open();
+  await fillTheFirstScreen(user);
+  await asAnAdult(user);
+  holdTheAnswer();
+  await user.click(screen.getByRole('button', { name: 'Create account' }));
+  await waitFor(() => expect(sent).toHaveLength(1));
+  await act(() => router.navigate(-1));
+  await screen.findByLabelText('E-mail');
+
+  letTheAnswerGo();
+
+  expect(await screen.findByText('An account with this e-mail already exists.')).toBeVisible();
+  await waitFor(() => expect(screen.getByLabelText('E-mail')).toHaveFocus());
+  await user.clear(screen.getByLabelText('E-mail'));
+  await user.type(screen.getByLabelText('E-mail'), 'anna.other@example.com');
+  await user.click(screen.getByRole('button', { name: 'Next' }));
+  await screen.findByLabelText('Age');
+  await user.click(screen.getByRole('button', { name: 'Create account' }));
+  await waitFor(() => expect(sent).toHaveLength(2));
+  await waitFor(() => expect(router.state.location.search).toBe(''));
+  await waitFor(() => expect(screen.getByLabelText('E-mail')).toHaveFocus());
+});
+
+it.each([
+  ['no @', 'anna.example.org', 'Enter an e-mail address'],
+  ['too many characters', `${'a'.repeat(250)}@example.org`, 'At most 254 characters'],
+])('stops an address with %s on the first screen', async (_, address, why) => {
+  prepare();
+  const { router, user } = open();
+  await user.type(await screen.findByLabelText('E-mail'), address);
+  await user.type(screen.getByLabelText('Password'), PASSWORD);
+  await user.selectOptions(screen.getByLabelText('Country'), 'LT');
+
+  await user.click(screen.getByRole('button', { name: 'Next' }));
+
+  expect(await screen.findByText(why)).toBeVisible();
+  expect(router.state.location.search).toBe('');
+});
+
+it('keeps the page opened again closed while an account asked for before is on its way', async () => {
+  const prepared = prepare();
+  askOnce('registration');
+  open();
+
+  expect(await screen.findByLabelText('E-mail')).toBeDisabled();
+  expect(screen.getByLabelText('Password')).toBeDisabled();
+  expect(screen.getByRole('button', { name: 'Next' })).toBeDisabled();
+  expect(prepared.sent).toEqual([]);
 });

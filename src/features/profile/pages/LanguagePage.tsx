@@ -15,8 +15,9 @@ import { BackToTheProfile, ChangeScreen } from '../components/ChangeScreen';
 import styles from '../components/ChangeScreen.module.css';
 import { useClosedWhileSending } from '../../../shared/services/closedWhileSending';
 import { useChangeProfile } from '../services/profile';
+import { askOnce, useOnItsWay } from '../../../shared/services/oneAtATime';
 import { useRefusalLine } from '../services/refusalLine';
-import { useBackToTheProfile } from '../services/saved';
+import { useBackToTheProfile, useStillOpen } from '../services/saved';
 
 type Values = { interfaceLanguage: string };
 
@@ -54,7 +55,9 @@ export default function LanguagePage() {
 function LanguageForm({ languages }: { languages: Language[] }) {
   const { t, i18n } = useTranslation('profile');
   const me = useMe();
-  const change = useChangeProfile();
+  const change = useChangeProfile('language');
+  const onItsWay = useOnItsWay('language');
+  const open = useStillOpen();
   const back = useBackToTheProfile();
   const {
     register,
@@ -65,10 +68,13 @@ function LanguageForm({ languages }: { languages: Language[] }) {
     values: { interfaceLanguage: me.data?.interfaceLanguage ?? '' },
     resetOptions: { keepDirtyValues: true },
   });
-  const refusal = useRefusalLine(setError, ['interfaceLanguage']);
+  const refusal = useRefusalLine(setError, ['interfaceLanguage'], 'language');
   const fields = useClosedWhileSending();
 
   const send = handleSubmit((values) => {
+    if (!askOnce('language')) {
+      return;
+    }
     refusal.clear();
     fields.close();
     change.mutate(values, {
@@ -81,7 +87,10 @@ function LanguageForm({ languages }: { languages: Language[] }) {
         fields.open();
         await chooseLanguage(values.interfaceLanguage);
         await i18n.loadNamespaces('profile');
-        back(i18n.t('profile:saved'));
+        // The texts may come late: a form opened meanwhile, or another user, is not closed by them.
+        if (open.current) {
+          back(i18n.t('profile:saved'));
+        }
       },
     });
   });
@@ -95,7 +104,7 @@ function LanguageForm({ languages }: { languages: Language[] }) {
   return (
     <ChangeScreen
       title={t('rows.language')}
-      busy={change.isPending}
+      busy={change.isPending || onItsWay}
       closed={fields.closed}
       waiting={refusal.waiting}
       onSubmit={(event) => void send(event)}

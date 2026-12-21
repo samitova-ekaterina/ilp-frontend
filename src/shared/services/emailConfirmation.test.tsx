@@ -116,24 +116,32 @@ it('leaves "who am I" as it is after another refusal of a new letter', async () 
   expect(useToasts.getState().toasts).toEqual([]);
 });
 
-it('keeps the result of a used link for the same session, also where the page has no place of its own', async () => {
+it('keeps the result of a used link only in the entry of the history it was opened in', async () => {
   server.use(
     http.post(CONFIRMATIONS_PATH, () => new HttpResponse(null, { status: 204 })),
     http.get(ME_PATH, () => HttpResponse.json({ ...learner, emailConfirmed: true })),
   );
+  window.history.replaceState({ key: 'the-page-of-the-link' }, '');
   const requests = newRequests();
   requests.setQueryData(['me'], learner);
   const { result } = renderHook(
     () => ({
       confirm: useConfirmEmail(),
-      last: useLastAttempt('email-confirmation', 'another-page'),
+      here: useLastAttempt('email-confirmation', 'the-page-of-the-link'),
+      elsewhere: useLastAttempt('email-confirmation', 'another-page'),
     }),
     { wrapper: ({ children }) => withRequests(children, requests) },
   );
 
   await act(() => result.current.confirm.mutateAsync('a-value'));
 
-  expect(result.current.last).toEqual({ state: 'done', failure: null, sameSession: true });
+  expect(result.current.here).toEqual({
+    state: 'done',
+    failure: null,
+    signedIn: null,
+    sameSession: true,
+  });
+  expect(result.current.elsewhere).toBeNull();
   expect(
     requests.getQueryCache().find({ queryKey: ['email-confirmation', 'done'] }),
   ).toBeUndefined();
@@ -143,12 +151,13 @@ it('keeps only the result of the last link when an earlier link is answered late
   const first = heldBack(CONFIRMATIONS_PATH);
   server.use(http.get(ME_PATH, () => HttpResponse.json(learner)));
   document.cookie = 'XSRF-TOKEN=a-token; Path=/';
+  window.history.replaceState({ key: 'the-place-of-the-links' }, '');
   const requests = newRequests();
   const { result } = renderHook(
     () => ({
       first: useConfirmEmail(),
       second: useConfirmEmail(),
-      last: useLastAttempt('email-confirmation', 'any'),
+      last: useLastAttempt('email-confirmation', 'the-place-of-the-links'),
     }),
     { wrapper: ({ children }) => withRequests(children, requests) },
   );
@@ -216,5 +225,10 @@ it('keeps the result of a confirmed link when the user has changed while it was 
   held.letItGo();
 
   await expect(confirmed).resolves.toBeUndefined();
-  expect(result.current.last).toEqual({ state: 'done', failure: null, sameSession: false });
+  expect(result.current.last).toEqual({
+    state: 'done',
+    failure: null,
+    signedIn: null,
+    sameSession: false,
+  });
 });

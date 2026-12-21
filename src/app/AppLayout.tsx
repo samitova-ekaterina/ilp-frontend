@@ -9,8 +9,14 @@ import { UnderTheHeading } from '../shared/components/PageHeading';
 import { ToastList } from '../shared/components/ToastList';
 import { chooseLanguage } from '../shared/i18n/i18n';
 import { useCurrentRole } from '../shared/services/currentRole';
-import { theUserHasChanged, useChangesOfTheUser, useMe } from '../shared/services/me';
-import { listenToTheOtherTabs } from '../shared/services/otherTabs';
+import {
+  expectAnotherAddress,
+  showTheChange,
+  theUserHasChanged,
+  useChangesOfTheUser,
+  useMe,
+} from '../shared/services/me';
+import { listenToTheCorrectedAddress, listenToTheOtherTabs } from '../shared/services/otherTabs';
 import { failureKey } from '../shared/services/request';
 import { arrivedAfterTheSignOut, useSigningOut } from '../shared/services/session';
 import { EMAIL_CONFIRMATION_PATH, redirectFor } from './access';
@@ -44,6 +50,15 @@ export function AppLayout() {
   const changesOfTheUser = useChangesOfTheUser();
 
   useEffect(() => listenToTheOtherTabs(() => void theUserHasChanged(client)), [client]);
+  // The own address corrected in another tab: the profile shows the new one and the tab is not started anew.
+  useEffect(
+    () =>
+      listenToTheCorrectedAddress(() => {
+        expectAnotherAddress();
+        void showTheChange(client);
+      }),
+    [client],
+  );
 
   useEffect(() => {
     if (signingOut && forGuest) {

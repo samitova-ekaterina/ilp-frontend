@@ -1,49 +1,75 @@
 import { useEffect, useState } from 'react';
+import { create } from 'zustand';
+import type { OnceAtATime } from './oneAtATime';
 import type { Refusal } from './refusals';
+import { currentSession } from './request';
 
 const SECOND = 1000;
 
-type Shown = { refusal: Refusal; until: number | null };
+// Since: the moment of the answer, so that a form opened earlier does not count from its own older moment.
+type Pause = { refusal: Refusal; since: number; until: number; session: symbol };
+
+// A pause of the server belongs to the action and the user, not to the form: the form opened again still waits.
+const pauses = create<Partial<Record<OnceAtATime, Pause>>>(() => ({}));
 
 function secondsLeft(until: number, now: number): number {
   return Math.ceil((until - now) / SECOND);
 }
 
+// A pause the server has asked for, kept also when its form is no longer open to show it.
+export function rememberThePause(action: OnceAtATime, refusal: Refusal): void {
+  if (refusal.waitSeconds !== null) {
+    const since = Date.now();
+    pauses.setState({
+      [action]: {
+        refusal,
+        since,
+        until: since + refusal.waitSeconds * SECOND,
+        session: currentSession(),
+      },
+    });
+  }
+}
+
+export function forgetThePauses(): void {
+  pauses.setState({}, true);
+}
+
 // A refusal of a form stays until the next try; a pause is counted from the answer and ends by itself.
-export function useShownRefusal() {
-  const [shown, setShown] = useState<Shown | null>(null);
-  // The time of the last count, so that the shown number follows the clock; a pause sets it when it is shown.
-  const [now, setNow] = useState(0);
-  const until = shown?.until ?? null;
+export function useShownRefusal(action: OnceAtATime) {
+  const [refusal, setRefusal] = useState<Refusal | null>(null);
+  // The time of the last count, so that the shown number follows the clock.
+  const [counted, setNow] = useState(() => Date.now());
+  const kept = pauses((state) => state[action]);
+  const now = Math.max(counted, kept?.since ?? counted);
+  const pause =
+    kept?.session === currentSession() && secondsLeft(kept.until, now) > 0 ? kept : undefined;
+  const until = pause?.until ?? null;
 
   useEffect(() => {
     if (until === null) {
       return undefined;
     }
-    const timer = window.setInterval(() => {
-      const time = Date.now();
-      if (secondsLeft(until, time) <= 0) {
-        setShown(null);
-      } else {
-        setNow(time);
-      }
-    }, SECOND);
+    // At the end the pause is no longer taken: the count stops, and the next pause replaces it.
+    const timer = window.setInterval(() => setNow(Date.now()), SECOND);
     return () => window.clearInterval(timer);
   }, [until]);
 
   return {
     refusal:
-      shown &&
-      (until === null
-        ? shown.refusal
-        : { ...shown.refusal, waitSeconds: Math.max(1, secondsLeft(until, now)) }),
-    waiting: until !== null,
-    show: (refusal: Refusal) => {
-      const wait = refusal.waitSeconds;
-      const time = Date.now();
-      setNow(time);
-      setShown({ refusal, until: wait === null ? null : time + wait * SECOND });
+      pause === undefined
+        ? refusal
+        : { ...pause.refusal, waitSeconds: Math.max(1, secondsLeft(pause.until, now)) },
+    waiting: pause !== undefined,
+    show: (shown: Refusal) => {
+      const wait = shown.waitSeconds;
+      if (wait === null) {
+        setRefusal(shown);
+        return;
+      }
+      setRefusal(null);
+      rememberThePause(action, shown);
     },
-    clear: () => setShown(null),
+    clear: () => setRefusal(null),
   };
 }

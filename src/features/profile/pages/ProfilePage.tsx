@@ -17,6 +17,7 @@ import { useLanguages } from '../../../shared/services/languages';
 import { useLearningLinks } from '../../../shared/services/learningLinks';
 import { rolesOf, useMe } from '../../../shared/services/me';
 import { useSignOut } from '../../../shared/services/session';
+import { askOnce, useChoiceOnItsWay, useOnItsWay } from '../../../shared/services/oneAtATime';
 import { useGiveStatisticsConsent } from '../../../shared/services/statisticsConsent';
 import { PasswordForm } from '../components/PasswordForm';
 import {
@@ -35,14 +36,19 @@ import { isThePage } from '../../../shared/services/thePage';
 function StatisticsRow({ user }: { user: MeResponse }) {
   const { t } = useTranslation('profile');
   const consent = useGiveStatisticsConsent();
-  // The switch shows the new choice at once and goes back to the saved one when the server refuses.
-  const on = consent.isPending ? consent.variables : user.statisticsConsent;
+  // The switch shows the choice on its way, from here or from the question after 18, and the saved one after the answer.
+  const onItsWay = useChoiceOnItsWay('statistics-consent');
+  const on = onItsWay === null ? user.statisticsConsent : onItsWay.value === true;
   return (
     <SwitchRow
       label={t('rows.statistics')}
       on={on}
-      disabled={consent.isPending}
-      onChange={(given) => consent.mutate(given)}
+      disabled={onItsWay !== null}
+      onChange={(given) => {
+        if (askOnce('statistics-consent', given)) {
+          consent.mutate(given);
+        }
+      }}
     />
   );
 }
@@ -91,14 +97,20 @@ type RoleQuestionProps = {
 function RoleQuestion({ kind, start, onClose }: RoleQuestionProps) {
   const { t } = useTranslation(['profile', 'common']);
   const texts = kind === 'learning' ? 'learn' : 'teach';
+  const action = kind ?? 'teaching';
+  const onItsWay = useOnItsWay(action);
   return (
     <QuestionDialog
       open={kind !== null}
       question={t(`${texts}.title`)}
       consequence={t(`${texts}.text`)}
-      action={start.isPending ? t('common:busy.start') : t(`${texts}.confirm`)}
-      busy={start.isPending}
-      onConfirm={() => start.mutate(undefined, { onSuccess: onClose })}
+      action={onItsWay ? t('common:busy.start') : t(`${texts}.confirm`)}
+      busy={onItsWay}
+      onConfirm={() => {
+        if (askOnce(action)) {
+          start.mutate(undefined, { onSuccess: onClose });
+        }
+      }}
       onCancel={onClose}
     />
   );
@@ -109,6 +121,7 @@ export default function ProfilePage() {
   const me = useMe();
   const languages = useLanguages();
   const signOut = useSignOut();
+  const signingOut = useOnItsWay('sign-out');
   const startTeaching = useStartRole('teaching');
   const startLearning = useStartRole('learning');
   const [asking, setAsking] = useState<Kind | null>(null);
@@ -172,7 +185,15 @@ export default function ProfilePage() {
         onClose={() => setAsking(null)}
       />
       <MainActions>
-        <Button variant="secondary" disabled={signOut.isPending} onClick={() => signOut.mutate()}>
+        <Button
+          variant="secondary"
+          disabled={signingOut}
+          onClick={() => {
+            if (askOnce('sign-out')) {
+              signOut.mutate();
+            }
+          }}
+        >
           {t('rows.signOut')}
         </Button>
       </MainActions>

@@ -1,4 +1,4 @@
-import { act, render, screen, waitFor } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { http, HttpResponse } from 'msw';
 import { MemoryRouter } from 'react-router';
@@ -6,6 +6,7 @@ import { afterEach, expect, it, vi } from 'vitest';
 import type { Problem } from '../../../shared/models/api';
 import { silenceTheErrorLog } from '../../../shared/testing/log';
 import { anAnswerHeldBack } from '../../../shared/testing/heldAnswer';
+import { askOnce } from '../../../shared/services/oneAtATime';
 import { withRequests } from '../../../shared/testing/render';
 import { problem, server } from '../../../shared/testing/server';
 import ForgotPasswordPage from './ForgotPasswordPage';
@@ -62,6 +63,18 @@ it('says that the address is needed and sends nothing', async () => {
   await ask(user, '');
 
   expect(await screen.findByText('Enter an e-mail address')).toBeVisible();
+  expect(sent).toEqual([]);
+});
+
+it.each([
+  ['no @', 'anna.example.org', 'Enter an e-mail address'],
+  ['too many characters', `${'a'.repeat(250)}@example.org`, 'At most 254 characters'],
+])('does not send an address with %s and says why', async (_, address, why) => {
+  const user = openThePage();
+
+  await ask(user, address);
+
+  expect(await screen.findByText(why)).toBeVisible();
   expect(sent).toEqual([]);
 });
 
@@ -181,4 +194,19 @@ it('takes away the answer about the letter once the address in the field is anot
   await user.type(field, '{Backspace}');
 
   expect(screen.getByText(/If an account with this e-mail exists/)).toBeVisible();
+});
+
+it('keeps the page opened again closed while a letter asked for before is on its way, and asks for no other', async () => {
+  theServerAnswers(() => new HttpResponse(null, { status: 204 }));
+  askOnce('password-reset-letter');
+  const user = openThePage();
+
+  const button = await screen.findByRole('button', { name: 'Sending…' });
+  expect(button).toBeDisabled();
+  await user.type(screen.getByLabelText('E-mail'), 'anna@example.com');
+  await act(async () => {
+    fireEvent.submit(button.closest('form')!);
+  });
+
+  expect(sent).toEqual([]);
 });

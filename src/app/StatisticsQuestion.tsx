@@ -4,6 +4,7 @@ import { useTranslation } from 'react-i18next';
 import { QuestionDialog } from '../shared/components/QuestionDialog';
 import { SwitchRow } from '../shared/components/SwitchRow';
 import { useMe } from '../shared/services/me';
+import { askOnce, useOnItsWay } from '../shared/services/oneAtATime';
 import { useGiveStatisticsConsent } from '../shared/services/statisticsConsent';
 
 // Kept with the data of the user, so Cancel holds until the user signs out and asks again at the next sign-in.
@@ -16,6 +17,8 @@ export function StatisticsQuestion() {
   const me = useMe();
   const putOff = useQuery({ queryKey: PUT_OFF_KEY, queryFn: () => false, staleTime: Infinity });
   const consent = useGiveStatisticsConsent();
+  // The switch of the profile sends the same choice: while either is on its way, the other waits.
+  const onItsWay = useOnItsWay('statistics-consent');
   const [on, setOn] = useState(false);
   const open = me.data?.statisticsConsentQuestionPending === true && putOff.data === false;
   return (
@@ -23,17 +26,16 @@ export function StatisticsQuestion() {
       open={open}
       question={t('statisticsQuestion.title')}
       consequence={t('statisticsQuestion.text')}
-      action={consent.isPending ? t('common:busy.save') : t('common:save')}
-      busy={consent.isPending}
-      onConfirm={() => consent.mutate(on)}
+      action={onItsWay ? t('common:busy.save') : t('common:save')}
+      busy={onItsWay}
+      onConfirm={() => {
+        if (askOnce('statistics-consent', on)) {
+          consent.mutate(on);
+        }
+      }}
       onCancel={() => client.setQueryData(PUT_OFF_KEY, true)}
     >
-      <SwitchRow
-        label={t('rows.statistics')}
-        on={on}
-        disabled={consent.isPending}
-        onChange={setOn}
-      />
+      <SwitchRow label={t('rows.statistics')} on={on} disabled={onItsWay} onChange={setOn} />
     </QuestionDialog>
   );
 }

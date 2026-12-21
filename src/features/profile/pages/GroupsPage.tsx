@@ -48,6 +48,9 @@ export default function GroupsPage() {
         teacher: link.teacherName,
       })),
     );
+  // A group gone from the list, left already or removed by the teacher, has no question about leaving it.
+  const asking =
+    leaving !== null && groups.some(({ group }) => group.id === leaving.id) ? leaving : null;
   return (
     <>
       <BackToTheProfile />
@@ -75,16 +78,16 @@ export default function GroupsPage() {
         </SettingsList>
       )}
       <QuestionDialog
-        open={leaving !== null}
+        open={asking !== null}
         question={t('leave.title')}
-        subject={leaving?.name}
+        subject={asking?.name}
         consequence={t('leave.text')}
         action={leavingAsked ? t('common:busy.leave') : t('leave.confirm')}
         variant="danger"
         busy={leavingOnItsWay}
         onConfirm={() => {
-          if (leaving !== null && askOnce('leaving-a-group')) {
-            const id = leaving.id;
+          if (asking !== null && askOnce('leaving-a-group')) {
+            const id = asking.id;
             leave.mutate(id, {
               onSuccess: () => setLeaving((asked) => (asked?.id === id ? null : asked)),
             });

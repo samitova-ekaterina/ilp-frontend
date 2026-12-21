@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { closeTheWindow, openTheWindow } from './toastHost';
 import { DONE_SHOWN_MS, useToasts } from './toasts';
 
 function messages(): string[] {
@@ -249,4 +250,144 @@ it('keeps one message when the same one comes again from the same window', () =>
   useToasts.getState().showDone('Saved.', window);
 
   expect(useToasts.getState().toasts).toHaveLength(2);
+});
+
+describe('a message about a done action behind an open window', () => {
+  beforeEach(() => {
+    vi.useFakeTimers();
+  });
+
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  it('counts its five seconds from the moment the window closes', () => {
+    const window = openTheWindow(document.createElement('dialog'));
+    useToasts.getState().showDone('You left the group.');
+
+    vi.advanceTimersByTime(DONE_SHOWN_MS * 2);
+    const behindTheWindow = messages();
+    closeTheWindow(window);
+    vi.advanceTimersByTime(DONE_SHOWN_MS - 1);
+    const shownSince = messages();
+    vi.advanceTimersByTime(1);
+
+    expect(behindTheWindow).toEqual(['You left the group.']);
+    expect(shownSince).toEqual(['You left the group.']);
+    expect(messages()).toEqual([]);
+  });
+
+  it('of its own window counts at once', () => {
+    const window = openTheWindow(document.createElement('dialog'));
+    useToasts.getState().showDone('You can teach now.', window);
+
+    vi.advanceTimersByTime(DONE_SHOWN_MS);
+
+    expect(messages()).toEqual([]);
+    closeTheWindow(window);
+  });
+
+  it('of a lower window counts from when the window over it closes', () => {
+    const lower = openTheWindow(document.createElement('dialog'));
+    const upper = openTheWindow(document.createElement('dialog'));
+    useToasts.getState().showDone('Letter sent.', lower);
+    useToasts.getState().show('errors.network');
+
+    vi.advanceTimersByTime(DONE_SHOWN_MS);
+    const underTheUpper = messages();
+    closeTheWindow(upper);
+    vi.advanceTimersByTime(DONE_SHOWN_MS);
+
+    expect(underTheUpper).toEqual(['Letter sent.', 'errors.network']);
+    expect(messages()).toEqual(['errors.network']);
+    closeTheWindow(lower);
+  });
+
+  it('of a window closed already counts at once on the page', () => {
+    const window = openTheWindow(document.createElement('dialog'));
+    closeTheWindow(window);
+
+    useToasts.getState().showDone('You left the group.', window);
+    vi.advanceTimersByTime(DONE_SHOWN_MS);
+
+    expect(messages()).toEqual([]);
+  });
+
+  it('on the page waits while a second window opens over the first and closes', () => {
+    const first = openTheWindow(document.createElement('dialog'));
+    useToasts.getState().showDone('Saved.');
+    closeTheWindow(openTheWindow(document.createElement('dialog')));
+
+    vi.advanceTimersByTime(DONE_SHOWN_MS * 2);
+    const behindTheWindow = messages();
+    closeTheWindow(first);
+    vi.advanceTimersByTime(DONE_SHOWN_MS);
+
+    expect(behindTheWindow).toEqual(['Saved.']);
+    expect(messages()).toEqual([]);
+  });
+
+  it('seen already keeps one count when a window opens and closes, and shown again counts anew', () => {
+    useToasts.getState().showDone('Saved.');
+    vi.advanceTimersByTime(1000);
+    closeTheWindow(openTheWindow(document.createElement('dialog')));
+    vi.advanceTimersByTime(3000);
+
+    useToasts.getState().showDone('Saved.');
+    vi.advanceTimersByTime(DONE_SHOWN_MS - 1);
+    const beforeTheEnd = messages();
+    vi.advanceTimersByTime(1);
+
+    expect(beforeTheEnd).toEqual(['Saved.']);
+    expect(messages()).toEqual([]);
+  });
+
+  it('counted since its window closed counts anew when shown again', () => {
+    const window = openTheWindow(document.createElement('dialog'));
+    useToasts.getState().showDone('Saved.');
+    closeTheWindow(window);
+    vi.advanceTimersByTime(3000);
+
+    useToasts.getState().showDone('Saved.');
+    vi.advanceTimersByTime(DONE_SHOWN_MS - 1);
+    const beforeTheEnd = messages();
+    vi.advanceTimersByTime(1);
+
+    expect(beforeTheEnd).toEqual(['Saved.']);
+    expect(messages()).toEqual([]);
+  });
+
+  it('counted since its window closed keeps its own count when the user closes another message', () => {
+    const window = openTheWindow(document.createElement('dialog'));
+    useToasts.getState().showDone('You can teach now.', window);
+    useToasts.getState().showDone('Saved.');
+    closeTheWindow(window);
+    const [ofTheWindow] = useToasts.getState().toasts;
+
+    useToasts.getState().dismiss(ofTheWindow.id);
+    vi.advanceTimersByTime(DONE_SHOWN_MS);
+
+    expect(messages()).toEqual([]);
+  });
+
+  it('leaves an error on the screen when a window opens and closes', () => {
+    useToasts.getState().show('errors.network');
+
+    closeTheWindow(openTheWindow(document.createElement('dialog')));
+    vi.advanceTimersByTime(DONE_SHOWN_MS * 2);
+
+    expect(messages()).toEqual(['errors.network']);
+  });
+
+  it('closed by the user before the window closes leaves no count behind', () => {
+    const window = openTheWindow(document.createElement('dialog'));
+    useToasts.getState().showDone('Saved.');
+    const [toast] = useToasts.getState().toasts;
+
+    useToasts.getState().dismiss(toast.id);
+    closeTheWindow(window);
+
+    expect(messages()).toEqual([]);
+    expect(vi.getTimerCount()).toBe(0);
+  });
 });

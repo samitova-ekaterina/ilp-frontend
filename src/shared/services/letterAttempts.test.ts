@@ -1,5 +1,5 @@
 import { act, renderHook } from '@testing-library/react';
-import { expect, it } from 'vitest';
+import { beforeEach, expect, it } from 'vitest';
 import {
   endTheAttempt,
   failTheAttempt,
@@ -8,6 +8,11 @@ import {
   useLastAttempt,
 } from './letterAttempts';
 import { AnswerOfAnEarlierSession, startAnotherSession } from './request';
+
+// The link of every test is opened in this entry of the history, unless the test opens it elsewhere.
+beforeEach(() => {
+  window.history.replaceState({ key: 'the-page' }, '');
+});
 
 function theLast(place = 'the-page') {
   return renderHook(() => ({
@@ -29,10 +34,20 @@ it('shows an attempt on its way, then its result, for its own action only', () =
   act(() => {
     attempt = startAnAttempt('password-reset');
   });
-  expect(result.current.reset).toEqual({ state: 'pending', failure: null, sameSession: true });
-  act(() => endTheAttempt('password-reset', attempt));
+  expect(result.current.reset).toEqual({
+    state: 'pending',
+    failure: null,
+    signedIn: null,
+    sameSession: true,
+  });
+  act(() => endTheAttempt('password-reset', attempt, true));
 
-  expect(result.current.reset).toEqual({ state: 'done', failure: null, sameSession: true });
+  expect(result.current.reset).toEqual({
+    state: 'done',
+    failure: null,
+    signedIn: true,
+    sameSession: true,
+  });
   expect(result.current.confirmation).toBeNull();
 });
 
@@ -48,6 +63,7 @@ it('keeps the refusal of a failed attempt', () => {
   expect(result.current.confirmation).toEqual({
     state: 'failed',
     failure: refusal,
+    signedIn: null,
     sameSession: true,
   });
 });
@@ -76,8 +92,7 @@ it('changes nothing when an earlier attempt ends after a later one has started',
   expect(result.current.confirmation?.state).toBe('pending');
 });
 
-it('shows the attempt of another session only in the entry of the history it was made in', () => {
-  window.history.replaceState({ key: 'the-page' }, '');
+it('shows an attempt only in the entry of the history it was made in, in any session', () => {
   act(() => {
     startAnAttempt('email-confirmation');
   });
@@ -89,6 +104,7 @@ it('shows the attempt of another session only in the entry of the history it was
   expect(samePlace.result.current.confirmation).toEqual({
     state: 'pending',
     failure: null,
+    signedIn: null,
     sameSession: false,
   });
   expect(otherPlace.result.current.confirmation).toBeNull();
@@ -125,7 +141,12 @@ it('changes nothing when an earlier attempt fails after a later one has started'
     failTheAttempt('password-reset', earlier, new Error('The link has expired.'));
   });
 
-  expect(result.current.reset).toEqual({ state: 'pending', failure: null, sameSession: true });
+  expect(result.current.reset).toEqual({
+    state: 'pending',
+    failure: null,
+    signedIn: null,
+    sameSession: true,
+  });
 });
 
 it('changes nothing when an attempt ends or fails after all attempts were forgotten', () => {
@@ -139,4 +160,14 @@ it('changes nothing when an attempt ends or fails after all attempts were forgot
   });
 
   expect(result.current.reset).toBeNull();
+});
+
+it('shows nothing in another entry of the history of the same session', () => {
+  act(() => {
+    const attempt = startAnAttempt('password-reset');
+    endTheAttempt('password-reset', attempt);
+  });
+
+  expect(theLast('the-entry-of-an-earlier-link').result.current.reset).toBeNull();
+  expect(theLast().result.current.reset?.signedIn).toBeNull();
 });

@@ -58,7 +58,7 @@ export function useSignIn() {
         );
         return aSessionHasOpened(client, 'sign-in');
       },
-      { resultKeptAfterAChange: true },
+      { resultKeptAfterAChange: true, action: 'sign-in' },
     ),
     meta: { refusalShownByForm: true },
   });
@@ -88,7 +88,7 @@ export function useSignOut() {
           { method: 'DELETE' },
           { ...asked, keptAfterAChange: true },
         ),
-      { resultKeptAfterAChange: true },
+      { resultKeptAfterAChange: true, action: 'sign-out' },
     ),
     onSuccess: () => {
       signingOut.setState({ leaving: true });

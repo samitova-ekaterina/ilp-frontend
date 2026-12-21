@@ -1,5 +1,6 @@
 import {
   isCancelledError,
+  onlineManager,
   type QueryClient,
   type QueryFunctionContext,
   queryOptions,
@@ -33,6 +34,20 @@ function forgetTheEndOfTheSession(): void {
 // Only these whole keys stay: the answer "who am I", set to nobody, and the list of languages, the same for everyone.
 const KEPT_FOR_THE_NEXT_USER = new Set([ME_KEY, LANGUAGES_KEY].map((key) => JSON.stringify(key)));
 
+// The own address just corrected: the next answer with it names the same user, not another one.
+// Corrected in another tab, the new address is not known here: the next answer with any address is taken.
+const ANY_ADDRESS = Symbol('any address');
+let expected: string | typeof ANY_ADDRESS | null = null;
+
+// The server keeps an address without spaces around and in lower case: the answer names it so.
+export function expectTheAddress(email: string): void {
+  expected = email.trim().toLowerCase();
+}
+
+export function expectAnotherAddress(): void {
+  expected = ANY_ADDRESS;
+}
+
 // Each change of the user opens the page anew: a form keeps nothing typed or chosen for the user before.
 const changes = create<{ count: number }>(() => ({ count: 0 }));
 
@@ -43,8 +58,12 @@ export function useChangesOfTheUser(): number {
 // What was received or sent for one user must not reach the next one on the same tab.
 function forgetWhatWasReceivedAndSent(client: QueryClient): void {
   changes.setState((state) => ({ count: state.count + 1 }));
-  // A message of the user before speaks of what is no longer on the screen.
+  // A message of the user before speaks of what is no longer on the screen; no connection is still news.
   useToasts.getState().clear();
+  if (!onlineManager.isOnline()) {
+    useToasts.getState().show('errors.network');
+  }
+  expected = null;
   client.removeQueries({
     predicate: (query) => !KEPT_FOR_THE_NEXT_USER.has(JSON.stringify(query.queryKey)),
   });
@@ -79,16 +98,38 @@ export function forgetTheUser(
   client.setQueryData(ME_KEY, null);
 }
 
+// Every answer "who am I" counts in the order it was asked: an answer asked earlier does not replace a later one.
+let asked = 0;
+
+// The answer names another user than the one shown: the tab forgets the user before, then shows the new one.
+// A user known before is compared by the address; the own address corrected in this tab is expected.
+function takeTheUser(client: QueryClient, me: MeResponse): void {
+  const known = client.getQueryData<MeResponse | null>(ME_KEY);
+  if (expected === ANY_ADDRESS || me.email === expected) {
+    expected = null;
+    return;
+  }
+  if (known && known.email !== me.email) {
+    startAnotherSession();
+    forgetWhatWasReceivedAndSent(client);
+  }
+}
+
 type Question = Pick<QueryFunctionContext, 'client' | 'signal'>;
 
 // The answer "nobody has signed in" is a state of the application, not a failure of the request.
+// An answer no longer waited for, as one asked before a change, does nothing at all.
 export async function fetchMe({ client, signal }: Question): Promise<MeResponse | null> {
-  let me: MeResponse | null;
+  asked += 1;
+  let me: MeResponse;
   try {
     me = await request<MeResponse>('/api/v1/users/me');
   } catch (error) {
+    if (signal.aborted) {
+      throw error;
+    }
     // The user has changed while the question was on its way: it is asked again, of the session there is now.
-    if (!signal.aborted && isAnswerOfAnEarlierSession(error)) {
+    if (isAnswerOfAnEarlierSession(error)) {
       return fetchMe({ client, signal });
     }
     if (isApiError(error) && error.status === UNAUTHORIZED) {
@@ -97,11 +138,13 @@ export async function fetchMe({ client, signal }: Question): Promise<MeResponse 
     }
     throw error;
   }
-  // Someone has signed in: neither the end of the earlier session nor a result still unknown is news any more.
-  if (me !== null) {
-    forgetTheEndOfTheSession();
-    rememberTheAcceptedAction(null);
+  if (signal.aborted) {
+    return me;
   }
+  // Someone has signed in: neither the end of the earlier session nor a result still unknown is news any more.
+  takeTheUser(client, me);
+  forgetTheEndOfTheSession();
+  rememberTheAcceptedAction(null);
   return me;
 }
 
@@ -138,16 +181,24 @@ export async function askWhetherStillSignedIn(
   client: QueryClient,
 ): Promise<MeResponse | null | undefined> {
   await client.cancelQueries({ queryKey: ME_KEY });
+  asked += 1;
+  const mine = asked;
   try {
     const me = await request<MeResponse>('/api/v1/users/me');
-    client.setQueryData(ME_KEY, me);
+    // A later answer, asked after a change made meanwhile, is newer: this one only tells the result of the link.
+    if (asked === mine) {
+      takeTheUser(client, me);
+      client.setQueryData(ME_KEY, me);
+    }
     return me;
   } catch (error) {
-    if (isApiError(error) && error.status === UNAUTHORIZED) {
-      forgetTheUser(client, { tellThatTheSessionEnded: false });
-      return null;
+    if (!isApiError(error) || error.status !== UNAUTHORIZED) {
+      return undefined;
     }
-    return undefined;
+    if (asked === mine) {
+      forgetTheUser(client, { tellThatTheSessionEnded: false });
+    }
+    return null;
   }
 }
 

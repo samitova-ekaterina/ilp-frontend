@@ -18,24 +18,30 @@ import { SIGN_IN_PATH } from '../../../shared/services/session';
 import styles from './AuthForm.module.css';
 
 const ALREADY_CONFIRMED = 'user.email-already-confirmed';
+const LINK_USED = 'auth.link-used';
 const BAD_REQUEST = 400;
 
+type Reason = { text: string; done: boolean };
+
 // The server answers a link of an address confirmed already as a used link: the state of the user tells which it is.
-function useReason(error: unknown, confirmed: boolean | undefined): string | null {
+// An expired or unknown link is refused for its own reason, also for a user whose address is confirmed.
+function useReason(error: unknown, confirmed: boolean | undefined): Reason | null {
   const { t, i18n } = useTranslation('auth');
   const common = i18n.getFixedT(null, 'common');
   // No answer or a failure of the server is no fault of the link: the common handler tells it.
   if (!isApiError(error) || !isShownByTheForm(error)) {
     return null;
   }
-  if (confirmed === true) {
-    return refusalText({ code: ALREADY_CONFIRMED, waitSeconds: null }, common, i18n.language);
-  }
   // The value is the only field of the request: a refusal of the request is a refusal of the link.
   if (error.status === BAD_REQUEST) {
-    return t('fields.value.unknown');
+    return { text: t('fields.value.unknown'), done: false };
   }
-  return refusalText(refusalOf(error) ?? { code: null, waitSeconds: null }, common, i18n.language);
+  const refusal = refusalOf(error) ?? { code: null, waitSeconds: null };
+  if (confirmed === true && refusal.code === LINK_USED) {
+    const text = refusalText({ code: ALREADY_CONFIRMED, waitSeconds: null }, common, i18n.language);
+    return { text, done: true };
+  }
+  return { text: refusalText(refusal, common, i18n.language), done: false };
 }
 
 // After a change of the user meanwhile the result names only the address of the letter, not the user's own.
@@ -108,7 +114,7 @@ function Confirmation({ value }: { value: string }) {
     return <Confirmed sameSession={last?.sameSession ?? true} />;
   }
   if (confirm.isError && reason !== null) {
-    return <Refused reason={reason} done={user?.emailConfirmed === true} />;
+    return <Refused reason={reason.text} done={reason.done} />;
   }
   if (confirm.isError) {
     // No answer or a failure of the server, told above the page: the same link is tried again.
@@ -133,7 +139,7 @@ function LastLink({ failure, sameSession }: { failure: unknown; sameSession: boo
   return reason === null ? (
     <p className={styles.text}>{t('link.missing')}</p>
   ) : (
-    <Refused reason={reason} done={confirmed === true} />
+    <Refused reason={reason.text} done={reason.done} />
   );
 }
 

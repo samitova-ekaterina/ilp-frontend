@@ -2,6 +2,7 @@ import { MutationCache, QueryCache, QueryClient } from '@tanstack/react-query';
 import { logError } from '../shared/services/logger';
 import { isShownByTheForm } from '../shared/services/formRefusals';
 import { forgetTheUser, SESSION_ENDED } from '../shared/services/me';
+import { isActionTakenBack } from '../shared/services/oneAtATime';
 import { refusalOf } from '../shared/services/refusals';
 import {
   type ApiError,
@@ -56,8 +57,9 @@ function report(
   toldThere: (error: ApiError) => boolean,
   window: symbol | null = null,
 ): void {
-  // Neither a failure nor a success asked by the earlier user is told to the user there is now.
-  if (isAnswerOfAnEarlierSession(error)) {
+  // Neither a failure nor a success asked by the earlier user is told to the user there is now,
+  // and an action taken back before it was sent has nothing to tell.
+  if (isAnswerOfAnEarlierSession(error) || isActionTakenBack(error)) {
     return;
   }
   if (!isApiError(error)) {

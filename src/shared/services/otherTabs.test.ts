@@ -1,6 +1,10 @@
 import { afterEach, expect, it, vi } from 'vitest';
 import {
+  ADDRESS_CORRECTED,
+  ADDRESS_CORRECTED_KEY,
   actOnAChangeOfTheUser,
+  listenToTheCorrectedAddress,
+  tellTheCorrectedAddress,
   canHearTheOtherTabs,
   listenToTheOtherTabs,
   tellTheOtherTabs,
@@ -161,4 +165,41 @@ it('acts on a change found by the tab itself as on a message, for every listener
   expect(first).toHaveBeenCalledOnce();
   expect(second).not.toHaveBeenCalled();
   stopFirst();
+});
+
+it('tells the other tabs that the own address was corrected, apart from a change of the user', async () => {
+  const heard = heardByAnotherTab();
+  const onChange = vi.fn();
+  const stopTheChange = listenToTheOtherTabs(onChange);
+  const onCorrected = vi.fn();
+  const stop = listenToTheCorrectedAddress(onCorrected);
+
+  tellTheCorrectedAddress();
+  anotherTab.postMessage(ADDRESS_CORRECTED);
+
+  await expect(heard).resolves.toBe(ADDRESS_CORRECTED);
+  await vi.waitFor(() => expect(onCorrected).toHaveBeenCalledOnce());
+  expect(onChange).not.toHaveBeenCalled();
+  stop();
+  stopTheChange();
+});
+
+it('tells and hears the corrected address through the storage under a key of its own', async () => {
+  vi.stubGlobal('BroadcastChannel', undefined);
+  const withoutTheChannel = await import('./otherTabs');
+  const onChange = vi.fn();
+  const stopTheChange = withoutTheChannel.listenToTheOtherTabs(onChange);
+  const onCorrected = vi.fn();
+  const stop = withoutTheChannel.listenToTheCorrectedAddress(onCorrected);
+
+  withoutTheChannel.tellTheCorrectedAddress();
+  window.dispatchEvent(new StorageEvent('storage', { key: ADDRESS_CORRECTED_KEY, newValue: 'x' }));
+
+  expect(ADDRESS_CORRECTED_KEY).toBe('ilp.address-corrected');
+  expect(ADDRESS_CORRECTED).toBe('address-corrected');
+  expect(localStorage.getItem(ADDRESS_CORRECTED_KEY)).toMatch(/^[0-9a-f-]{36}$/);
+  expect(onCorrected).toHaveBeenCalledOnce();
+  expect(onChange).not.toHaveBeenCalled();
+  stop();
+  stopTheChange();
 });

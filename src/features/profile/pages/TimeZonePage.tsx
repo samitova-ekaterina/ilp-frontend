@@ -8,6 +8,7 @@ import { ChangeScreen } from '../components/ChangeScreen';
 import styles from '../components/ChangeScreen.module.css';
 import { useClosedWhileSending } from '../../../shared/services/closedWhileSending';
 import { useChangeProfile } from '../services/profile';
+import { askOnce, useOnItsWay } from '../../../shared/services/oneAtATime';
 import { useRefusalLine } from '../services/refusalLine';
 import { useBackToTheProfile } from '../services/saved';
 import { timeZonesWith } from '../services/timeZones';
@@ -17,7 +18,8 @@ type Values = { timeZone: string };
 export default function TimeZonePage() {
   const { t } = useTranslation('profile');
   const me = useMe();
-  const change = useChangeProfile();
+  const change = useChangeProfile('time-zone');
+  const onItsWay = useOnItsWay('time-zone');
   const back = useBackToTheProfile();
   const saved = me.data?.timeZone ?? '';
   const {
@@ -29,10 +31,13 @@ export default function TimeZonePage() {
     values: { timeZone: saved },
     resetOptions: { keepDirtyValues: true },
   });
-  const refusal = useRefusalLine(setError, ['timeZone']);
+  const refusal = useRefusalLine(setError, ['timeZone'], 'time-zone');
   const fields = useClosedWhileSending();
 
   const send = handleSubmit((values) => {
+    if (!askOnce('time-zone')) {
+      return;
+    }
     refusal.clear();
     fields.close();
     change.mutate(values, {
@@ -52,7 +57,7 @@ export default function TimeZonePage() {
   return (
     <ChangeScreen
       title={t('rows.timeZone')}
-      busy={change.isPending}
+      busy={change.isPending || onItsWay}
       closed={fields.closed}
       waiting={refusal.waiting}
       onSubmit={(event) => void send(event)}

@@ -1,5 +1,6 @@
 import { create } from 'zustand';
 import type { Refusal } from './refusals';
+import { useToastHost } from './toastHost';
 
 export type ToastMessage = 'errors.network' | 'errors.server' | 'errors.unexpected';
 
@@ -14,11 +15,12 @@ type ErrorToast = {
 };
 
 // The timer stays with its message, so removing the message stops its count too.
+// A message behind an open window has no timer yet: its time is counted from when it can be seen.
 type DoneToast = {
   id: string;
   kind: 'done';
   text: string;
-  timer: ReturnType<typeof setTimeout>;
+  timer: ReturnType<typeof setTimeout> | null;
   // A message of a success has no reason of a refusal.
   refusal?: never;
   window: symbol | null;
@@ -40,8 +42,14 @@ type ToastState = {
 
 function stopTimerOf(toast: Toast | undefined) {
   if (toast?.kind === 'done') {
-    clearTimeout(toast.timer);
+    clearTimeout(toast.timer ?? undefined);
   }
+}
+
+// A message is seen in the upper window it was started in, or on the page when no window is open.
+function isSeen(window: symbol | null): boolean {
+  const opening = useToastHost.getState().opening;
+  return opening === null || opening === window;
 }
 
 export const useToasts = create<ToastState>()((set, get) => ({
@@ -73,7 +81,7 @@ export const useToasts = create<ToastState>()((set, get) => ({
     // The same text again keeps its one message and starts the count of its time again.
     stopTimerOf(shown);
     const id = shown?.id ?? crypto.randomUUID();
-    const timer = setTimeout(() => get().dismiss(id), DONE_SHOWN_MS);
+    const timer = isSeen(window) ? setTimeout(() => get().dismiss(id), DONE_SHOWN_MS) : null;
     set((state) => ({
       toasts: shown
         ? state.toasts.map((toast) => (toast.id === id ? { ...toast, timer } : toast))
@@ -93,3 +101,18 @@ export const useToasts = create<ToastState>()((set, get) => ({
     set({ toasts: [] });
   },
 }));
+
+// A window has closed or opened: a message that can be seen now starts the count of its time.
+useToastHost.subscribe(() => {
+  const { toasts, dismiss } = useToasts.getState();
+  toasts.forEach((waiting) => {
+    if (waiting.kind === 'done' && waiting.timer === null && isSeen(waiting.window)) {
+      const timer = setTimeout(() => dismiss(waiting.id), DONE_SHOWN_MS);
+      useToasts.setState((state) => ({
+        toasts: state.toasts.map((toast) =>
+          toast.id === waiting.id ? { ...toast, timer } : toast,
+        ),
+      }));
+    }
+  });
+});
