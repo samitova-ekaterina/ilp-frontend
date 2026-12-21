@@ -10,6 +10,7 @@ import { TextButton } from '../../../shared/components/TextButton';
 import type { LinkGroupResponse } from '../../../shared/models/api';
 import { useLanguages } from '../../../shared/services/languages';
 import { useLearningLinks } from '../../../shared/services/learningLinks';
+import { askOnce, useOnItsWay } from '../../../shared/services/oneAtATime';
 import { failureKey } from '../../../shared/services/request';
 import { BackToTheProfile } from '../components/ChangeScreen';
 import { useLeaveGroup } from '../services/profile';
@@ -21,6 +22,8 @@ export default function GroupsPage() {
   const links = useLearningLinks();
   const languages = useLanguages();
   const leave = useLeaveGroup();
+  // One group is left at a time, also when the page was left and opened again meanwhile.
+  const leavingOnItsWay = useOnItsWay('leaving-a-group');
   const [leaving, setLeaving] = useState<LinkGroupResponse | null>(null);
   // The answer about one group waits and closes only the question about that group.
   const leavingAsked = leave.isPending && leaving !== null && leave.variables === leaving.id;
@@ -63,7 +66,10 @@ export default function GroupsPage() {
                   {teacher === null ? language : t('groups.line', { language, teacher })}
                 </span>
               </div>
-              <TextButton onClick={() => setLeaving(group)}>{t('groups.leave')}</TextButton>
+              {/* While one group is being left, no question about another one opens over its answer. */}
+              <TextButton disabled={leavingOnItsWay} onClick={() => setLeaving(group)}>
+                {t('groups.leave')}
+              </TextButton>
             </div>
           ))}
         </SettingsList>
@@ -75,9 +81,9 @@ export default function GroupsPage() {
         consequence={t('leave.text')}
         action={leavingAsked ? t('common:busy.leave') : t('leave.confirm')}
         variant="danger"
-        busy={leave.isPending}
+        busy={leavingOnItsWay}
         onConfirm={() => {
-          if (leaving !== null) {
+          if (leaving !== null && askOnce('leaving-a-group')) {
             const id = leaving.id;
             leave.mutate(id, {
               onSuccess: () => setLeaving((asked) => (asked?.id === id ? null : asked)),

@@ -4,16 +4,15 @@ import { useTranslation } from 'react-i18next';
 import { refusalText } from '../services/refusals';
 import { useToasts } from '../services/toasts';
 import styles from './ToastList.module.css';
-import { useToastHost } from './toastHost';
+import { useToastHost } from '../services/toastHost';
 
-export function ToastList() {
+type Shown = ReturnType<typeof useToasts.getState>['toasts'];
+
+function Regions({ toasts }: { toasts: Shown }) {
   const { t, i18n } = useTranslation();
-  const toasts = useToasts((state) => state.toasts);
   const dismiss = useToasts((state) => state.dismiss);
-  const host = useToastHost((state) => state.host);
-  // Both regions stand on the page before any message, so a screen reader announces what appears in them.
-  const list = (
-    <section aria-label={t('toasts.label')} className={styles.list}>
+  return (
+    <>
       <div role="alert" className={styles.region}>
         {toasts.map((toast) =>
           toast.kind === 'error' ? (
@@ -42,7 +41,31 @@ export function ToastList() {
           ) : null,
         )}
       </div>
-    </section>
+    </>
   );
-  return host === null ? list : createPortal(list, host);
+}
+
+export function ToastList() {
+  const { t } = useTranslation();
+  const toasts = useToasts((state) => state.toasts);
+  const { host, opening } = useToastHost();
+  // A message of an action of the open window stands in it; any other message waits on the page behind it.
+  const ofTheWindow = opening === null ? [] : toasts.filter((toast) => toast.window === opening);
+  const ofThePage = toasts.filter((toast) => !ofTheWindow.includes(toast));
+  // Both regions stand on the page before any message, so a screen reader announces what appears in them.
+  return (
+    <>
+      <section aria-label={t('toasts.label')} className={styles.list}>
+        <Regions toasts={ofThePage} />
+      </section>
+      {host === null
+        ? null
+        : createPortal(
+            <div className={styles.list}>
+              <Regions toasts={ofTheWindow} />
+            </div>,
+            host,
+          )}
+    </>
+  );
 }

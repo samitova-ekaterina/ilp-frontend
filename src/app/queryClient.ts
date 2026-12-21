@@ -10,6 +10,7 @@ import {
   isApiError,
   NETWORK_FAILURE,
 } from '../shared/services/request';
+import { windowOf } from '../shared/services/toastHost';
 import { useToasts } from '../shared/services/toasts';
 
 const UNAUTHORIZED = 401;
@@ -30,13 +31,13 @@ function isWorthAnotherAttempt(error: unknown): boolean {
   );
 }
 
-function tell(error: ApiError, shownByThePage: boolean): void {
+function tell(error: ApiError, shownByThePage: boolean, window: symbol | null): void {
   const { show } = useToasts.getState();
   const key = failureKey(error);
   if (key !== 'errors.unexpected') {
-    show(key);
+    show(key, undefined, window);
   } else if (!shownByThePage || !isShownInPlaceOfThePage(error)) {
-    show(key, refusalOf(error) ?? undefined);
+    show(key, refusalOf(error) ?? undefined, window);
   }
 }
 
@@ -53,6 +54,7 @@ function report(
   error: unknown,
   shownByThePage: boolean,
   toldThere: (error: ApiError) => boolean,
+  window: symbol | null = null,
 ): void {
   // Neither a failure nor a success asked by the earlier user is told to the user there is now.
   if (isAnswerOfAnEarlierSession(error)) {
@@ -60,7 +62,7 @@ function report(
   }
   if (!isApiError(error)) {
     logError('A request failed before its answer could be used', error);
-    useToasts.getState().show('errors.unexpected');
+    useToasts.getState().show('errors.unexpected', undefined, window);
     return;
   }
   logError('A request failed', error, {
@@ -76,7 +78,7 @@ function report(
   if (toldThere(error)) {
     return;
   }
-  tell(error, shownByThePage);
+  tell(error, shownByThePage, window);
 }
 
 export const queryClient = new QueryClient({
@@ -85,11 +87,12 @@ export const queryClient = new QueryClient({
       report(error, true, () => query.meta?.failureShownByThePage === true),
   }),
   mutationCache: new MutationCache({
-    onError: (error, _variables, _result, mutation) =>
+    onError: (error, _variables, _result, mutation, context) =>
       report(
         error,
         false,
         (refused) => mutation.meta?.refusalShownByForm === true && isShownByTheForm(refused),
+        windowOf(context),
       ),
   }),
   defaultOptions: {

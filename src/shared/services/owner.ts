@@ -7,14 +7,18 @@ import { useEffect } from 'react';
 import type { MeResponse } from '../models/api';
 import { ME_KEY } from './me';
 import { canHearTheOtherTabs, actOnAChangeOfTheUser } from './otherTabs';
-import { AnswerOfAnEarlierSession, currentSession, request } from './request';
+import { AnswerOfAnEarlierSession, type Asked, currentSession, request } from './request';
+import { rememberTheWindowOf } from './toastHost';
 
 // The session in which the user pressed the button, kept with the action also while it waits for the network.
 const owners = new WeakMap<MutationFunctionContext, symbol>();
 
+// What an action gives each of its requests: whose it is and the check before each change is sent.
+export type Owner = Required<Pick<Asked, 'owner' | 'beforeSending'>>;
+
 type Run<TData, TVariables> = (
   variables: TVariables,
-  owner: symbol,
+  owner: Owner,
   client: QueryClient,
 ) => Promise<TData>;
 
@@ -23,17 +27,21 @@ type Settings = {
   resultKeptAfterAChange?: boolean;
 };
 
-// A tab that cannot hear of a change asks who is signed in before it changes anything of the user it knows.
-async function sameUserAsBefore(client: QueryClient, owner: symbol): Promise<void> {
+// A tab that cannot hear of a change asks who is signed in before each change it sends for the user it knows.
+async function sameUserAsBefore(client: QueryClient): Promise<void> {
   const known = client.getQueryData<MeResponse | null>(ME_KEY);
   if (canHearTheOtherTabs() || !known) {
     return;
   }
-  const now = await request<MeResponse>('/api/v1/users/me', undefined, { owner });
+  const now = await request<MeResponse>('/api/v1/users/me');
   if (now.email !== known.email) {
     actOnAChangeOfTheUser();
     throw new AnswerOfAnEarlierSession();
   }
+}
+
+export function ownerOf(context: MutationFunctionContext): symbol | undefined {
+  return owners.get(context);
 }
 
 // An action belongs to the user who started it: it is not sent and its result not shown for anyone else.
@@ -44,12 +52,23 @@ export function owned<TData, TVariables = void>(
   return {
     onMutate: (_variables: TVariables, context: MutationFunctionContext) => {
       owners.set(context, currentSession());
+      rememberTheWindowOf(context);
     },
     mutationFn: async (variables: TVariables, context: MutationFunctionContext): Promise<TData> => {
       const owner = owners.get(context) ?? currentSession();
-      await sameUserAsBefore(context.client, owner);
-      const result = await run(variables, owner, context.client);
-      if (!resultKeptAfterAChange && owner !== currentSession()) {
+      const theUserHasChanged = () => !resultKeptAfterAChange && owner !== currentSession();
+      let result: TData;
+      try {
+        result = await run(
+          variables,
+          { owner, beforeSending: () => sameUserAsBefore(context.client) },
+          context.client,
+        );
+      } catch (error) {
+        // A refusal is the user's who sent it: after a change it is not shown to the user there is now.
+        throw theUserHasChanged() ? new AnswerOfAnEarlierSession() : error;
+      }
+      if (theUserHasChanged()) {
         throw new AnswerOfAnEarlierSession();
       }
       return result;

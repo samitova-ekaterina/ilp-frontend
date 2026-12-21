@@ -1,4 +1,5 @@
 import { useEffect, useRef } from 'react';
+import { useLocation } from 'react-router';
 import { useTranslation } from 'react-i18next';
 import { Button } from '../../../shared/components/Button';
 import { ButtonLink } from '../../../shared/components/ButtonLink';
@@ -6,12 +7,9 @@ import { FormRefusal } from '../../../shared/components/FormRefusal';
 import { LoadingPlaceholder } from '../../../shared/components/LoadingPlaceholder';
 import { MainActions } from '../../../shared/components/MainActions';
 import { PageHeading } from '../../../shared/components/PageHeading';
-import {
-  useConfirmedInThisSession,
-  useConfirmEmail,
-  useSendConfirmationLetter,
-} from '../../../shared/services/emailConfirmation';
+import { useConfirmEmail, useLetterAgain } from '../../../shared/services/emailConfirmation';
 import { isShownByTheForm } from '../../../shared/services/formRefusals';
+import { useLastAttempt } from '../../../shared/services/letterAttempts';
 import { useLinkValue } from '../../../shared/services/linkValue';
 import { useMe } from '../../../shared/services/me';
 import { refusalOf, refusalText } from '../../../shared/services/refusals';
@@ -40,11 +38,12 @@ function useReason(error: unknown, confirmed: boolean | undefined): string | nul
   return refusalText(refusalOf(error) ?? { code: null, waitSeconds: null }, common, i18n.language);
 }
 
-function Confirmed() {
+// After a change of the user meanwhile the result names only the address of the letter, not the user's own.
+function Confirmed({ sameSession = true }: { sameSession?: boolean }) {
   const { t } = useTranslation('auth');
   const user = useMe().data ?? null;
   // A link of another account: the address of the letter is confirmed, the own one is not.
-  const ofAnotherAccount = user?.emailConfirmed === false;
+  const ofAnotherAccount = user?.emailConfirmed === false || !sameSession;
   return (
     <>
       <FormRefusal
@@ -62,12 +61,36 @@ function Confirmed() {
   );
 }
 
+// A link the server has refused: its reason, and the way on - the sign-in for a guest, a new letter for a user.
+function Refused({ reason, done }: { reason: string; done: boolean }) {
+  const { t } = useTranslation('auth');
+  const letter = useLetterAgain();
+  const user = useMe().data ?? null;
+  return (
+    <>
+      <FormRefusal text={reason} done={done} />
+      {user === null ? (
+        <MainActions>
+          <ButtonLink to={SIGN_IN_PATH} main>
+            {t('emailConfirmation.signIn')}
+          </ButtonLink>
+        </MainActions>
+      ) : user.emailConfirmed ? null : (
+        <MainActions>
+          <Button variant="main" disabled={letter.onItsWay} onClick={letter.ask}>
+            {letter.onItsWay ? t('common:busy.send') : t('emailConfirmation.sendAgain')}
+          </Button>
+        </MainActions>
+      )}
+    </>
+  );
+}
+
 function Confirmation({ value }: { value: string }) {
   const { t } = useTranslation('auth');
   const confirm = useConfirmEmail();
-  const sendAgain = useSendConfirmationLetter();
-  const me = useMe();
-  const user = me.data ?? null;
+  const last = useLastAttempt('email-confirmation', useLocation().key);
+  const user = useMe().data ?? null;
   // The value is sent once, also when the effects run twice while the code is being written.
   const asked = useRef(false);
   const { mutate } = confirm;
@@ -82,31 +105,10 @@ function Confirmation({ value }: { value: string }) {
   const reason = useReason(confirm.error, user?.emailConfirmed);
 
   if (confirm.isSuccess) {
-    return <Confirmed />;
+    return <Confirmed sameSession={last?.sameSession ?? true} />;
   }
   if (confirm.isError && reason !== null) {
-    return (
-      <>
-        <FormRefusal text={reason} done={user?.emailConfirmed === true} />
-        {user === null ? (
-          <MainActions>
-            <ButtonLink to={SIGN_IN_PATH} main>
-              {t('emailConfirmation.signIn')}
-            </ButtonLink>
-          </MainActions>
-        ) : user.emailConfirmed ? null : (
-          <MainActions>
-            <Button
-              variant="main"
-              disabled={sendAgain.isPending}
-              onClick={() => sendAgain.mutate()}
-            >
-              {sendAgain.isPending ? t('common:busy.send') : t('emailConfirmation.sendAgain')}
-            </Button>
-          </MainActions>
-        )}
-      </>
-    );
+    return <Refused reason={reason} done={user?.emailConfirmed === true} />;
   }
   if (confirm.isError) {
     // No answer or a failure of the server, told above the page: the same link is tried again.
@@ -121,17 +123,35 @@ function Confirmation({ value }: { value: string }) {
   return <LoadingPlaceholder label={t('emailConfirmation.checking')} />;
 }
 
+// The page opened anew without the link: the link has gone from the address, its result stays.
+// After a change of the user the state of the user's own address says nothing of the link.
+function LastLink({ failure, sameSession }: { failure: unknown; sameSession: boolean }) {
+  const { t } = useTranslation('auth');
+  const ownAddress = useMe().data?.emailConfirmed;
+  const confirmed = sameSession ? ownAddress : undefined;
+  const reason = useReason(failure, confirmed);
+  return reason === null ? (
+    <p className={styles.text}>{t('link.missing')}</p>
+  ) : (
+    <Refused reason={reason} done={confirmed === true} />
+  );
+}
+
 export default function EmailConfirmationPage() {
   const { t } = useTranslation('auth');
   const value = useLinkValue();
-  // The link is used: after the page has opened anew without it, its result is still shown in the same session.
-  const confirmed = useConfirmedInThisSession();
+  // The link is used: after the page has opened anew without it, the result of the last link is still shown.
+  const last = useLastAttempt('email-confirmation', useLocation().key);
   let content = <p className={styles.text}>{t('link.missing')}</p>;
   if (value !== null) {
     // Another link is confirmed anew: the result of the last link does not stay.
     content = <Confirmation key={value} value={value} />;
-  } else if (confirmed) {
-    content = <Confirmed />;
+  } else if (last?.state === 'done') {
+    content = <Confirmed sameSession={last.sameSession} />;
+  } else if (last?.state === 'pending') {
+    content = <LoadingPlaceholder label={t('emailConfirmation.checking')} />;
+  } else if (last?.state === 'failed') {
+    content = <LastLink failure={last.failure} sameSession={last.sameSession} />;
   }
   return (
     <div className={styles.form}>

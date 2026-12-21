@@ -1,4 +1,4 @@
-import { render, screen, waitFor } from '@testing-library/react';
+import { cleanup, render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { http, HttpResponse } from 'msw';
 import { createMemoryRouter, RouterProvider } from 'react-router';
@@ -265,4 +265,76 @@ it('closes the new password while it is being saved and opens it when the server
 
   expect(await screen.findByText('Found among leaked passwords')).toBeVisible();
   expect(screen.getByLabelText('New password')).toBeEnabled();
+});
+
+// The page opened anew without the link, as after a sign-in or a sign-out in another tab while the password was on its way.
+function openedAnewWhile(answer: () => Response) {
+  const held = anAnswerHeldBack();
+  server.use(
+    nobodySignedIn,
+    http.post(RESETS_PATH, async () => {
+      await held.held();
+      return answer();
+    }),
+  );
+  return held;
+}
+
+it('tells on the page opened anew that the password is on its way, then that it has changed', async () => {
+  const held = openedAnewWhile(() => new HttpResponse(null, { status: 204 }));
+  const requests = newRequests();
+  const { user } = openAt('/password-reset#a-value', requests);
+  await save(user, GOOD_PASSWORD);
+  await waitFor(() => expect(held.asked()).toBe(1));
+
+  // The page is drawn anew, without the link: as the frame does after a change of the user.
+  cleanup();
+  openAt('/password-reset', requests);
+  expect(await screen.findByText('Saving…')).toBeVisible();
+  held.letItGo();
+
+  expect(await screen.findByText('Password changed. Sign in with the new password.')).toBeVisible();
+});
+
+it.each([
+  [
+    'a refused value of the link',
+    () =>
+      refusal(400, {
+        ...problem(400, 'common.bad-request'),
+        errors: [{ field: 'value', code: 'unknown' }],
+      }),
+    'This link does not work.',
+  ],
+  [
+    'an expired link',
+    () => refusal(409, problem(409, 'auth.link-expired')),
+    'The link has expired.',
+  ],
+])('tells on the page opened anew why the link was refused: %s', async (_case, answer, text) => {
+  const held = openedAnewWhile(answer);
+  const { user } = openAt('/password-reset#a-value');
+  await save(user, GOOD_PASSWORD);
+  await waitFor(() => expect(held.asked()).toBe(1));
+
+  cleanup();
+  openAt('/password-reset');
+  held.letItGo();
+
+  expect(await screen.findByText(text)).toBeVisible();
+  expect(screen.getByRole('link', { name: 'Request a new link' })).toBeVisible();
+});
+
+it('asks for the link again on the page opened anew when the password failed for another reason', async () => {
+  silenceTheErrorLog();
+  const held = openedAnewWhile(() => refusal(503, problem(503, 'common.unavailable')));
+  const { user } = openAt('/password-reset#a-value');
+  await save(user, GOOD_PASSWORD);
+  await waitFor(() => expect(held.asked()).toBe(1));
+
+  cleanup();
+  openAt('/password-reset');
+  held.letItGo();
+
+  expect(await screen.findByText('Open the link from the letter again.')).toBeVisible();
 });

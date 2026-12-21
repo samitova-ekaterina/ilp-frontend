@@ -15,7 +15,7 @@ import {
   teacherAndLearner,
 } from '../testing/server';
 import {
-  askAfterAnotherTab,
+  theUserHasChanged,
   askWhetherStillSignedIn,
   askWhoAmIAnew,
   fetchMe,
@@ -393,7 +393,7 @@ describe('after a sign-in or a sign-out in another tab', () => {
     requests.setQueryData(['languages'], [{ code: 'en', name: 'English' }]);
     server.use(signedInAs(learner));
 
-    await askAfterAnotherTab(requests);
+    await theUserHasChanged(requests);
 
     expect(requests.getQueryData(ME_KEY)).toEqual(learner);
     expect(requests.getQueryData(['groups'])).toBeUndefined();
@@ -406,7 +406,7 @@ describe('after a sign-in or a sign-out in another tab', () => {
     requests.setQueryData(ME_KEY, teacher);
     server.use(nobodySignedIn);
 
-    await askAfterAnotherTab(requests);
+    await theUserHasChanged(requests);
 
     expect(requests.getQueryData(ME_KEY)).toBeNull();
     expect(useToasts.getState().toasts).toMatchObject([
@@ -422,7 +422,7 @@ describe('after a sign-in or a sign-out in another tab', () => {
     requests.setQueryData(ME_KEY, null);
     server.use(nobodySignedIn);
 
-    await askAfterAnotherTab(requests);
+    await theUserHasChanged(requests);
 
     expect(requests.getQueryData(ME_KEY)).toBeNull();
     expect(useToasts.getState().toasts).toEqual([]);
@@ -450,7 +450,7 @@ describe('after a sign-in or a sign-out in another tab', () => {
     );
     await waitFor(() => expect(asked).toBe(true));
 
-    await askAfterAnotherTab(requests);
+    await theUserHasChanged(requests);
     letItGo();
 
     await expect(earlier).resolves.toBeInstanceOf(AnswerOfAnEarlierSession);
@@ -479,7 +479,7 @@ describe('after a sign-in or a sign-out in another tab', () => {
       .catch(() => undefined);
     await waitFor(() => expect(asked).toBe(1));
 
-    const asking = askAfterAnotherTab(requests);
+    const asking = theUserHasChanged(requests);
     sendTheLateAnswer();
     await asking;
     await late;
@@ -497,7 +497,7 @@ it('leaves a failure of the new question to the frame and tells nothing about th
     ),
   );
 
-  await expect(askAfterAnotherTab(requests)).resolves.toBeUndefined();
+  await expect(theUserHasChanged(requests)).resolves.toBeUndefined();
 
   expect(requests.getQueryState(ME_KEY)?.status).toBe('error');
   expect(useToasts.getState().toasts).toEqual([]);
@@ -695,7 +695,7 @@ describe('after a sign-in or a sign-out in another tab, with a page open', () =>
       () => HttpResponse.json(problem(503, 'common.internal-error'), { status: 503 }),
     );
 
-    await askAfterAnotherTab(requests);
+    await theUserHasChanged(requests);
 
     expect(before).toBe(1);
     expect(after.asked()).toBe(1);
@@ -712,7 +712,7 @@ describe('after a sign-in or a sign-out in another tab, with a page open', () =>
       HttpResponse.json(problem(401, 'auth.unauthenticated'), { status: 401 }),
     );
 
-    await askAfterAnotherTab(requests);
+    await theUserHasChanged(requests);
 
     expect(after.asked()).toBe(1);
     expect(requests.getQueryData(ME_KEY)).toBeNull();
@@ -729,7 +729,7 @@ describe('after a sign-in or a sign-out in another tab, with a page open', () =>
       () => HttpResponse.json(learner),
     );
 
-    await askAfterAnotherTab(requests);
+    await theUserHasChanged(requests);
     expect(after.asked()).toBe(1);
     await waitFor(() => expect(page.result.current.isError).toBe(true));
     await act(() => page.result.current.refetch());
@@ -742,7 +742,7 @@ describe('after a sign-in or a sign-out in another tab, with a page open', () =>
 
 it.each([
   ['asked anew after a change', (requests: QueryClient) => askWhoAmIAnew(requests)],
-  ['asked after another tab', (requests: QueryClient) => askAfterAnotherTab(requests)],
+  ['asked after another tab', (requests: QueryClient) => theUserHasChanged(requests)],
 ])('marks "who am I" %s as a failure the page shows', async (_, ask) => {
   server.use(signedInAs(teacher));
   const requests = newRequests();
@@ -759,7 +759,7 @@ it('asks "who am I" after another tab also when nothing has been asked yet', asy
   server.use(signedInAs(learner));
   const requests = newRequests();
 
-  await askAfterAnotherTab(requests);
+  await theUserHasChanged(requests);
 
   expect(requests.getQueryData(ME_KEY)).toEqual(learner);
 });
@@ -791,4 +791,37 @@ describe('whether the last answer "who am I" names nobody', () => {
     expect(requests.getQueryData(ME_KEY)).toBeNull();
     expect(nobodyIsKnown(requests)).toBe(false);
   });
+});
+
+it('forgets the messages of the user before when the user changes', async () => {
+  server.use(signedInAs(learner));
+  const requests = newRequests();
+  requests.setQueryData(ME_KEY, teacher);
+  useToasts.getState().showDone('Saved.');
+
+  await theUserHasChanged(requests);
+
+  expect(useToasts.getState().toasts).toEqual([]);
+});
+
+it('tells the end of the session after the messages before it are forgotten', () => {
+  const requests = newRequests();
+  requests.setQueryData(ME_KEY, teacher);
+  useToasts.getState().showDone('Saved.');
+
+  forgetTheUser(requests);
+
+  expect(useToasts.getState().toasts).toMatchObject([
+    { kind: 'error', refusal: { code: 'auth.unauthenticated' } },
+  ]);
+});
+
+it('says nothing of an ended session when asked not to, after a change to nobody', async () => {
+  server.use(nobodySignedIn);
+  const requests = newRequests();
+  requests.setQueryData(ME_KEY, teacher);
+
+  await theUserHasChanged(requests, { tellTheEnd: false });
+
+  expect(useToasts.getState().toasts).toEqual([]);
 });

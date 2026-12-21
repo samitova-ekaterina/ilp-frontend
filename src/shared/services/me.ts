@@ -5,6 +5,7 @@ import {
   queryOptions,
   useQuery,
 } from '@tanstack/react-query';
+import { create } from 'zustand';
 import type { MeResponse } from '../models/api';
 import { type Role, ROLES } from '../models/role';
 import { rememberTheAcceptedAction } from './acceptedAction';
@@ -32,8 +33,18 @@ function forgetTheEndOfTheSession(): void {
 // Only these whole keys stay: the answer "who am I", set to nobody, and the list of languages, the same for everyone.
 const KEPT_FOR_THE_NEXT_USER = new Set([ME_KEY, LANGUAGES_KEY].map((key) => JSON.stringify(key)));
 
+// Each change of the user opens the page anew: a form keeps nothing typed or chosen for the user before.
+const changes = create<{ count: number }>(() => ({ count: 0 }));
+
+export function useChangesOfTheUser(): number {
+  return changes((state) => state.count);
+}
+
 // What was received or sent for one user must not reach the next one on the same tab.
 function forgetWhatWasReceivedAndSent(client: QueryClient): void {
+  changes.setState((state) => ({ count: state.count + 1 }));
+  // A message of the user before speaks of what is no longer on the screen.
+  useToasts.getState().clear();
   client.removeQueries({
     predicate: (query) => !KEPT_FOR_THE_NEXT_USER.has(JSON.stringify(query.queryKey)),
   });
@@ -51,11 +62,11 @@ function endTheSession(client: QueryClient, tell: boolean): void {
   if (!client.getQueryData(ME_KEY)) {
     return;
   }
+  startAnotherSession();
+  forgetWhatWasReceivedAndSent(client);
   if (tell) {
     showTheEndOfTheSession();
   }
-  startAnotherSession();
-  forgetWhatWasReceivedAndSent(client);
 }
 
 export function forgetTheUser(
@@ -140,22 +151,28 @@ export async function askWhetherStillSignedIn(
   }
 }
 
-// Another tab has signed in or out: this tab forgets the user and asks anew, and its open page starts again.
-export async function askAfterAnotherTab(client: QueryClient): Promise<void> {
+// The user has changed, in another tab or by a late answer in this one: the tab forgets the user and asks anew,
+// and its open page starts again.
+export async function theUserHasChanged(
+  client: QueryClient,
+  // A sign-in of this tab that the browser has not kept is told by its page, not as the end of a session.
+  { tellTheEnd = true }: { tellTheEnd?: boolean } = {},
+): Promise<MeResponse | null | undefined> {
   const wasSignedIn = Boolean(client.getQueryData(ME_KEY));
   startAnotherSession();
   forgetWhatWasReceivedAndSent(client);
   // An open page asks anew itself; the question is asked here only when no page waits for the answer.
   await client.resetQueries({ queryKey: ME_KEY });
-  const asked = client.getQueryState(ME_KEY);
+  const asked = client.getQueryState<MeResponse | null>(ME_KEY);
   // A failure of the question is shown by the frame in place of the page, with Try again.
   const now =
     asked === undefined || asked.status === 'pending'
       ? await client.fetchQuery(WHO_AM_I).catch(() => undefined)
       : asked.data;
-  if (wasSignedIn && now === null) {
+  if (tellTheEnd && wasSignedIn && now === null) {
     showTheEndOfTheSession();
   }
+  return now;
 }
 
 // The last answer "who am I" has come and names nobody: not a failure, not a question still on its way.

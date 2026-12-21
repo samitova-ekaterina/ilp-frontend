@@ -5,12 +5,9 @@ import { silenceTheErrorLog } from '../testing/log';
 import { newRequests, withRequests } from '../testing/render';
 import { sentForTheNextUser } from '../testing/waitingAction';
 import { learner, ME_PATH, problem, server } from '../testing/server';
-import {
-  EMAIL_CONFIRMED_KEY,
-  useConfirmEmail,
-  useSendConfirmationLetter,
-} from './emailConfirmation';
-import { currentSession, startAnotherSession } from './request';
+import { useConfirmEmail, useSendConfirmationLetter } from './emailConfirmation';
+import { useLastAttempt } from './letterAttempts';
+import { startAnotherSession } from './request';
 import { useToasts } from './toasts';
 
 const CONFIRMATIONS_PATH = '/api/v1/email-confirmations';
@@ -119,22 +116,55 @@ it('leaves "who am I" as it is after another refusal of a new letter', async () 
   expect(useToasts.getState().toasts).toEqual([]);
 });
 
-it('keeps the result of a used link under its own name for as long as the user stays', async () => {
+it('keeps the result of a used link for the same session, also where the page has no place of its own', async () => {
   server.use(
     http.post(CONFIRMATIONS_PATH, () => new HttpResponse(null, { status: 204 })),
     http.get(ME_PATH, () => HttpResponse.json({ ...learner, emailConfirmed: true })),
   );
   const requests = newRequests();
   requests.setQueryData(['me'], learner);
-  const { result } = renderHook(() => useConfirmEmail(), {
-    wrapper: ({ children }) => withRequests(children, requests),
-  });
+  const { result } = renderHook(
+    () => ({
+      confirm: useConfirmEmail(),
+      last: useLastAttempt('email-confirmation', 'another-page'),
+    }),
+    { wrapper: ({ children }) => withRequests(children, requests) },
+  );
 
-  await act(() => result.current.mutateAsync('a-value'));
+  await act(() => result.current.confirm.mutateAsync('a-value'));
 
-  const kept = requests.getQueryCache().find({ queryKey: ['email-confirmation', 'done'] });
-  expect(kept?.state.data).toBe(currentSession());
-  expect(kept?.gcTime).toBe(Infinity);
+  expect(result.current.last).toEqual({ state: 'done', failure: null, sameSession: true });
+  expect(
+    requests.getQueryCache().find({ queryKey: ['email-confirmation', 'done'] }),
+  ).toBeUndefined();
+});
+
+it('keeps only the result of the last link when an earlier link is answered later', async () => {
+  const first = heldBack(CONFIRMATIONS_PATH);
+  server.use(http.get(ME_PATH, () => HttpResponse.json(learner)));
+  document.cookie = 'XSRF-TOKEN=a-token; Path=/';
+  const requests = newRequests();
+  const { result } = renderHook(
+    () => ({
+      first: useConfirmEmail(),
+      second: useConfirmEmail(),
+      last: useLastAttempt('email-confirmation', 'any'),
+    }),
+    { wrapper: ({ children }) => withRequests(children, requests) },
+  );
+  const firstSent = result.current.first.mutateAsync('first').catch(() => undefined);
+  await waitFor(() => expect(first.asked()).toBe(true));
+  server.use(
+    http.post(CONFIRMATIONS_PATH, () =>
+      HttpResponse.json(problem(409, 'auth.link-expired'), { status: 409 }),
+    ),
+  );
+  await act(() => result.current.second.mutateAsync('second').catch(() => undefined));
+
+  first.letItGo();
+  await firstSent;
+
+  expect(result.current.last?.state).toBe('failed');
 });
 
 // The server holds its answer until the test lets it go, so the user can change in the meantime.
@@ -170,16 +200,21 @@ it('keeps the result of a confirmed link when the user has changed while it was 
   const held = heldBack(CONFIRMATIONS_PATH);
   server.use(http.get(ME_PATH, () => HttpResponse.json(learner)));
   document.cookie = 'XSRF-TOKEN=a-token; Path=/';
+  window.history.replaceState({ key: 'the-page-of-the-link' }, '');
   const requests = newRequests();
-  const { result } = renderHook(() => useConfirmEmail(), {
-    wrapper: ({ children }) => withRequests(children, requests),
-  });
-  const confirmed = result.current.mutateAsync('a-value');
+  const { result } = renderHook(
+    () => ({
+      confirm: useConfirmEmail(),
+      last: useLastAttempt('email-confirmation', 'the-page-of-the-link'),
+    }),
+    { wrapper: ({ children }) => withRequests(children, requests) },
+  );
+  const confirmed = result.current.confirm.mutateAsync('a-value');
   await waitFor(() => expect(held.asked()).toBe(true));
 
   startAnotherSession();
   held.letItGo();
 
   await expect(confirmed).resolves.toBeUndefined();
-  expect(requests.getQueryData(EMAIL_CONFIRMED_KEY)).toBe(currentSession());
+  expect(result.current.last).toEqual({ state: 'done', failure: null, sameSession: false });
 });

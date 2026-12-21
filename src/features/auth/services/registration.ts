@@ -1,10 +1,9 @@
 import { useMutation, useQuery } from '@tanstack/react-query';
 import type { CountryResponse, RegistrationRequest } from '../../../shared/models/api';
-import { showTheChange } from '../../../shared/services/me';
 import { rememberTheAcceptedAction } from '../../../shared/services/acceptedAction';
 import { owned } from '../../../shared/services/owner';
 import { request } from '../../../shared/services/request';
-import { aNewUserHasSignedIn } from '../../../shared/services/session';
+import { aSessionHasOpened } from '../../../shared/services/session';
 
 export const COUNTRIES_KEY = ['countries'];
 
@@ -31,7 +30,7 @@ export function useRegister() {
   return useMutation({
     mutationKey: REGISTRATION_KEY,
     ...owned(
-      async (form: RegistrationRequest, owner, client) => {
+      async (form: RegistrationRequest, asked, client) => {
         rememberTheAcceptedAction(null);
         await request<void>(
           '/api/v1/users',
@@ -40,11 +39,9 @@ export function useRegister() {
             headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify(form),
           },
-          { owner, keptAfterAChange: true },
+          { ...asked, keptAfterAChange: true },
         );
-        aNewUserHasSignedIn();
-        rememberTheAcceptedAction('registration');
-        return showTheChange(client);
+        return aSessionHasOpened(client, 'registration');
       },
       { resultKeptAfterAChange: true },
     ),

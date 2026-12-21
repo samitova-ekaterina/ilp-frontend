@@ -8,6 +8,7 @@ import type { MeResponse } from '../../../shared/models/api';
 import { forgetTheUser } from '../../../shared/services/me';
 import { aNewUserHasSignedIn } from '../../../shared/services/session';
 import { useToasts } from '../../../shared/services/toasts';
+import { anAnswerHeldBack } from '../../../shared/testing/heldAnswer';
 import { silenceTheErrorLog } from '../../../shared/testing/log';
 import { newRequests, withRequests } from '../../../shared/testing/render';
 import {
@@ -259,7 +260,7 @@ it('does not show the result of a link confirmed by a guest after someone has si
   expect(screen.queryByText('Your e-mail is confirmed.')).not.toBeInTheDocument();
 });
 
-it('does not show the result of the first link after a second link has been refused', async () => {
+it('shows the refusal of the last link, not the result of the first, when the page opens anew without the link', async () => {
   server.use(nobodySignedIn);
   let answer: () => Response = () => new HttpResponse(null, { status: 204 });
   theServerAnswers(() => answer());
@@ -274,7 +275,7 @@ it('does not show the result of the first link after a second link has been refu
 
   openAt('/email-confirmation', requests);
 
-  expect(await screen.findByText('Open the link from the letter again.')).toBeVisible();
+  expect(await screen.findByText('The link has expired.')).toBeVisible();
   expect(screen.queryByText('Your e-mail is confirmed.')).not.toBeInTheDocument();
 });
 
@@ -300,4 +301,48 @@ it('says that the address of the letter is confirmed when the link belongs to an
 
   expect(await screen.findByText('The e-mail address from the letter is confirmed.')).toBeVisible();
   expect(screen.queryByText('Your e-mail is confirmed.')).not.toBeInTheDocument();
+});
+
+it('tells on the page drawn anew without the link that the link is being checked', async () => {
+  server.use(nobodySignedIn);
+  const held = anAnswerHeldBack();
+  theServerAnswers(async () => {
+    await held.held();
+    return new HttpResponse(null, { status: 204 });
+  });
+  const requests = newRequests();
+  openAt('/email-confirmation#a-value', requests);
+  await waitFor(() => expect(held.asked()).toBe(1));
+
+  cleanup();
+  openAt('/email-confirmation', requests);
+
+  expect(await screen.findByText('Checking the link…')).toBeVisible();
+  held.letItGo();
+  expect(await screen.findByText('Your e-mail is confirmed.')).toBeVisible();
+});
+
+it('tells the refusal of the link itself, not the state of the own address, after the user has changed', async () => {
+  window.history.replaceState({ key: 'the-page-of-the-link' }, '');
+  server.use(signedInAs(confirmed));
+  const held = anAnswerHeldBack();
+  theServerAnswers(async () => {
+    await held.held();
+    return linkRefused('auth.link-expired')();
+  });
+  const requests = newRequests();
+  openAt('/email-confirmation#a-value', requests);
+  await waitFor(() => expect(held.asked()).toBe(1));
+  cleanup();
+
+  aNewUserHasSignedIn();
+  held.letItGo();
+  const router = createMemoryRouter(
+    [{ path: '/email-confirmation', Component: EmailConfirmationPage }],
+    { initialEntries: [{ pathname: '/email-confirmation', key: 'the-page-of-the-link' }] },
+  );
+  render(withRequests(<RouterProvider router={router} />, requests));
+
+  expect(await screen.findByText('The link has expired.')).toBeVisible();
+  expect(screen.queryByText('Your e-mail is already confirmed.')).not.toBeInTheDocument();
 });

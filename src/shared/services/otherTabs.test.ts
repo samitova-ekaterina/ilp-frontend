@@ -93,7 +93,8 @@ it('tells and hears through the storage of the browser where the channel is miss
   expect(USER_CHANGED_KEY).toBe('ilp.user-changed');
   expect(told).toMatch(/^[0-9a-f-]{36}$/);
   expect(onChange).toHaveBeenCalledOnce();
-  expect(withoutTheChannel.canHearTheOtherTabs()).toBe(true);
+  // A message through the storage may never come, so a change is checked before it is sent.
+  expect(withoutTheChannel.canHearTheOtherTabs()).toBe(false);
   stop();
   window.dispatchEvent(new StorageEvent('storage', { key: USER_CHANGED_KEY, newValue: 'y' }));
   expect(onChange).toHaveBeenCalledOnce();
@@ -130,15 +131,18 @@ it('has no way to the other tabs when the browser refuses the channel and the st
   vi.restoreAllMocks();
 });
 
-it('does not fail when the storage refuses the message after it has let itself be read', async () => {
+it('keeps telling through the storage after it has once refused a message', async () => {
   vi.stubGlobal('BroadcastChannel', undefined);
   const withoutTheChannel = await import('./otherTabs');
-  vi.spyOn(Storage.prototype, 'setItem').mockImplementation(() => {
-    throw new Error('The storage is full.');
+  const full = vi.spyOn(Storage.prototype, 'setItem').mockImplementation(() => {
+    throw new DOMException('The storage is full.', 'QuotaExceededError');
   });
-
   expect(() => withoutTheChannel.tellTheOtherTabs()).not.toThrow();
-  vi.restoreAllMocks();
+  full.mockRestore();
+
+  withoutTheChannel.tellTheOtherTabs();
+
+  expect(localStorage.getItem(USER_CHANGED_KEY)).toMatch(/^[0-9a-f-]{36}$/);
 });
 
 it('can hear the other tabs through the channel', () => {

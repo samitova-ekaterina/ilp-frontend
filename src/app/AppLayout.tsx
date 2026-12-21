@@ -1,5 +1,5 @@
 import { useQueryClient } from '@tanstack/react-query';
-import { type ReactNode, Suspense, useEffect, useState } from 'react';
+import { type ReactNode, Suspense, useEffect } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Navigate, Outlet, useLocation, useNavigation } from 'react-router';
 import { ErrorMessage } from '../shared/components/ErrorMessage';
@@ -9,7 +9,7 @@ import { UnderTheHeading } from '../shared/components/PageHeading';
 import { ToastList } from '../shared/components/ToastList';
 import { chooseLanguage } from '../shared/i18n/i18n';
 import { useCurrentRole } from '../shared/services/currentRole';
-import { askAfterAnotherTab, useMe } from '../shared/services/me';
+import { theUserHasChanged, useChangesOfTheUser, useMe } from '../shared/services/me';
 import { listenToTheOtherTabs } from '../shared/services/otherTabs';
 import { failureKey } from '../shared/services/request';
 import { arrivedAfterTheSignOut, useSigningOut } from '../shared/services/session';
@@ -40,17 +40,10 @@ export function AppLayout() {
   const rememberedSection = useCurrentRole((state) => state.section);
   const language = me.data?.interfaceLanguage;
   const client = useQueryClient();
-  // Each sign-in or sign-out in another tab opens the page anew: a form keeps nothing typed for the earlier user.
-  const [otherTabChanges, setOtherTabChanges] = useState(0);
+  // Each change of the user opens the page anew: a form keeps nothing typed for the earlier user.
+  const changesOfTheUser = useChangesOfTheUser();
 
-  useEffect(
-    () =>
-      listenToTheOtherTabs(() => {
-        setOtherTabChanges((changes) => changes + 1);
-        void askAfterAnotherTab(client);
-      }),
-    [client],
-  );
+  useEffect(() => listenToTheOtherTabs(() => void theUserHasChanged(client)), [client]);
 
   useEffect(() => {
     if (signingOut && forGuest) {
@@ -91,7 +84,7 @@ export function AppLayout() {
         <>
           {navigation.state === 'loading' ? <LoadingPlaceholder /> : null}
           <Suspense fallback={<LoadingPlaceholder />}>
-            <Outlet key={otherTabChanges} />
+            <Outlet key={changesOfTheUser} />
           </Suspense>
         </>
       ) : (

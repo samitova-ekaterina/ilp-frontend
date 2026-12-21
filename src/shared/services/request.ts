@@ -52,8 +52,9 @@ export function currentSession(): symbol {
 
 // The answer to a request asked before the user changed says nothing to the user there is now.
 export class AnswerOfAnEarlierSession extends Error {
-  constructor() {
-    super('The answer came after the user had changed.');
+  // The answer itself, when one came: a page that keeps a result of a link still tells it.
+  constructor(answer?: unknown) {
+    super('The answer came after the user had changed.', { cause: answer });
     this.name = 'AnswerOfAnEarlierSession';
   }
 }
@@ -146,29 +147,38 @@ async function bodyOf<T>(response: Response): Promise<T> {
   return (text === '' ? undefined : JSON.parse(text)) as T;
 }
 
-type Asked = {
+export type Asked = {
   // The session in which the user pressed the button; a request of a page belongs to the session it is asked in.
   owner?: symbol;
   // A sign-in, a sign-out or a new account sets the cookie of the browser: their answer is used whoever is on the screen now.
   keptAfterAChange?: boolean;
+  // A change is sent only after this check, each time: after the wait for the token and before a second try too.
+  beforeSending?: () => Promise<void>;
 };
 
 export async function request<T>(
   path: string,
   init?: RequestInit,
-  { owner = session, keptAfterAChange = false }: Asked = {},
+  { owner = session, keptAfterAChange = false, beforeSending }: Asked = {},
 ): Promise<T> {
-  // Nothing is sent for a user who is not there any more: it is checked right before each sending.
-  const stillTheOwner = () => {
+  const theSameSession = () => {
     if (owner !== session) {
       throw new AnswerOfAnEarlierSession();
+    }
+  };
+  // Nothing is sent for a user who is not there any more: it is checked right before each sending.
+  const stillTheOwner = async (changing: boolean) => {
+    theSameSession();
+    if (changing && beforeSending) {
+      await beforeSending();
+      theSameSession();
     }
   };
   let answer: T;
   try {
     answer = await ask<T>(path, init, stillTheOwner);
   } catch (error) {
-    throw owner === session ? error : new AnswerOfAnEarlierSession();
+    throw owner === session ? error : new AnswerOfAnEarlierSession(error);
   }
   if (owner !== session && !keptAfterAChange) {
     throw new AnswerOfAnEarlierSession();
@@ -179,11 +189,11 @@ export async function request<T>(
 async function ask<T>(
   path: string,
   init: RequestInit | undefined,
-  stillTheOwner: () => void,
+  stillTheOwner: (changing: boolean) => Promise<void>,
 ): Promise<T> {
   const changing = (init?.method ?? READING_METHOD).toUpperCase() !== READING_METHOD;
   const token = changing ? (tokenInTheBrowser() ?? (await tokenFromTheServer())) : null;
-  stillTheOwner();
+  await stillTheOwner(changing);
   let response = await answerTo(path, init, token);
   if (response.ok) {
     return bodyOf<T>(response);
@@ -193,7 +203,7 @@ async function ask<T>(
     const newToken = await tokenFromTheServer();
     // The server has not carried out the refused request, so it is sent once more, but only with another token.
     if (newToken !== token) {
-      stillTheOwner();
+      await stillTheOwner(changing);
       response = await answerTo(path, init, newToken);
       if (response.ok) {
         return bodyOf<T>(response);

@@ -6,6 +6,8 @@ export const USER_CHANGED = 'user-changed';
 export const USER_CHANGED_KEY = 'ilp.user-changed';
 
 type Way = {
+  // The storage may fill up or close at any time after the tab has opened, so a message through it may never come.
+  sure: boolean;
   post: () => void;
   listen: (heard: () => void) => () => void;
 };
@@ -13,6 +15,7 @@ type Way = {
 function theChannel(): Way {
   const channel = new BroadcastChannel(USER_CHANNEL);
   return {
+    sure: true,
     post: () => channel.postMessage(USER_CHANGED),
     listen: (heard) => {
       const onMessage = (event: MessageEvent) => {
@@ -26,19 +29,15 @@ function theChannel(): Way {
   };
 }
 
-// A private window may refuse the storage too: then the tabs have no way to tell each other anything.
-function theStorage(): Way | null {
-  try {
-    localStorage.getItem(USER_CHANGED_KEY);
-  } catch {
-    return null;
-  }
+// A private window may refuse the storage: then nothing is told or heard through it, and each change is checked.
+function theStorage(): Way {
   return {
+    sure: false,
     post: () => {
       try {
         localStorage.setItem(USER_CHANGED_KEY, crypto.randomUUID());
       } catch {
-        // Nothing to do: each tab checks the user before its next change.
+        // Nothing to do: a tab that hears only through the storage checks the user itself before each change.
       }
     },
     listen: (heard) => {
@@ -53,32 +52,32 @@ function theStorage(): Way | null {
   };
 }
 
-let way: Way | null | undefined;
+let way: Way | undefined;
 
-function theWay(): Way | null {
+function theWay(): Way {
   if (way === undefined) {
     way = typeof BroadcastChannel === 'function' ? theChannel() : theStorage();
   }
   return way;
 }
 
-// Without any way the tab cannot hear of a change, so an action checks the user itself before it is sent.
+// Only the channel is sure to bring every message; otherwise an action checks the user itself before it is sent.
 export function canHearTheOtherTabs(): boolean {
-  return theWay() !== null;
+  return theWay().sure;
 }
 
 export function tellTheOtherTabs(): void {
-  theWay()?.post();
+  theWay().post();
 }
 
 const inThisTab = new Set<() => void>();
 
 export function listenToTheOtherTabs(onChange: () => void): () => void {
   inThisTab.add(onChange);
-  const stop = theWay()?.listen(onChange);
+  const stop = theWay().listen(onChange);
   return () => {
     inThisTab.delete(onChange);
-    stop?.();
+    stop();
   };
 }
 

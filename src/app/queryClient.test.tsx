@@ -270,7 +270,13 @@ it('shows the spare message without a reason when the server has not described t
   await untilItFails(action());
 
   expect(useToasts.getState().toasts).toEqual([
-    { id: expect.any(String), kind: 'error', message: 'errors.unexpected', refusal: undefined },
+    {
+      id: expect.any(String),
+      kind: 'error',
+      message: 'errors.unexpected',
+      refusal: undefined,
+      window: null,
+    },
   ]);
 });
 

@@ -8,6 +8,7 @@ import { ME_PATH, problem, server, signedInAs, teacher } from '../testing/server
 import { aTurnForTheMessages, anotherTab } from '../testing/otherTab';
 import { AnswerOfAnEarlierSession, request, startAnotherSession } from './request';
 import { rememberTheAcceptedAction, useAcceptedAction } from './acceptedAction';
+import { useChangesOfTheUser } from './me';
 import { useToasts } from './toasts';
 import {
   arrivedAfterTheSignOut,
@@ -321,4 +322,64 @@ it('forgets an earlier accepted sign-in when the next one starts', async () => {
   await act(() => result.current.signIn.mutateAsync(FORM).catch(() => undefined));
 
   expect(result.current.accepted).toBeNull();
+});
+
+it('forgets what was received for the user shown meanwhile when a late sign-in ends, and opens the page anew', async () => {
+  const held = heldBack('post', '/api/v1/sessions', 201);
+  const anna = { ...teacher, email: 'anna@example.com' };
+  server.use(signedInAs(anna));
+  const requests = newRequests();
+  requests.setQueryData(['me'], { ...teacher, email: 'bob@example.com' });
+  requests.setQueryData(['learning-links'], ['a link of Bob']);
+  const { result } = renderHook(() => ({ signIn: useSignIn(), changes: useChangesOfTheUser() }), {
+    wrapper: ({ children }) => withRequests(children, requests),
+  });
+  const before = result.current.changes;
+  const signedIn = result.current.signIn.mutateAsync(FORM);
+  await waitFor(() => expect(held.asked()).toBe(true));
+
+  held.letItGo();
+
+  await expect(signedIn).resolves.toEqual(anna);
+  expect(requests.getQueryData(['learning-links'])).toBeUndefined();
+  expect(result.current.changes).toBeGreaterThan(before);
+});
+
+it('keeps what a guest has received when the sign-in of the guest ends', async () => {
+  server.use(http.post('/api/v1/sessions', () => new HttpResponse(null, { status: 201 })));
+  server.use(signedInAs(teacher));
+  const requests = newRequests();
+  requests.setQueryData(['me'], null);
+  requests.setQueryData(['countries'], ['a country']);
+  const { result } = renderHook(() => ({ signIn: useSignIn(), changes: useChangesOfTheUser() }), {
+    wrapper: ({ children }) => withRequests(children, requests),
+  });
+  const before = result.current.changes;
+
+  await act(() => result.current.signIn.mutateAsync(FORM));
+
+  expect(requests.getQueryData(['countries'])).toEqual(['a country']);
+  expect(result.current.changes).toBe(before);
+});
+
+it('tells nothing of an ended session when a late sign-in finds that the browser has not kept it', async () => {
+  const held = heldBack('post', '/api/v1/sessions', 201);
+  server.use(
+    http.get(ME_PATH, () =>
+      HttpResponse.json(problem(401, 'auth.unauthenticated'), { status: 401 }),
+    ),
+  );
+  const requests = newRequests();
+  requests.setQueryData(['me'], { ...teacher, email: 'bob@example.com' });
+  const { result } = renderHook(() => ({ signIn: useSignIn(), accepted: useAcceptedAction() }), {
+    wrapper: ({ children }) => withRequests(children, requests),
+  });
+  const signedIn = result.current.signIn.mutateAsync(FORM);
+  await waitFor(() => expect(held.asked()).toBe(true));
+
+  held.letItGo();
+
+  await expect(signedIn).resolves.toBeNull();
+  expect(useToasts.getState().toasts).toEqual([]);
+  expect(result.current.accepted).toBe('sign-in');
 });

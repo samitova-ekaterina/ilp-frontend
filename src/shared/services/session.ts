@@ -1,9 +1,10 @@
-import { useMutation, useQueryClient } from '@tanstack/react-query';
+import { type QueryClient, useMutation, useQueryClient } from '@tanstack/react-query';
 import { useNavigate } from 'react-router';
 import { create } from 'zustand';
 import type { SignInRequest } from '../models/api';
-import { rememberTheAcceptedAction } from './acceptedAction';
-import { forgetTheUser, showTheChange } from './me';
+import { type AcceptedAction, rememberTheAcceptedAction } from './acceptedAction';
+import type { MeResponse } from '../models/api';
+import { forgetTheUser, ME_KEY, showTheChange, theUserHasChanged } from './me';
 import { tellTheOtherTabs } from './otherTabs';
 import { owned } from './owner';
 import { request, startAnotherSession } from './request';
@@ -14,6 +15,23 @@ export const SIGN_IN_PATH = '/sign-in';
 export function aNewUserHasSignedIn(): void {
   startAnotherSession();
   tellTheOtherTabs();
+}
+
+// The answer of a sign-in or of a new account has set the cookie of a new session in the browser.
+export function aSessionHasOpened(
+  client: QueryClient,
+  action: AcceptedAction,
+): Promise<MeResponse | null | undefined> {
+  // Kept until "who am I" names a user: after a failure and Try again the page still tells the result.
+  rememberTheAcceptedAction(action);
+  // A user was shown in this tab meanwhile, signed in in another tab: what was shown and typed for that user goes.
+  if (client.getQueryData(ME_KEY)) {
+    tellTheOtherTabs();
+    return theUserHasChanged(client, { tellTheEnd: false });
+  }
+  aNewUserHasSignedIn();
+  // Asked anew also when no page is waiting for the answer: the next page must find the new user.
+  return showTheChange(client);
 }
 
 const SESSIONS_PATH = '/api/v1/sessions';
@@ -27,7 +45,7 @@ export function useSignIn() {
   return useMutation({
     mutationKey: SIGN_IN_KEY,
     ...owned(
-      async (form: SignInRequest, owner, client) => {
+      async (form: SignInRequest, asked, client) => {
         rememberTheAcceptedAction(null);
         await request<void>(
           SESSIONS_PATH,
@@ -36,13 +54,9 @@ export function useSignIn() {
             headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify(form),
           },
-          { owner, keptAfterAChange: true },
+          { ...asked, keptAfterAChange: true },
         );
-        aNewUserHasSignedIn();
-        // Kept until "who am I" names a user: after a failure and Try again the page still tells the result.
-        rememberTheAcceptedAction('sign-in');
-        // Asked anew also when no page is waiting for the answer: the next page must find the new user.
-        return showTheChange(client);
+        return aSessionHasOpened(client, 'sign-in');
       },
       { resultKeptAfterAChange: true },
     ),
@@ -68,11 +82,11 @@ export function useSignOut() {
   const navigate = useNavigate();
   return useMutation({
     ...owned(
-      (_: void, owner) =>
+      (_: void, asked) =>
         request<void>(
           CURRENT_SESSION_PATH,
           { method: 'DELETE' },
-          { owner, keptAfterAChange: true },
+          { ...asked, keptAfterAChange: true },
         ),
       { resultKeptAfterAChange: true },
     ),

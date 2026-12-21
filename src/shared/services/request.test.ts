@@ -625,3 +625,76 @@ it('gives a refusal of a request that sets the cookie, after the user has change
 
   expect(await sent).toBeInstanceOf(AnswerOfAnEarlierSession);
 });
+
+it('checks before each sending of a change, the second try after a refused token too', async () => {
+  theBrowserHolds('XSRF-TOKEN=refused');
+  theServerGivesTheToken('token-of-the-same-user');
+  const tokens = theServerRemembersTheTokens(() => refusal(403, 'auth.csrf'));
+  const checks: string[] = [];
+
+  await failureOf(
+    request(
+      PATH,
+      { method: 'PATCH' },
+      {
+        owner: currentSession(),
+        beforeSending: () => {
+          checks.push(`before ${tokens.length}`);
+          return Promise.resolve();
+        },
+      },
+    ),
+  );
+
+  expect(checks).toEqual(['before 0', 'before 1']);
+  expect(tokens).toEqual(['refused', 'token-of-the-same-user']);
+});
+
+it('sends no second try when the check finds another user after the token was refused', async () => {
+  theBrowserHolds('XSRF-TOKEN=refused');
+  theServerGivesTheToken('token-of-the-next-user');
+  const tokens = theServerRemembersTheTokens(() => refusal(403, 'auth.csrf'));
+  let checked = 0;
+
+  const error = await failureOf(
+    request(
+      PATH,
+      { method: 'PATCH' },
+      {
+        owner: currentSession(),
+        beforeSending: () => {
+          checked += 1;
+          if (checked === 2) {
+            startAnotherSession();
+          }
+          return Promise.resolve();
+        },
+      },
+    ),
+  );
+
+  expect(error).toBeInstanceOf(AnswerOfAnEarlierSession);
+  expect(tokens).toEqual(['refused']);
+});
+
+it('sends nothing when the check before a change fails', async () => {
+  theBrowserHolds('XSRF-TOKEN=token-of-the-cookie');
+  const tokens = theServerRemembersTheTokens();
+  const refused = new Error('Another user is signed in.');
+
+  const error = await failureOf(
+    request(PATH, { method: 'PATCH' }, { beforeSending: () => Promise.reject(refused) }),
+  );
+
+  expect(error).toBe(refused);
+  expect(tokens).toEqual([]);
+});
+
+it('makes no check before reading', async () => {
+  server.use(http.get(PATH, () => HttpResponse.json({ name: 'a thing' })));
+  const check = vi.fn(() => Promise.resolve());
+
+  await request(PATH, undefined, { beforeSending: check });
+
+  expect(check).not.toHaveBeenCalled();
+});

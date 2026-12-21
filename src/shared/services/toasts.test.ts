@@ -223,3 +223,30 @@ describe('a message about a done action', () => {
     expect(vi.getTimerCount()).toBe(0);
   });
 });
+
+it('keeps a message of one window apart from the same message of another window', () => {
+  const window = Symbol('window');
+
+  useToasts.getState().show('errors.network', undefined, window);
+  useToasts.getState().show('errors.network');
+  useToasts.getState().showDone('Saved.', window);
+  useToasts.getState().showDone('Saved.');
+
+  expect(useToasts.getState().toasts.map((toast) => toast.window)).toEqual([
+    window,
+    null,
+    window,
+    null,
+  ]);
+});
+
+it('keeps one message when the same one comes again from the same window', () => {
+  const window = Symbol('window');
+
+  useToasts.getState().show('errors.network', undefined, window);
+  useToasts.getState().show('errors.network', undefined, window);
+  useToasts.getState().showDone('Saved.', window);
+  useToasts.getState().showDone('Saved.', window);
+
+  expect(useToasts.getState().toasts).toHaveLength(2);
+});

@@ -1,21 +1,29 @@
 import { zodResolver } from '@hookform/resolvers/zod';
 import { useState } from 'react';
 import { Controller, useForm } from 'react-hook-form';
+import { useLocation } from 'react-router';
 import { useTranslation } from 'react-i18next';
 import { z } from 'zod';
 import { Button } from '../../../shared/components/Button';
 import { ButtonLink } from '../../../shared/components/ButtonLink';
 import { ClosedFields } from '../../../shared/components/ClosedFields';
 import { FormRefusal } from '../../../shared/components/FormRefusal';
+import { LoadingPlaceholder } from '../../../shared/components/LoadingPlaceholder';
 import { MainActions } from '../../../shared/components/MainActions';
 import { NewPasswordField } from '../../../shared/components/NewPasswordField';
 import { PageHeading } from '../../../shared/components/PageHeading';
 import { TextLink } from '../../../shared/components/TextLink';
 import { useClosedWhileSending } from '../../../shared/services/closedWhileSending';
-import { applyRefusal, fieldErrorText } from '../../../shared/services/formRefusals';
+import {
+  applyRefusal,
+  fieldErrorText,
+  isShownByTheForm,
+} from '../../../shared/services/formRefusals';
+import { useLastAttempt } from '../../../shared/services/letterAttempts';
 import { useLinkValue } from '../../../shared/services/linkValue';
 import { passwordRuleState } from '../../../shared/services/passwordRule';
-import { refusalText } from '../../../shared/services/refusals';
+import { useMe } from '../../../shared/services/me';
+import { refusalOf, refusalText } from '../../../shared/services/refusals';
 import { isApiError } from '../../../shared/services/request';
 import { SIGN_IN_PATH } from '../../../shared/services/session';
 import { FORGOT_PASSWORD_PATH } from '../paths';
@@ -61,6 +69,64 @@ function NoLink() {
   );
 }
 
+// A link of another account: the user stays signed in to the own account and has the menu of the sections.
+// Who is signed in is read when the page is drawn: a user may have signed in since the password was sent.
+function PasswordChanged() {
+  const { t } = useTranslation('auth');
+  if (useMe().data) {
+    return (
+      <>
+        <PageHeading>{t('resetPassword.title')}</PageHeading>
+        <FormRefusal text={t('resetPassword.doneSignedIn')} done />
+      </>
+    );
+  }
+  return (
+    <>
+      <PageHeading>{t('resetPassword.title')}</PageHeading>
+      <FormRefusal text={t('resetPassword.done')} done />
+      <MainActions>
+        <ButtonLink to={SIGN_IN_PATH} main>
+          {t('resetPassword.signIn')}
+        </ButtonLink>
+      </MainActions>
+    </>
+  );
+}
+
+function LinkRefused({ text }: { text: string }) {
+  const { t } = useTranslation('auth');
+  return (
+    <>
+      <PageHeading>{t('resetPassword.title')}</PageHeading>
+      <div className={styles.lines}>
+        <FormRefusal text={text} />
+        <div className={styles.link}>
+          <TextLink to={FORGOT_PASSWORD_PATH}>{t('resetPassword.requestNew')}</TextLink>
+        </div>
+      </div>
+    </>
+  );
+}
+
+// The refusal of the link kept for the page opened anew without it; a refusal of the password needs its form.
+function useRefusalOfTheLink(failure: unknown): string | null {
+  const { t, i18n } = useTranslation('auth');
+  const unknown = linkFaultOf(failure);
+  if (unknown !== null) {
+    return fieldErrorText(t, 'value', unknown);
+  }
+  const refusal = isApiError(failure) && isShownByTheForm(failure) ? refusalOf(failure) : null;
+  return refusal === null || refusal.code === null
+    ? null
+    : refusalText(refusal, i18n.getFixedT(null, 'common'), i18n.language);
+}
+
+function LastLink({ failure }: { failure: unknown }) {
+  const text = useRefusalOfTheLink(failure);
+  return text === null ? <NoLink /> : <LinkRefused text={text} />;
+}
+
 function PasswordResetForm({ value }: { value: string }) {
   const { t, i18n } = useTranslation('auth');
   const common = i18n.getFixedT(null, 'common');
@@ -97,41 +163,12 @@ function PasswordResetForm({ value }: { value: string }) {
     );
   });
 
-  // A link of another account: the user stays signed in to the own account and has the menu of the sections.
-  if (reset.isSuccess && reset.data) {
-    return (
-      <>
-        <PageHeading>{t('resetPassword.title')}</PageHeading>
-        <FormRefusal text={t('resetPassword.doneSignedIn')} done />
-      </>
-    );
-  }
   if (reset.isSuccess) {
-    return (
-      <>
-        <PageHeading>{t('resetPassword.title')}</PageHeading>
-        <FormRefusal text={t('resetPassword.done')} done />
-        <MainActions>
-          <ButtonLink to={SIGN_IN_PATH} main>
-            {t('resetPassword.signIn')}
-          </ButtonLink>
-        </MainActions>
-      </>
-    );
+    return <PasswordChanged />;
   }
 
   if (linkFault !== null) {
-    return (
-      <>
-        <PageHeading>{t('resetPassword.title')}</PageHeading>
-        <div className={styles.lines}>
-          <FormRefusal text={linkFault} />
-          <div className={styles.link}>
-            <TextLink to={FORGOT_PASSWORD_PATH}>{t('resetPassword.requestNew')}</TextLink>
-          </div>
-        </div>
-      </>
-    );
+    return <LinkRefused text={linkFault} />;
   }
 
   const message = errors.password?.message;
@@ -167,7 +204,27 @@ function PasswordResetForm({ value }: { value: string }) {
 }
 
 export default function PasswordResetPage() {
+  const { t } = useTranslation('auth');
   const value = useLinkValue();
-  // Another link opens the form anew: nothing typed, refused or saved for the last link stays.
-  return value === null ? <NoLink /> : <PasswordResetForm key={value} value={value} />;
+  // The page opened anew in the same place, after a change of the user: the password sent is still told of.
+  const last = useLastAttempt('password-reset', useLocation().key);
+  if (value !== null) {
+    // Another link opens the form anew: nothing typed, refused or saved for the last link stays.
+    return <PasswordResetForm key={value} value={value} />;
+  }
+  if (last?.state === 'done') {
+    return <PasswordChanged />;
+  }
+  if (last?.state === 'failed') {
+    return <LastLink failure={last.failure} />;
+  }
+  if (last?.state === 'pending') {
+    return (
+      <>
+        <PageHeading>{t('resetPassword.title')}</PageHeading>
+        <LoadingPlaceholder label={t('common:busy.save')} />
+      </>
+    );
+  }
+  return <NoLink />;
 }

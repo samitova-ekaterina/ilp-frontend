@@ -206,7 +206,7 @@ it('keeps the leave button closed with its word of waiting, and Cancel still clo
   );
 });
 
-it('keeps the wait for one group out of the question about another, and its answer closes only its own question', async () => {
+it('opens no question about another group while one group is being left, until its answer comes', async () => {
   const user = userEvent.setup();
   const answer = anAnswerHeldBack();
   const left: string[] = [];
@@ -222,20 +222,18 @@ it('keeps the wait for one group out of the question about another, and its answ
   await user.click(first!);
   await user.click(screen.getByRole('button', { name: 'Leave' }));
   await screen.findByRole('button', { name: 'Leaving…' });
-  await user.keyboard('{Escape}');
+  await user.click(screen.getByRole('button', { name: 'Cancel' }));
 
+  expect(first).toBeDisabled();
+  expect(second).toBeDisabled();
   await user.click(second!);
-  const question = screen.getByRole('dialog');
-  expect(within(question).getByText('B1 Morning')).toBeVisible();
-  expect(within(question).getByRole('button', { name: 'Leave' })).toBeDisabled();
+  expect(screen.getByRole('dialog', { hidden: true })).not.toHaveAttribute('open');
   answer.letItGo();
 
   await waitFor(() =>
     expect(useToasts.getState().toasts).toMatchObject([{ text: 'You left the group.' }]),
   );
-  expect(screen.getByRole('dialog')).toHaveAttribute('open');
-  expect(within(screen.getByRole('dialog')).getByText('B1 Morning')).toBeVisible();
-  expect(within(screen.getByRole('dialog')).getByRole('button', { name: 'Leave' })).toBeEnabled();
+  await waitFor(() => expect(second).toBeEnabled());
   expect(left).toEqual(['g-1']);
 });
 
@@ -249,4 +247,29 @@ it('stays in the group on Cancel', async () => {
 
   expect(screen.getByRole('dialog', { hidden: true })).not.toHaveAttribute('open');
   expect(screen.getByText('B1 Evening')).toBeVisible();
+});
+
+it('sends one leaving for two presses of Leave', async () => {
+  const user = userEvent.setup();
+  const answer = anAnswerHeldBack();
+  const left: string[] = [];
+  server.use(
+    http.delete(MEMBERSHIP_PATH, async ({ params }) => {
+      left.push(String(params.id));
+      await answer.held();
+      return new HttpResponse(null, { status: 204 });
+    }),
+  );
+  openTheGroups([withTeacher]);
+  const [first] = await screen.findAllByRole('button', { name: 'Leave group' });
+  await user.click(first!);
+  const leave = screen.getByRole('button', { name: 'Leave' });
+
+  await user.dblClick(leave);
+  answer.letItGo();
+
+  await waitFor(() =>
+    expect(useToasts.getState().toasts).toMatchObject([{ text: 'You left the group.' }]),
+  );
+  expect(left).toEqual(['g-1']);
 });

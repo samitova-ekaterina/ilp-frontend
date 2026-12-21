@@ -36,8 +36,8 @@ function anAction(settings?: { resultKeptAfterAChange?: boolean }, after = () =>
   const view = renderHook(
     () =>
       useMutation({
-        ...owned(async (name: string, owner) => {
-          await request<void>(PATH, { method: 'PATCH', body: JSON.stringify({ name }) }, { owner });
+        ...owned(async (name: string, asked) => {
+          await request<void>(PATH, { method: 'PATCH', body: JSON.stringify({ name }) }, asked);
           after();
           return name;
         }, settings),
@@ -120,8 +120,8 @@ it('keeps the result when the user changes after the request has been sent', asy
     () =>
       useMutation(
         owned(
-          async (_: void, owner) => {
-            await request<void>(PATH, { method: 'PATCH' }, { owner, keptAfterAChange: true });
+          async (_: void, asked) => {
+            await request<void>(PATH, { method: 'PATCH' }, { ...asked, keptAfterAChange: true });
             return 'kept';
           },
           { resultKeptAfterAChange: true },
@@ -133,11 +133,11 @@ it('keeps the result when the user changes after the request has been sent', asy
   await expect(act(() => result.current.mutateAsync())).resolves.toBe('kept');
 });
 
-// A browser with neither the channel nor the storage: the tab cannot hear of a change of the user.
+// A browser without the channel whose storage can be read but takes no value: the tab cannot hear of a change.
 async function aTabThatHearsNothing() {
   vi.stubGlobal('BroadcastChannel', undefined);
-  vi.spyOn(Storage.prototype, 'getItem').mockImplementation(() => {
-    throw new Error('The storage is refused.');
+  vi.spyOn(Storage.prototype, 'setItem').mockImplementation(() => {
+    throw new DOMException('The storage is full.', 'QuotaExceededError');
   });
   return {
     owner: await import('./owner'),
@@ -166,8 +166,8 @@ it('asks who is signed in before a change when the tab cannot hear the other tab
   const { result } = renderHook(
     () =>
       useMutation(
-        modules.owner.owned((_: void, owner) =>
-          modules.request.request<void>(PATH, { method: 'PATCH' }, { owner }),
+        modules.owner.owned((_: void, asked) =>
+          modules.request.request<void>(PATH, { method: 'PATCH' }, asked),
         ),
       ),
     { wrapper: ({ children }) => withRequests(children, requests) },
@@ -190,8 +190,8 @@ it('does not send the change of the earlier user when the tab finds another user
   const { result } = renderHook(
     () =>
       useMutation(
-        modules.owner.owned((_: void, owner) =>
-          modules.request.request<void>(PATH, { method: 'PATCH' }, { owner }),
+        modules.owner.owned((_: void, asked) =>
+          modules.request.request<void>(PATH, { method: 'PATCH' }, asked),
         ),
       ),
     { wrapper: ({ children }) => withRequests(children, requests) },
@@ -214,8 +214,8 @@ it('asks nothing before an action of a guest, also in a tab that cannot hear the
   const { result } = renderHook(
     () =>
       useMutation(
-        modules.owner.owned((_: void, owner) =>
-          modules.request.request<void>(PATH, { method: 'PATCH' }, { owner }),
+        modules.owner.owned((_: void, asked) =>
+          modules.request.request<void>(PATH, { method: 'PATCH' }, asked),
         ),
       ),
     { wrapper: ({ children }) => withRequests(children, requests) },
@@ -247,7 +247,7 @@ function aPageWithAnAction(requests = newRequests()) {
       useNotSentAfterLeaving(WAITING_KEY);
       return useMutation({
         mutationKey: WAITING_KEY,
-        ...owned((_: void, owner) => request<void>(PATH, { method: 'PATCH' }, { owner })),
+        ...owned((_: void, asked) => request<void>(PATH, { method: 'PATCH' }, asked)),
       });
     },
     { wrapper: ({ children }) => withRequests(children, requests) },
@@ -304,7 +304,7 @@ it('leaves waiting actions of other pages alone when a page is left', async () =
     () =>
       useMutation({
         mutationKey: ['another-action'],
-        ...owned((_: void, owner) => request<void>(PATH, { method: 'PATCH' }, { owner })),
+        ...owned((_: void, asked) => request<void>(PATH, { method: 'PATCH' }, asked)),
       }),
     { wrapper: ({ children }) => withRequests(children, requests) },
   );
@@ -329,8 +329,8 @@ it('asks nothing for a user who has changed while the action waited, in a tab th
   const { result } = renderHook(
     () =>
       useMutation(
-        modules.owner.owned((_: void, owner) =>
-          modules.request.request<void>(PATH, { method: 'PATCH' }, { owner }),
+        modules.owner.owned((_: void, asked) =>
+          modules.request.request<void>(PATH, { method: 'PATCH' }, asked),
         ),
       ),
     { wrapper: ({ children }) => withRequests(children, requests) },
@@ -354,7 +354,7 @@ it('leaves a waiting action whose name only begins as the name of the left page'
     () =>
       useMutation({
         mutationKey: [...WAITING_KEY, 'and more'],
-        ...owned((_: void, owner) => request<void>(PATH, { method: 'PATCH' }, { owner })),
+        ...owned((_: void, asked) => request<void>(PATH, { method: 'PATCH' }, asked)),
       }),
     { wrapper: ({ children }) => withRequests(children, requests) },
   );
@@ -378,7 +378,7 @@ it('does not send a waiting action of a page that has become another page', asyn
       useNotSentAfterLeaving(key);
       return useMutation({
         mutationKey: key,
-        ...owned((_: void, owner) => request<void>(PATH, { method: 'PATCH' }, { owner })),
+        ...owned((_: void, asked) => request<void>(PATH, { method: 'PATCH' }, asked)),
       });
     },
     {
@@ -395,4 +395,92 @@ it('does not send a waiting action of a page that has become another page', asyn
   await new Promise((resolve) => setTimeout(resolve, 20));
 
   expect(changes.count).toBe(0);
+});
+
+// An action that the server refuses, and that waits for something more before it gives the refusal.
+function aRefusedAction(settings: { resultKeptAfterAChange?: boolean }, meanwhile: () => void) {
+  server.use(
+    http.patch(PATH, () =>
+      HttpResponse.json({ code: 'a.refusal', requestId: 'r' }, { status: 409 }),
+    ),
+  );
+  document.cookie = 'XSRF-TOKEN=a-token; Path=/';
+  const requests = newRequests();
+  const onError = vi.fn();
+  const view = renderHook(
+    () =>
+      useMutation({
+        ...owned(async (_: void, asked) => {
+          try {
+            await request<void>(PATH, { method: 'PATCH' }, asked);
+          } catch (error) {
+            meanwhile();
+            throw error;
+          }
+        }, settings),
+        onError,
+      }),
+    { wrapper: ({ children }) => withRequests(children, requests) },
+  );
+  return { ...view, onError };
+}
+
+it('gives a refusal that comes after the user has changed as an answer of an earlier session', async () => {
+  const { result, onError } = aRefusedAction({}, startAnotherSession);
+
+  await act(() => result.current.mutateAsync().catch(() => undefined));
+
+  expect(onError.mock.calls[0]?.[0]).toBeInstanceOf(AnswerOfAnEarlierSession);
+});
+
+it('gives the refusal itself when the user is the same', async () => {
+  const { result, onError } = aRefusedAction({}, () => {});
+
+  await act(() => result.current.mutateAsync().catch(() => undefined));
+
+  expect(onError.mock.calls[0]?.[0]).not.toBeInstanceOf(AnswerOfAnEarlierSession);
+});
+
+it('gives the refusal of an action whose result is kept, also after the user has changed', async () => {
+  const { result, onError } = aRefusedAction({ resultKeptAfterAChange: true }, startAnotherSession);
+
+  await act(() => result.current.mutateAsync().catch(() => undefined));
+
+  expect(onError.mock.calls[0]?.[0]).not.toBeInstanceOf(AnswerOfAnEarlierSession);
+});
+
+it('asks who is signed in again before a second try after the token was refused, and sends nothing for another user', async () => {
+  const modules = await aTabThatHearsNothing();
+  let tries = 0;
+  server.use(
+    http.patch(PATH, () => {
+      tries += 1;
+      return HttpResponse.json({ code: 'auth.csrf', requestId: 'r' }, { status: 403 });
+    }),
+  );
+  document.cookie = 'XSRF-TOKEN=refused; Path=/';
+  let whoAmI = 0;
+  server.use(
+    http.get(ME_PATH, () => {
+      whoAmI += 1;
+      return HttpResponse.json(whoAmI === 1 ? teacher : { ...teacher, email: 'bob@example.com' });
+    }),
+  );
+  const requests = newRequests();
+  requests.setQueryData(ME_KEY, teacher);
+  const { result } = renderHook(
+    () =>
+      useMutation(
+        modules.owner.owned((_: void, asked) =>
+          modules.request.request<void>(PATH, { method: 'PATCH' }, asked),
+        ),
+      ),
+    { wrapper: ({ children }) => withRequests(children, requests) },
+  );
+
+  const error = await act(() => result.current.mutateAsync().catch((failure: unknown) => failure));
+
+  expect(error).toBeInstanceOf(modules.request.AnswerOfAnEarlierSession);
+  expect(whoAmI).toBe(2);
+  expect(tries).toBe(1);
 });

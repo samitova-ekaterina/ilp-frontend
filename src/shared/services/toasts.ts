@@ -4,7 +4,14 @@ import type { Refusal } from './refusals';
 export type ToastMessage = 'errors.network' | 'errors.server' | 'errors.unexpected';
 
 // A refusal the server has named a reason for is shown with the text of that reason, the message is its spare text.
-type ErrorToast = { id: string; kind: 'error'; message: ToastMessage; refusal?: Refusal };
+type ErrorToast = {
+  id: string;
+  kind: 'error';
+  message: ToastMessage;
+  refusal?: Refusal;
+  // The window the action of the message was started in, or nothing for the page.
+  window: symbol | null;
+};
 
 // The timer stays with its message, so removing the message stops its count too.
 type DoneToast = {
@@ -14,6 +21,7 @@ type DoneToast = {
   timer: ReturnType<typeof setTimeout>;
   // A message of a success has no reason of a refusal.
   refusal?: never;
+  window: symbol | null;
 };
 
 export type Toast = ErrorToast | DoneToast;
@@ -23,8 +31,8 @@ export const DONE_SHOWN_MS = 5000;
 
 type ToastState = {
   toasts: Toast[];
-  show: (message: ToastMessage, refusal?: Refusal) => void;
-  showDone: (text: string) => void;
+  show: (message: ToastMessage, refusal?: Refusal, window?: symbol | null) => void;
+  showDone: (text: string, window?: symbol | null) => void;
   hide: (message: ToastMessage) => void;
   dismiss: (id: string) => void;
   clear: () => void;
@@ -38,23 +46,30 @@ function stopTimerOf(toast: Toast | undefined) {
 
 export const useToasts = create<ToastState>()((set, get) => ({
   toasts: [],
-  show: (message, refusal) =>
+  show: (message, refusal, window = null) =>
     set((state) => {
+      // A message of another window is another message: each stays where its action was started.
       const isTheSame = (toast: Toast): toast is ErrorToast =>
         toast.kind === 'error' &&
         toast.message === message &&
-        (toast.refusal?.code ?? null) === (refusal?.code ?? null);
+        (toast.refusal?.code ?? null) === (refusal?.code ?? null) &&
+        toast.window === window;
       // A repeated refusal keeps its one message, with the time to wait of the latest answer.
       return state.toasts.some(isTheSame)
         ? {
             toasts: state.toasts.map((toast) => (isTheSame(toast) ? { ...toast, refusal } : toast)),
           }
         : {
-            toasts: [...state.toasts, { id: crypto.randomUUID(), kind: 'error', message, refusal }],
+            toasts: [
+              ...state.toasts,
+              { id: crypto.randomUUID(), kind: 'error', message, refusal, window },
+            ],
           };
     }),
-  showDone: (text) => {
-    const shown = get().toasts.find((toast) => toast.kind === 'done' && toast.text === text);
+  showDone: (text, window = null) => {
+    const shown = get().toasts.find(
+      (toast) => toast.kind === 'done' && toast.text === text && toast.window === window,
+    );
     // The same text again keeps its one message and starts the count of its time again.
     stopTimerOf(shown);
     const id = shown?.id ?? crypto.randomUUID();
@@ -62,7 +77,7 @@ export const useToasts = create<ToastState>()((set, get) => ({
     set((state) => ({
       toasts: shown
         ? state.toasts.map((toast) => (toast.id === id ? { ...toast, timer } : toast))
-        : [...state.toasts, { id, kind: 'done', text, timer }],
+        : [...state.toasts, { id, kind: 'done', text, timer, window }],
     }));
   },
   hide: (message) =>
