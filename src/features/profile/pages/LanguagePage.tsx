@@ -13,6 +13,7 @@ import { fieldErrorText } from '../../../shared/services/formRefusals';
 import { useMe } from '../../../shared/services/me';
 import { BackToTheProfile, ChangeScreen } from '../components/ChangeScreen';
 import styles from '../components/ChangeScreen.module.css';
+import { useClosedWhileSending } from '../../../shared/services/closedWhileSending';
 import { useChangeProfile } from '../services/profile';
 import { useRefusalLine } from '../services/refusalLine';
 import { useBackToTheProfile } from '../services/saved';
@@ -65,13 +66,19 @@ function LanguageForm({ languages }: { languages: Language[] }) {
     resetOptions: { keepDirtyValues: true },
   });
   const refusal = useRefusalLine(setError, ['interfaceLanguage']);
+  const fields = useClosedWhileSending();
 
   const send = handleSubmit((values) => {
     refusal.clear();
+    fields.close();
     change.mutate(values, {
-      onError: refusal.take,
+      onError: (error) => {
+        fields.open();
+        refusal.take(error);
+      },
       // The screen turns to the new language first, so the message is in it too.
       onSuccess: async () => {
+        fields.open();
         await chooseLanguage(values.interfaceLanguage);
         await i18n.loadNamespaces('profile');
         back(i18n.t('profile:saved'));
@@ -89,6 +96,7 @@ function LanguageForm({ languages }: { languages: Language[] }) {
     <ChangeScreen
       title={t('rows.language')}
       busy={change.isPending}
+      closed={fields.closed}
       waiting={refusal.waiting}
       onSubmit={(event) => void send(event)}
     >

@@ -305,10 +305,19 @@ export default function CreateAccountPage() {
   const line = shown.refusal && refusalText(shown.refusal, common, i18n.language);
 
   if (!second) {
-    const emailField = field('email');
+    // After a Next that failed, a refused field is checked again as it is corrected, so its error goes with the mistake.
+    const checkAgain = (name: (typeof FIRST_SCREEN)[number]) => {
+      if (errors[name] !== undefined) {
+        void trigger(name);
+      }
+    };
+    const emailField = field('email', { onChange: () => checkAgain('email') });
     const countryField = field('countryCode', {
       // Another country has another age of consent: a month of the last one may not fit.
-      onChange: () => setValue('birthMonth', ''),
+      onChange: () => {
+        setValue('birthMonth', '');
+        checkAgain('countryCode');
+      },
     });
     return (
       <>
@@ -353,6 +362,10 @@ export default function CreateAccountPage() {
                 label={t('createAccount.password')}
                 error={passwordError}
                 {...password}
+                onChange={(value) => {
+                  password.onChange(value);
+                  checkAgain('password');
+                }}
                 disabled={sending}
               />
             )}

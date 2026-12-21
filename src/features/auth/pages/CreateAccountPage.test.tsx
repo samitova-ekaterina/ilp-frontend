@@ -137,6 +137,43 @@ it('does not go on while a field of the first screen is empty, and says why unde
   expect(router.state.location.search).toBe('');
 });
 
+it('takes away the error of each field of the first screen as soon as the field is corrected', async () => {
+  prepare();
+  const { router, user } = open();
+  await user.click(await screen.findByRole('button', { name: 'Next' }));
+  await screen.findByText('Enter an e-mail address');
+
+  await user.type(screen.getByLabelText('E-mail'), 'anna@example.com');
+  await waitFor(() =>
+    expect(screen.getByLabelText('E-mail')).not.toHaveAttribute('aria-invalid', 'true'),
+  );
+  expect(screen.queryByText('Enter an e-mail address')).not.toBeInTheDocument();
+  expect(screen.getByLabelText('Password')).toHaveAttribute('aria-invalid', 'true');
+
+  await user.type(screen.getByLabelText('Password'), PASSWORD);
+  await waitFor(() =>
+    expect(screen.getByLabelText('Password')).not.toHaveAttribute('aria-invalid', 'true'),
+  );
+  expect(screen.getByLabelText('Country')).toHaveAttribute('aria-invalid', 'true');
+
+  await user.selectOptions(screen.getByLabelText('Country'), 'LT');
+  await waitFor(() =>
+    expect(screen.getByLabelText('Country')).not.toHaveAttribute('aria-invalid', 'true'),
+  );
+  expect(screen.queryByText('Choose a country')).not.toBeInTheDocument();
+  expect(router.state.location.search).toBe('');
+});
+
+it('does not mark a field before the first Next, while the user is still typing', async () => {
+  prepare();
+  const { user } = open();
+
+  await user.type(await screen.findByLabelText('E-mail'), 'anna');
+
+  expect(screen.getByLabelText('E-mail')).not.toHaveAttribute('aria-invalid', 'true');
+  expect(screen.queryByText(/e-mail address/i)).not.toBeInTheDocument();
+});
+
 it('goes to the second screen with Next and back with Back, keeping what was filled in', async () => {
   prepare();
   const { router, user } = open('/create-account?from=%2Ftoday');

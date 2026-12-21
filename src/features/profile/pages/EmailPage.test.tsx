@@ -3,6 +3,7 @@ import userEvent from '@testing-library/user-event';
 import { http, HttpResponse } from 'msw';
 import { expect, it } from 'vitest';
 import { useToasts } from '../../../shared/services/toasts';
+import { anAnswerHeldBack } from '../../../shared/testing/heldAnswer';
 import { silenceTheErrorLog } from '../../../shared/testing/log';
 import { openPageAt } from '../../../shared/testing/pageAt';
 import { liza, ME_PATH, problem, server } from '../../../shared/testing/server';
@@ -149,4 +150,23 @@ it('keeps the button closed during a pause of the server', async () => {
 
   expect(await screen.findByText(/^Too many attempts\. Try again in 58 seconds\.$/)).toBeVisible();
   expect(screen.getByRole('button', { name: 'Save' })).toBeDisabled();
+});
+
+it('closes both fields while the correction is being sent', async () => {
+  const answer = anAnswerHeldBack();
+  const router = openTheEmail();
+  server.use(
+    http.put(EMAIL_PATH, async () => {
+      await answer.held();
+      return new HttpResponse(null, { status: 204 });
+    }),
+  );
+
+  await fillAndSend();
+  await screen.findByRole('button', { name: 'Saving…' });
+
+  expect(screen.getByRole('textbox', { name: 'New e-mail' })).toBeDisabled();
+  expect(screen.getByLabelText('Current password')).toBeDisabled();
+  answer.letItGo();
+  await waitFor(() => expect(router.state.location.pathname).toBe('/profile'));
 });

@@ -18,7 +18,6 @@ import { useLearningLinks } from '../../../shared/services/learningLinks';
 import { rolesOf, useMe } from '../../../shared/services/me';
 import { useSignOut } from '../../../shared/services/session';
 import { useGiveStatisticsConsent } from '../../../shared/services/statisticsConsent';
-import { useWideScreen } from '../../../shared/services/wideScreen';
 import { PasswordForm } from '../components/PasswordForm';
 import {
   EMAIL_PATH,
@@ -28,6 +27,7 @@ import {
   PASSWORD_PATH,
   TIME_ZONE_PATH,
 } from '../paths';
+import { usePasswordInTheRow } from '../services/passwordLayout';
 import { useStartRole } from '../services/profile';
 import styles from './ProfilePage.module.css';
 import { isThePage } from '../../../shared/services/thePage';
@@ -113,7 +113,7 @@ export default function ProfilePage() {
   const startLearning = useStartRole('learning');
   const [asking, setAsking] = useState<Kind | null>(null);
   const { pathname } = useLocation();
-  const passwordInTheRow = useWideScreen() && isThePage(pathname, PASSWORD_PATH);
+  const passwordInTheRow = usePasswordInTheRow() && isThePage(pathname, PASSWORD_PATH);
   const user = me.data;
   if (!user) {
     return <PageHeading>{t('common:menu.profile')}</PageHeading>;

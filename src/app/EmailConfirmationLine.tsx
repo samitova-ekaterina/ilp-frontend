@@ -14,7 +14,9 @@ export function EmailConfirmationLine() {
         <TriangleAlert aria-hidden className={styles.icon} />
         {t('emailLine.text')}
       </p>
-      <TextButton onClick={() => send.mutate()}>{t('emailLine.send')}</TextButton>
+      <TextButton disabled={send.isPending} onClick={() => send.mutate()}>
+        {t('emailLine.send')}
+      </TextButton>
     </div>
   );
 }

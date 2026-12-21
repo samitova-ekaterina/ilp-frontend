@@ -5,6 +5,7 @@ import { http, HttpResponse } from 'msw';
 import { expect, it } from 'vitest';
 import { useToasts } from '../../../shared/services/toasts';
 import { silenceTheErrorLog } from '../../../shared/testing/log';
+import { anAnswerHeldBack } from '../../../shared/testing/heldAnswer';
 import { openPageAt } from '../../../shared/testing/pageAt';
 import {
   languages,
@@ -140,4 +141,26 @@ it('says on the page that the list did not come, once, and asks for it again', a
   await user.click(tryAgain);
 
   expect(await screen.findByRole('combobox', { name: 'Language' })).toHaveValue('en');
+});
+
+it('closes the list while the choice is being saved', async () => {
+  const user = userEvent.setup();
+  const answer = anAnswerHeldBack();
+  server.use(
+    http.patch(ME_PATH, async () => {
+      await answer.held();
+      return new HttpResponse(null, { status: 204 });
+    }),
+  );
+  const router = openPageAt('/profile/language', LanguagePage, liza, '/profile');
+  const list = await screen.findByRole('combobox', { name: 'Language' });
+  await waitFor(() => expect(list).toHaveValue('en'));
+
+  await user.selectOptions(list, 'ru');
+  await user.click(screen.getByRole('button', { name: 'Save' }));
+  await screen.findByRole('button', { name: 'Saving…' });
+
+  expect(list).toBeDisabled();
+  answer.letItGo();
+  await waitFor(() => expect(router.state.location.pathname).toBe('/profile'));
 });

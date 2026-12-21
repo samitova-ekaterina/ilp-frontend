@@ -5,11 +5,13 @@ import { useTranslation } from 'react-i18next';
 import { z } from 'zod';
 import { Button } from '../../../shared/components/Button';
 import { ButtonLink } from '../../../shared/components/ButtonLink';
+import { ClosedFields } from '../../../shared/components/ClosedFields';
 import { FormRefusal } from '../../../shared/components/FormRefusal';
 import { MainActions } from '../../../shared/components/MainActions';
 import { NewPasswordField } from '../../../shared/components/NewPasswordField';
 import { PageHeading } from '../../../shared/components/PageHeading';
 import { TextLink } from '../../../shared/components/TextLink';
+import { useClosedWhileSending } from '../../../shared/services/closedWhileSending';
 import { applyRefusal, fieldErrorText } from '../../../shared/services/formRefusals';
 import { useLinkValue } from '../../../shared/services/linkValue';
 import { passwordRuleState } from '../../../shared/services/passwordRule';
@@ -71,11 +73,16 @@ function PasswordResetForm({ value }: { value: string }) {
     formState: { errors },
   } = useForm<Values>({ resolver: zodResolver(rules), defaultValues: { password: '' } });
 
+  const fields = useClosedWhileSending();
+
   const send = handleSubmit(({ password }) => {
+    fields.close();
     reset.mutate(
       { value, password },
       {
+        onSuccess: fields.open,
         onError: (error) => {
+          fields.open();
           const unknown = linkFaultOf(error);
           if (unknown !== null) {
             setLinkFault(fieldErrorText(t, 'value', unknown));
@@ -140,13 +147,15 @@ function PasswordResetForm({ value }: { value: string }) {
     <>
       <PageHeading>{t('resetPassword.title')}</PageHeading>
       <form noValidate className={styles.form} onSubmit={(event) => void send(event)}>
-        <Controller
-          name="password"
-          control={control}
-          render={({ field }) => (
-            <NewPasswordField label={t('resetPassword.password')} error={error} {...field} />
-          )}
-        />
+        <ClosedFields closed={fields.closed}>
+          <Controller
+            name="password"
+            control={control}
+            render={({ field }) => (
+              <NewPasswordField label={t('resetPassword.password')} error={error} {...field} />
+            )}
+          />
+        </ClosedFields>
         <MainActions>
           <Button variant="main" type="submit" disabled={reset.isPending}>
             {reset.isPending ? t('common:busy.save') : t('resetPassword.submit')}

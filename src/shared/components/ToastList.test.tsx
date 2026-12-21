@@ -3,6 +3,7 @@ import userEvent from '@testing-library/user-event';
 import i18n from 'i18next';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { DONE_SHOWN_MS, useToasts } from '../services/toasts';
+import { QuestionDialog } from './QuestionDialog';
 import { ToastList } from './ToastList';
 
 function regions() {
@@ -98,4 +99,37 @@ describe('with the clock of the test', () => {
 
     expect(regions().done).toBeEmptyDOMElement();
   });
+});
+
+// A page with the messages and a question window, as the frame of a page and a page with a question.
+function APageWithAQuestion({ open }: { open: boolean }) {
+  return (
+    <>
+      <ToastList />
+      <QuestionDialog
+        open={open}
+        question="Start teaching?"
+        action="Start teaching"
+        onConfirm={() => undefined}
+        onCancel={() => undefined}
+      />
+    </>
+  );
+}
+
+it('puts the messages inside an open question window, where they can be closed, and back on the page when it closes', async () => {
+  const user = userEvent.setup();
+  const { rerender } = render(<APageWithAQuestion open />);
+  const dialog = screen.getByRole('dialog', { name: 'Start teaching?' });
+
+  act(() => useToasts.getState().show('errors.server'));
+  const list = screen.getByRole('region', { name: 'Messages' });
+  expect(dialog).toContainElement(list);
+  await user.click(within(list).getByRole('button', { name: 'Close the message' }));
+  expect(useToasts.getState().toasts).toEqual([]);
+
+  rerender(<APageWithAQuestion open={false} />);
+  expect(dialog).not.toContainElement(
+    screen.getByRole('region', { name: 'Messages', hidden: true }),
+  );
 });

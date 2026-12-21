@@ -11,6 +11,9 @@ import { PasswordField } from '../../../shared/components/PasswordField';
 import { fieldErrorText } from '../../../shared/services/formRefusals';
 import { passwordRuleState } from '../../../shared/services/passwordRule';
 import { PROFILE_PATH } from '../paths';
+import { ClosedFields } from '../../../shared/components/ClosedFields';
+import { useClosedWhileSending } from '../../../shared/services/closedWhileSending';
+import { useHoldThePasswordLayout } from '../services/passwordLayout';
 import { useChangePassword } from '../services/profile';
 import { useRefusalLine } from '../services/refusalLine';
 import { useBackToTheProfile } from '../services/saved';
@@ -56,16 +59,28 @@ export function PasswordForm({ inline = false }: PasswordFormProps) {
     register,
     handleSubmit,
     setError,
-    formState: { errors },
+    formState: { errors, isDirty },
   } = useForm<Values>({
     resolver: zodResolver(rules),
     defaultValues: { currentPassword: '', password: '' },
   });
+  useHoldThePasswordLayout(isDirty || change.isPending);
   const refusal = useRefusalLine(setError, FIELDS);
+  const closing = useClosedWhileSending();
 
   const send = handleSubmit((values) => {
     refusal.clear();
-    change.mutate(values, { onSuccess: () => back(t('password.saved')), onError: refusal.take });
+    closing.close();
+    change.mutate(values, {
+      onSuccess: () => {
+        closing.open();
+        back(t('password.saved'));
+      },
+      onError: (error) => {
+        closing.open();
+        refusal.take(error);
+      },
+    });
   });
 
   const message = errors.password?.message;
@@ -112,6 +127,7 @@ export function PasswordForm({ inline = false }: PasswordFormProps) {
       <ChangeScreen
         title={t('rows.password')}
         busy={change.isPending}
+        closed={closing.closed}
         waiting={refusal.waiting}
         submit={t('password.submit')}
         onSubmit={(event) => void send(event)}
@@ -130,7 +146,7 @@ export function PasswordForm({ inline = false }: PasswordFormProps) {
       <h2 id={headingId} className={styles.heading}>
         {t('rows.password')}
       </h2>
-      {fields}
+      <ClosedFields closed={closing.closed}>{fields}</ClosedFields>
       <div className={styles.buttons}>
         <Button variant="main" type="submit" disabled={change.isPending || refusal.waiting}>
           {change.isPending ? t('common:busy.save') : t('password.submit')}

@@ -1,13 +1,15 @@
 import { zodResolver } from '@hookform/resolvers/zod';
 import { useState } from 'react';
-import { useForm } from 'react-hook-form';
+import { useForm, useWatch } from 'react-hook-form';
 import { useTranslation } from 'react-i18next';
 import { z } from 'zod';
 import { Button } from '../../../shared/components/Button';
+import { ClosedFields } from '../../../shared/components/ClosedFields';
 import { FormRefusal } from '../../../shared/components/FormRefusal';
 import { MainActions } from '../../../shared/components/MainActions';
 import { PageHeading } from '../../../shared/components/PageHeading';
 import { TextField } from '../../../shared/components/TextField';
+import { useClosedWhileSending } from '../../../shared/services/closedWhileSending';
 import { applyRefusal, fieldErrorText } from '../../../shared/services/formRefusals';
 import { refusalText } from '../../../shared/services/refusals';
 import { useShownRefusal } from '../../../shared/services/shownRefusal';
@@ -26,18 +28,28 @@ export default function ForgotPasswordPage() {
   const sendLetter = useSendPasswordResetLetter();
   const shown = useShownRefusal();
   // The form stays after the answer: an address typed wrong can be corrected and sent again.
-  const [sent, setSent] = useState(false);
+  const [sentTo, setSentTo] = useState<string | null>(null);
+  const fields = useClosedWhileSending();
   const {
     register,
     handleSubmit,
     setError,
+    control,
     formState: { errors },
   } = useForm<Values>({ resolver: zodResolver(rules), defaultValues: { email: '' } });
+  // The answer is about the address that was sent: once the field holds another one, it is not shown.
+  const typed = useWatch({ control, name: 'email' });
+  const sent = sentTo !== null && sentTo === typed;
 
   const send = handleSubmit((values) => {
+    fields.close();
     sendLetter.mutate(values, {
-      onSuccess: () => setSent(true),
+      onSuccess: () => {
+        fields.open();
+        setSentTo(values.email);
+      },
       onError: (error) => {
+        fields.open();
         const refusal = applyRefusal(error, setError, FIELDS);
         if (refusal !== null) {
           shown.show(refusal);
@@ -57,21 +69,23 @@ export default function ForgotPasswordPage() {
         className={styles.form}
         onSubmit={(event) => {
           shown.clear();
-          setSent(false);
+          setSentTo(null);
           void send(event);
         }}
       >
         <p className={styles.text}>{t('forgotPassword.text')}</p>
         <div className={styles.lines}>
-          <TextField
-            label={t('forgotPassword.email')}
-            type="email"
-            autoComplete="username"
-            spellCheck={false}
-            autoCapitalize="none"
-            error={errors.email && fieldErrorText(t, 'email', errors.email.message)}
-            {...emailField}
-          />
+          <ClosedFields closed={fields.closed}>
+            <TextField
+              label={t('forgotPassword.email')}
+              type="email"
+              autoComplete="username"
+              spellCheck={false}
+              autoCapitalize="none"
+              error={errors.email && fieldErrorText(t, 'email', errors.email.message)}
+              {...emailField}
+            />
+          </ClosedFields>
           {line ? <FormRefusal text={line} /> : null}
           {sent ? <FormRefusal text={t('forgotPassword.sent')} done /> : null}
         </div>

@@ -13,6 +13,7 @@ import { isApiError } from '../../../shared/services/request';
 import { ChangeScreen } from '../components/ChangeScreen';
 import styles from '../components/ChangeScreen.module.css';
 import { PROFILE_PATH } from '../paths';
+import { useClosedWhileSending } from '../../../shared/services/closedWhileSending';
 import { useCorrectEmail } from '../services/profile';
 import { useRefusalLine } from '../services/refusalLine';
 import { useBackToTheProfile } from '../services/saved';
@@ -44,12 +45,18 @@ function EmailForm() {
     defaultValues: { email: '', currentPassword: '' },
   });
   const refusal = useRefusalLine(setError, FIELDS);
+  const fields = useClosedWhileSending();
 
   const send = handleSubmit((values) => {
     refusal.clear();
+    fields.close();
     correct.mutate(values, {
-      onSuccess: () => back(t('email.saved')),
+      onSuccess: () => {
+        fields.open();
+        back(t('email.saved'));
+      },
       onError: (error) => {
+        fields.open();
         if (isApiError(error) && error.problem?.code === TAKEN) {
           setError('email', { type: 'server', message: TAKEN }, { shouldFocus: true });
           return;
@@ -70,6 +77,7 @@ function EmailForm() {
       title={t('rows.email')}
       intro={t('email.text')}
       busy={correct.isPending}
+      closed={fields.closed}
       waiting={refusal.waiting}
       onSubmit={(event) => void send(event)}
     >

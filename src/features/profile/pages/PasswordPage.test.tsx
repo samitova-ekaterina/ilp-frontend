@@ -6,6 +6,7 @@ import { RouterProvider } from 'react-router/dom';
 import { render } from '@testing-library/react';
 import { expect, it } from 'vitest';
 import { useToasts } from '../../../shared/services/toasts';
+import { anAnswerHeldBack } from '../../../shared/testing/heldAnswer';
 import { silenceTheErrorLog } from '../../../shared/testing/log';
 import { withRequests } from '../../../shared/testing/render';
 import { setWideScreen } from '../../../shared/testing/screenWidth';
@@ -177,4 +178,79 @@ it('opens the form in the row of the profile on a computer also by the address w
 
   expect(screen.getByRole('heading', { level: 1, name: 'Profile' })).toBeVisible();
   expect(within(form).getByLabelText('Current password')).toBeVisible();
+});
+
+it.each([
+  ['a phone turned on its side', false],
+  ['a window made narrow', true],
+])(
+  'keeps the typed passwords and the form on %s before the passwords are sent',
+  async (_, wide) => {
+    setWideScreen(wide);
+    const user = userEvent.setup();
+    openThePassword();
+    await user.type(await screen.findByLabelText('Current password'), 'the current one');
+
+    act(() => setWideScreen(!wide));
+
+    expect(screen.getByLabelText('Current password')).toHaveValue('the current one');
+    expect(screen.queryByRole('heading', { level: 1, name: 'Profile' }) !== null).toBe(wide);
+  },
+);
+
+it.each([
+  ['changed', () => new HttpResponse(null, { status: 204 })],
+  [
+    'refused for a wrong current password',
+    () =>
+      HttpResponse.json(
+        {
+          ...problem(400, 'common.bad-request'),
+          errors: [{ field: 'currentPassword', code: 'incorrect' }],
+        },
+        { status: 400 },
+      ),
+  ],
+])(
+  'keeps one form and its answer when the phone is turned while the password is being %s',
+  async (outcome, answer) => {
+    silenceTheErrorLog();
+    const held = anAnswerHeldBack();
+    server.use(
+      http.put(PASSWORD_PATH, async () => {
+        await held.held();
+        return answer();
+      }),
+    );
+    const router = openThePassword();
+    await fillAndSend();
+    await screen.findByRole('button', { name: 'Saving…' });
+    expect(screen.getByLabelText('Current password')).toBeDisabled();
+
+    act(() => setWideScreen(true));
+    expect(screen.getByRole('button', { name: 'Saving…' })).toBeDisabled();
+    held.letItGo();
+
+    if (outcome === 'changed') {
+      await waitFor(() => expect(router.state.location.pathname).toBe('/profile'));
+      expect(useToasts.getState().toasts).toMatchObject([
+        { kind: 'done', text: 'Password changed. Other devices are signed out.' },
+      ]);
+    } else {
+      expect(await screen.findByText('Current password is incorrect')).toBeVisible();
+      const current = screen.getByLabelText('Current password');
+      expect(current).toBeEnabled();
+      expect(current).toHaveFocus();
+    }
+  },
+);
+
+it('follows the width of the window again once the form is no longer in use', async () => {
+  const user = userEvent.setup();
+  openThePassword();
+  await user.type(await screen.findByLabelText('Current password'), 'x');
+  act(() => setWideScreen(true));
+  await user.clear(screen.getByLabelText('Current password'));
+
+  expect(await screen.findByRole('heading', { level: 1, name: 'Profile' })).toBeVisible();
 });

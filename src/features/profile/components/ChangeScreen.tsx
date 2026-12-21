@@ -2,6 +2,7 @@ import type { FormEvent, ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 import { BackLink } from '../../../shared/components/BackLink';
 import { Button } from '../../../shared/components/Button';
+import { ClosedFields } from '../../../shared/components/ClosedFields';
 import { MainActions } from '../../../shared/components/MainActions';
 import { PageHeading } from '../../../shared/components/PageHeading';
 import { PROFILE_PATH } from '../paths';
@@ -12,6 +13,8 @@ type ChangeScreenProps = {
   // The text above the fields, as on the correction of the e-mail.
   intro?: string;
   busy: boolean;
+  // While the change is being sent the fields are closed.
+  closed?: boolean;
   // A pause of the server: the button stays closed until it ends.
   waiting?: boolean;
   submit?: string;
@@ -33,6 +36,7 @@ export function ChangeScreen({
   title,
   intro,
   busy,
+  closed = false,
   waiting = false,
   submit,
   onSubmit,
@@ -45,7 +49,7 @@ export function ChangeScreen({
       <PageHeading>{title}</PageHeading>
       <form noValidate className={styles.form} onSubmit={onSubmit}>
         {intro ? <p className={styles.text}>{intro}</p> : null}
-        {children}
+        <ClosedFields closed={closed}>{children}</ClosedFields>
         <MainActions>
           <Button variant="main" type="submit" disabled={busy || waiting}>
             {busy ? t('busy.save') : (submit ?? t('save'))}

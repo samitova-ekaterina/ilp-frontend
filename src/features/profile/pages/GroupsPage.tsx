@@ -22,6 +22,8 @@ export default function GroupsPage() {
   const languages = useLanguages();
   const leave = useLeaveGroup();
   const [leaving, setLeaving] = useState<LinkGroupResponse | null>(null);
+  // The answer about one group waits and closes only the question about that group.
+  const leavingAsked = leave.isPending && leaving !== null && leave.variables === leaving.id;
 
   if (links.isError && !links.isFetching) {
     return (
@@ -71,12 +73,15 @@ export default function GroupsPage() {
         question={t('leave.title')}
         subject={leaving?.name}
         consequence={t('leave.text')}
-        action={leave.isPending ? t('common:busy.leave') : t('leave.confirm')}
+        action={leavingAsked ? t('common:busy.leave') : t('leave.confirm')}
         variant="danger"
         busy={leave.isPending}
         onConfirm={() => {
           if (leaving !== null) {
-            leave.mutate(leaving.id, { onSuccess: () => setLeaving(null) });
+            const id = leaving.id;
+            leave.mutate(id, {
+              onSuccess: () => setLeaving((asked) => (asked?.id === id ? null : asked)),
+            });
           }
         }}
         onCancel={() => setLeaving(null)}

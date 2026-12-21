@@ -1,12 +1,13 @@
 import { act, cleanup, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import i18n from 'i18next';
-import { delay, http, HttpResponse } from 'msw';
+import { http, HttpResponse } from 'msw';
 import { afterEach, expect, it } from 'vitest';
 import type { MeResponse } from '../shared/models/api';
 import { useCurrentRole } from '../shared/services/currentRole';
 import { request } from '../shared/services/request';
 import { useToasts } from '../shared/services/toasts';
+import { anAnswerHeldBack } from '../shared/testing/heldAnswer';
 import { silenceTheErrorLog } from '../shared/testing/log';
 import {
   LANGUAGES_PATH,
@@ -257,9 +258,10 @@ it('shows a learner the interface in the language of the profile and remembers i
 });
 
 it('tells that the page is loading, without the menu, until it is known who has signed in', async () => {
+  const answer = anAnswerHeldBack();
   server.use(
     http.get(ME_PATH, async () => {
-      await delay(100);
+      await answer.held();
       return HttpResponse.json(teacher);
     }),
   );
@@ -272,6 +274,7 @@ it('tells that the page is loading, without the menu, until it is known who has 
   );
   expect(screen.queryByRole('navigation')).not.toBeInTheDocument();
   expect(screen.queryByRole('heading', { level: 1 })).not.toBeInTheDocument();
+  answer.letItGo();
   expect(await screen.findByRole('heading', { level: 1, name: 'Lessons' })).toBeVisible();
 });
 

@@ -11,9 +11,10 @@ export default function DailyQueuePage() {
   const { t } = useTranslation('today');
   const links = useLearningLinks();
   if (links.isError && !links.isFetching) {
-    // As a failed answer "who am I": the reason and a new attempt in place of the page.
+    // As a failed answer "who am I": the reason and a new attempt in place of the page; the way to the other role stays.
     return (
       <ErrorMessage
+        aside={<RoleSwitch role="learner" />}
         title={t('common:errors.page.title')}
         reason={t(`common:${failureKey(links.error)}`)}
         action={{ label: t('common:errors.page.tryAgain'), onAction: () => void links.refetch() }}

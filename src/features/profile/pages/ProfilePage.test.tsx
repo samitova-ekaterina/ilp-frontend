@@ -1,11 +1,12 @@
 import { render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { delay, http, HttpResponse } from 'msw';
+import { http, HttpResponse } from 'msw';
 import { createMemoryRouter } from 'react-router';
 import { RouterProvider } from 'react-router/dom';
 import { expect, it } from 'vitest';
 import type { LearningLinkResponse, MeResponse } from '../../../shared/models/api';
 import { useToasts } from '../../../shared/services/toasts';
+import { anAnswerHeldBack } from '../../../shared/testing/heldAnswer';
 import { silenceTheErrorLog } from '../../../shared/testing/log';
 import { withRequests } from '../../../shared/testing/render';
 import {
@@ -203,9 +204,10 @@ it('gives the role of a learner to a teacher after the question', async () => {
 
 it('keeps the action closed with its word of waiting while the server answers, and Cancel still closes', async () => {
   const user = userEvent.setup();
+  const answer = anAnswerHeldBack();
   server.use(
     http.put('/api/v1/users/me/teaching', async () => {
-      await delay(200);
+      await answer.held();
       return new HttpResponse(null, { status: 204 });
     }),
   );
@@ -218,6 +220,7 @@ it('keeps the action closed with its word of waiting while the server answers, a
   await user.click(screen.getByRole('button', { name: 'Cancel' }));
 
   expect(screen.getByRole('dialog', { hidden: true })).not.toHaveAttribute('open');
+  answer.letItGo();
   await waitFor(() =>
     expect(useToasts.getState().toasts).toMatchObject([{ text: 'You can teach now.' }]),
   );
@@ -236,10 +239,11 @@ it('closes the question on Cancel without asking the server', async () => {
 it('turns the statistics on at once, waits for the server and keeps the saved choice', async () => {
   const user = userEvent.setup();
   let sent: unknown = null;
+  const answer = anAnswerHeldBack();
   server.use(
     http.put(CONSENT_PATH, async ({ request }) => {
       sent = await request.json();
-      await delay(100);
+      await answer.held();
       return new HttpResponse(null, { status: 204 });
     }),
   );
@@ -251,6 +255,7 @@ it('turns the statistics on at once, waits for the server and keeps the saved ch
 
   expect(row).toHaveAttribute('aria-checked', 'true');
   expect(row).toHaveAttribute('aria-disabled', 'true');
+  answer.letItGo();
   await waitFor(() => expect(row).not.toHaveAttribute('aria-disabled'));
   expect(row).toHaveAttribute('aria-checked', 'true');
   expect(sent).toEqual({ given: true });

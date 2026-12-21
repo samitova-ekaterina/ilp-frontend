@@ -1,9 +1,10 @@
 import { render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { delay, http, HttpResponse } from 'msw';
+import { http, HttpResponse } from 'msw';
 import { MemoryRouter } from 'react-router';
 import { expect, it } from 'vitest';
 import type { LearningLinkResponse, MeResponse } from '../../../shared/models/api';
+import { anAnswerHeldBack } from '../../../shared/testing/heldAnswer';
 import { silenceTheErrorLog } from '../../../shared/testing/log';
 import { withRequests } from '../../../shared/testing/render';
 import {
@@ -62,15 +63,17 @@ it.each([
 });
 
 it('shows that the page is loading until the links have come', async () => {
+  const answer = anAnswerHeldBack();
   server.use(
     http.get(LEARNING_LINKS_PATH, async () => {
-      await delay(100);
+      await answer.held();
       return HttpResponse.json([]);
     }),
   );
   openThePage(null);
 
   expect(await screen.findByRole('status')).toHaveTextContent('Loading…');
+  answer.letItGo();
   expect(await screen.findByText('Nothing to practise yet')).toBeVisible();
 });
 
@@ -120,4 +123,17 @@ it('gives a user with one role no icons of the roles', async () => {
   await screen.findByText('Nothing to practise yet');
 
   expect(screen.queryByRole('group', { name: 'Role' })).not.toBeInTheDocument();
+});
+
+it.each([
+  ['both roles keeps the way to the lessons of a teacher', teacherAndLearner, true],
+  ['one role has no icons of the roles', englishLearner, false],
+])('when the links fail, a user with %s beside the message', async (_, user, icons) => {
+  silenceTheErrorLog();
+  server.use(http.get(LEARNING_LINKS_PATH, () => new HttpResponse(null, { status: 503 })));
+  openThePage(null, { ...user, interfaceLanguage: 'en' });
+
+  expect(await screen.findByRole('alert')).toHaveTextContent('This page failed to open');
+  expect(screen.queryByRole('button', { name: 'Teaching' }) !== null).toBe(icons);
+  expect(screen.getByRole('button', { name: 'Try again' })).toBeVisible();
 });

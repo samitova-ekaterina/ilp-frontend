@@ -2,6 +2,7 @@ import { useEffect, useId, useRef, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Button } from './Button';
 import styles from './QuestionDialog.module.css';
+import { useToastHost } from './toastHost';
 
 type QuestionDialogProps = {
   open: boolean;
@@ -44,6 +45,14 @@ export function QuestionDialog({
       cancel.current?.focus();
     } else if (!open && element?.open) {
       element.close();
+    }
+    if (open && element) {
+      useToastHost.setState({ host: element });
+      return () => {
+        if (useToastHost.getState().host === element) {
+          useToastHost.setState({ host: null });
+        }
+      };
     }
   }, [open]);
 

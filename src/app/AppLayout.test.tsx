@@ -1,4 +1,4 @@
-import { render, screen, within } from '@testing-library/react';
+import { render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { http, HttpResponse } from 'msw';
 import { createMemoryRouter } from 'react-router';
@@ -9,6 +9,7 @@ import EmailConfirmationPage from '../features/auth/pages/EmailConfirmationPage'
 import { useMe } from '../shared/services/me';
 import { useSignOut } from '../shared/services/session';
 import { useToasts } from '../shared/services/toasts';
+import { anAnswerHeldBack } from '../shared/testing/heldAnswer';
 import { silenceTheErrorLog } from '../shared/testing/log';
 import { anotherTab } from '../shared/testing/otherTab';
 import { newRequests, withRequests } from '../shared/testing/render';
@@ -432,4 +433,30 @@ it('shows the result of a used link again after Try again, when "who am I" faile
   expect(await screen.findByText('Your e-mail is confirmed.')).toBeVisible();
   expect(screen.queryByText('Open the link from the letter again.')).not.toBeInTheDocument();
   expect(screen.getAllByRole('alert').length).toBeLessThanOrEqual(1);
+});
+
+it('sends one letter for two presses of Send again and opens the button at the answer', async () => {
+  const answer = anAnswerHeldBack();
+  let sent = 0;
+  server.use(
+    signedInAs({ ...teacher, emailConfirmed: false }),
+    http.post('/api/v1/email-confirmation-letters', async () => {
+      sent += 1;
+      await answer.held();
+      return new HttpResponse(null, { status: 204 });
+    }),
+  );
+  const user = userEvent.setup();
+  openAPageForEveryone('/lessons');
+  const button = await screen.findByRole('button', { name: 'Send again' });
+
+  await user.click(button);
+  await waitFor(() => expect(sent).toBe(1));
+  await user.click(button);
+  expect(button).toBeDisabled();
+  answer.letItGo();
+
+  expect(await screen.findByText('Letter sent.')).toBeVisible();
+  await waitFor(() => expect(button).toBeEnabled());
+  expect(sent).toBe(1);
 });

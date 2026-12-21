@@ -7,6 +7,7 @@ import { MemoryRouter } from 'react-router';
 import { afterEach, expect, it, vi } from 'vitest';
 import type { Problem } from '../../../shared/models/api';
 import { silenceTheErrorLog } from '../../../shared/testing/log';
+import { anAnswerHeldBack } from '../../../shared/testing/heldAnswer';
 import { aTurnForTheMessages } from '../../../shared/testing/otherTab';
 import { withRequests } from '../../../shared/testing/render';
 import { ME_PATH, problem, server, teacher } from '../../../shared/testing/server';
@@ -338,4 +339,22 @@ it('signs in when the network comes back while the user is still on the page', a
 
   await waitFor(() => expect(asksWhoAmI).toBe(1));
   expect(sent).toEqual([{ email: 'anna@example.com', password: 'a password' }]);
+});
+
+it('closes the fields while the sign-in is on its way and opens them for wrong data, with the focus on the password', async () => {
+  const answer = anAnswerHeldBack();
+  theServerAnswersTheSignIn(async () => {
+    await answer.held();
+    return refusal(401, problem(401, 'auth.invalid-credentials'));
+  });
+  const { user } = openThePage();
+
+  await signInAs(user, 'anna@example.com', 'a password');
+  await screen.findByRole('button', { name: 'Signing in…' });
+  expect(screen.getByLabelText('E-mail')).toBeDisabled();
+  expect(screen.getByLabelText('Password')).toBeDisabled();
+  answer.letItGo();
+
+  await waitFor(() => expect(screen.getByLabelText('Password')).toHaveFocus());
+  expect(screen.getByLabelText('E-mail')).toBeEnabled();
 });

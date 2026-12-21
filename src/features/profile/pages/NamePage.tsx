@@ -10,6 +10,7 @@ import { useMe } from '../../../shared/services/me';
 import { ChangeScreen } from '../components/ChangeScreen';
 import styles from '../components/ChangeScreen.module.css';
 import { displayNameFault } from '../services/displayName';
+import { useClosedWhileSending } from '../../../shared/services/closedWhileSending';
 import { useChangeProfile } from '../services/profile';
 import { useRefusalLine } from '../services/refusalLine';
 import { useBackToTheProfile } from '../services/saved';
@@ -44,10 +45,21 @@ export default function NamePage() {
     resetOptions: { keepDirtyValues: true },
   });
   const refusal = useRefusalLine(setError, FIELDS);
+  const fields = useClosedWhileSending();
 
   const send = handleSubmit((values) => {
     refusal.clear();
-    change.mutate(values, { onSuccess: () => back(t('saved')), onError: refusal.take });
+    fields.close();
+    change.mutate(values, {
+      onSuccess: () => {
+        fields.open();
+        back(t('saved'));
+      },
+      onError: (error) => {
+        fields.open();
+        refusal.take(error);
+      },
+    });
   });
   const line = refusal.line;
 
@@ -56,6 +68,7 @@ export default function NamePage() {
     <ChangeScreen
       title={t('rows.name')}
       busy={change.isPending}
+      closed={fields.closed}
       waiting={refusal.waiting}
       onSubmit={(event) => void send(event)}
     >

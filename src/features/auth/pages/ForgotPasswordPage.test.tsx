@@ -1,10 +1,11 @@
-import { act, render, screen } from '@testing-library/react';
+import { act, render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { http, HttpResponse } from 'msw';
 import { MemoryRouter } from 'react-router';
 import { afterEach, expect, it, vi } from 'vitest';
 import type { Problem } from '../../../shared/models/api';
 import { silenceTheErrorLog } from '../../../shared/testing/log';
+import { anAnswerHeldBack } from '../../../shared/testing/heldAnswer';
 import { withRequests } from '../../../shared/testing/render';
 import { problem, server } from '../../../shared/testing/server';
 import ForgotPasswordPage from './ForgotPasswordPage';
@@ -147,4 +148,37 @@ it('shows the word of sending on the button while the answer is on its way', asy
   expect(await screen.findByRole('button', { name: 'Sending…' })).toBeDisabled();
   answer();
   expect(await screen.findByRole('button', { name: 'Send link' })).toBeEnabled();
+});
+
+it('closes the address while the letter is being asked for and opens it at the answer', async () => {
+  const answer = anAnswerHeldBack();
+  theServerAnswers(() => new HttpResponse(null, { status: 204 }));
+  server.use(
+    http.post(LETTERS_PATH, async () => {
+      await answer.held();
+      return new HttpResponse(null, { status: 204 });
+    }),
+  );
+  const user = openThePage();
+
+  await ask(user, 'anna@example.com');
+  await screen.findByRole('button', { name: 'Sending…' });
+  expect(screen.getByLabelText('E-mail')).toBeDisabled();
+  answer.letItGo();
+
+  await waitFor(() => expect(screen.getByLabelText('E-mail')).toBeEnabled());
+});
+
+it('takes away the answer about the letter once the address in the field is another one', async () => {
+  theServerAnswers(() => new HttpResponse(null, { status: 204 }));
+  const user = openThePage();
+  await ask(user, 'anna@example.com');
+  const field = screen.getByLabelText('E-mail');
+  expect(await screen.findByText(/If an account with this e-mail exists/)).toBeVisible();
+
+  await user.type(field, 'x');
+  expect(screen.queryByText(/If an account with this e-mail exists/)).not.toBeInTheDocument();
+  await user.type(field, '{Backspace}');
+
+  expect(screen.getByText(/If an account with this e-mail exists/)).toBeVisible();
 });

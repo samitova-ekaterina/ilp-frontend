@@ -6,6 +6,7 @@ import { fieldErrorText } from '../../../shared/services/formRefusals';
 import { useMe } from '../../../shared/services/me';
 import { ChangeScreen } from '../components/ChangeScreen';
 import styles from '../components/ChangeScreen.module.css';
+import { useClosedWhileSending } from '../../../shared/services/closedWhileSending';
 import { useChangeProfile } from '../services/profile';
 import { useRefusalLine } from '../services/refusalLine';
 import { useBackToTheProfile } from '../services/saved';
@@ -29,12 +30,20 @@ export default function TimeZonePage() {
     resetOptions: { keepDirtyValues: true },
   });
   const refusal = useRefusalLine(setError, ['timeZone']);
+  const fields = useClosedWhileSending();
 
   const send = handleSubmit((values) => {
     refusal.clear();
+    fields.close();
     change.mutate(values, {
-      onError: refusal.take,
-      onSuccess: () => back(t('saved')),
+      onError: (error) => {
+        fields.open();
+        refusal.take(error);
+      },
+      onSuccess: () => {
+        fields.open();
+        back(t('saved'));
+      },
     });
   });
 
@@ -44,6 +53,7 @@ export default function TimeZonePage() {
     <ChangeScreen
       title={t('rows.timeZone')}
       busy={change.isPending}
+      closed={fields.closed}
       waiting={refusal.waiting}
       onSubmit={(event) => void send(event)}
     >

@@ -93,3 +93,37 @@ test('the password is changed on a screen of its own on a phone and in the row o
     await expect(page).toHaveURL(/\/profile$/);
   }
 });
+
+test('an error of an action in a question window is closed from the window, by the mouse and by the keyboard', async ({
+  page,
+}) => {
+  await withTheToken(page);
+  await page.route('**/api/v1/users/me/teaching', (route) =>
+    route.fulfill({ status: 503, json: { code: 'common.internal-error', requestId: 'prepared' } }),
+  );
+  await page.goto('/profile');
+  await page.getByRole('button', { name: 'I teach' }).click();
+  const question = page.getByRole('dialog', { name: 'Start teaching?' });
+  await question.getByRole('button', { name: 'Start teaching' }).click();
+  const close = page.getByRole('button', { name: 'Close the message' });
+  await expect(close).toBeVisible();
+
+  await close.click();
+  await expect(close).toHaveCount(0);
+  await expect(question).toBeVisible();
+
+  await question.getByRole('button', { name: 'Start teaching' }).click();
+  await expect(close).toBeVisible();
+  // Tab goes round the places of the open window, so the close part of the message is reached from the keyboard.
+  for (
+    let step = 0;
+    step < 6 && !(await close.evaluate((element) => element === document.activeElement));
+    step++
+  ) {
+    await page.keyboard.press('Tab');
+  }
+  await expect(close).toBeFocused();
+  await page.keyboard.press('Enter');
+  await expect(close).toHaveCount(0);
+  await expect(question).toBeVisible();
+});

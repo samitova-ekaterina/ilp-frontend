@@ -6,6 +6,7 @@ import { useTranslation } from 'react-i18next';
 import { useLocation } from 'react-router';
 import { z } from 'zod';
 import { Button } from '../../../shared/components/Button';
+import { ClosedFields } from '../../../shared/components/ClosedFields';
 import { FormRefusal } from '../../../shared/components/FormRefusal';
 import { MainActions } from '../../../shared/components/MainActions';
 import { PageHeading } from '../../../shared/components/PageHeading';
@@ -16,6 +17,7 @@ import {
   rememberTheAcceptedAction,
   useAcceptedAction,
 } from '../../../shared/services/acceptedAction';
+import { useClosedWhileSending } from '../../../shared/services/closedWhileSending';
 import { applyRefusal, fieldErrorText } from '../../../shared/services/formRefusals';
 import { nobodyIsKnown } from '../../../shared/services/me';
 import { useNotSentAfterLeaving } from '../../../shared/services/owner';
@@ -62,9 +64,14 @@ export default function SignInPage() {
   const client = useQueryClient();
   const notKept = useAcceptedAction() === 'sign-in' && !signIn.isPending && nobodyIsKnown(client);
 
+  const fields = useClosedWhileSending();
+
   const send = handleSubmit((values) => {
+    fields.close();
     signIn.mutate(values, {
+      onSuccess: fields.open,
       onError: (error) => {
+        fields.open();
         const refusal = applyRefusal(error, setError, FIELDS);
         if (refusal === null) {
           return;
@@ -99,25 +106,27 @@ export default function SignInPage() {
           void send(event);
         }}
       >
-        <TextField
-          label={t('signIn.email')}
-          type="email"
-          autoComplete="username"
-          spellCheck={false}
-          autoCapitalize="none"
-          error={errors.email && fieldErrorText(t, 'email', errors.email.message)}
-          markedBy={marked}
-          {...emailField}
-        />
-        <div className={styles.lines}>
-          <PasswordField
-            label={t('signIn.password')}
-            error={errors.password && fieldErrorText(t, 'password', errors.password.message)}
+        <ClosedFields closed={fields.closed}>
+          <TextField
+            label={t('signIn.email')}
+            type="email"
+            autoComplete="username"
+            spellCheck={false}
+            autoCapitalize="none"
+            error={errors.email && fieldErrorText(t, 'email', errors.email.message)}
             markedBy={marked}
-            {...passwordField}
+            {...emailField}
           />
-          {line ? <FormRefusal id={refusalId} text={line} /> : null}
-        </div>
+          <div className={styles.lines}>
+            <PasswordField
+              label={t('signIn.password')}
+              error={errors.password && fieldErrorText(t, 'password', errors.password.message)}
+              markedBy={marked}
+              {...passwordField}
+            />
+            {line ? <FormRefusal id={refusalId} text={line} /> : null}
+          </div>
+        </ClosedFields>
         <div className={styles.link}>
           <TextLink to={{ pathname: FORGOT_PASSWORD_PATH, search: keptReturn(search) }}>
             {t('signIn.forgot')}

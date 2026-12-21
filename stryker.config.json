@@ -22,6 +22,7 @@
     "src/features/profile/services/profile.ts",
     "src/features/profile/services/displayName.ts",
     "src/features/profile/services/timeZones.ts",
+    "src/features/profile/services/passwordLayout.ts",
     "src/features/profile/services/refusalLine.ts",
     "src/shared/services/wideScreen.ts",
     "src/shared/services/comingOfAge.ts",

@@ -4,6 +4,7 @@ import { http, HttpResponse } from 'msw';
 import { expect, it } from 'vitest';
 import type { MeResponse } from '../shared/models/api';
 import { forgetTheUser } from '../shared/services/me';
+import { anAnswerHeldBack } from '../shared/testing/heldAnswer';
 import { newRequests, withRequests } from '../shared/testing/render';
 import { learner, ME_PATH, server, signedInAs } from '../shared/testing/server';
 import { StatisticsQuestion } from './StatisticsQuestion';
@@ -102,4 +103,38 @@ it('does not ask a user the server does not ask about', async () => {
 
   expect(asked).toBe(true);
   expect(screen.getByRole('dialog', { hidden: true })).not.toHaveAttribute('open');
+});
+
+it.each([
+  ['on', true],
+  ['off', false],
+])('keeps the switch at the choice sent, %s, until the answer comes', async (_, given) => {
+  const answer = anAnswerHeldBack();
+  let sent: unknown = null;
+  server.use(
+    http.put(CONSENT_PATH, async ({ request }) => {
+      sent = await request.json();
+      await answer.held();
+      return new HttpResponse(null, { status: 204 });
+    }),
+  );
+  askTheQuestion();
+  const user = userEvent.setup();
+  const dialog = await screen.findByRole('dialog', { name: 'Count how you use ILP?' });
+  const row = within(dialog).getByRole('switch', { name: 'Statistics' });
+  if (given) {
+    await user.click(row);
+  }
+
+  await user.click(within(dialog).getByRole('button', { name: 'Save' }));
+  await within(dialog).findByRole('button', { name: 'Saving…' });
+  await user.click(row);
+
+  expect(row).toHaveAttribute('aria-disabled', 'true');
+  expect(row).toHaveAttribute('aria-checked', String(given));
+  server.use(
+    signedInAs({ ...turned18, statisticsConsent: given, statisticsConsentQuestionPending: false }),
+  );
+  answer.letItGo();
+  await waitFor(() => expect(sent).toEqual({ given }));
 });

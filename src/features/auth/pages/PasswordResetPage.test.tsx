@@ -5,6 +5,7 @@ import { createMemoryRouter, RouterProvider } from 'react-router';
 import { afterEach, expect, it } from 'vitest';
 import type { Problem } from '../../../shared/models/api';
 import { silenceTheErrorLog } from '../../../shared/testing/log';
+import { anAnswerHeldBack } from '../../../shared/testing/heldAnswer';
 import { newRequests, withRequests } from '../../../shared/testing/render';
 import {
   learner,
@@ -240,4 +241,28 @@ it('tells a user signed in to another account that the own account stays, with n
   ).toBeVisible();
   expect(screen.queryByRole('link', { name: 'Sign in' })).not.toBeInTheDocument();
   expect(requests.getQueryData(['me'])).toEqual(learner);
+});
+
+it('closes the new password while it is being saved and opens it when the server refuses it', async () => {
+  silenceTheErrorLog();
+  const answer = anAnswerHeldBack();
+  server.use(
+    nobodySignedIn,
+    http.post(RESETS_PATH, async () => {
+      await answer.held();
+      return refusal(400, {
+        ...problem(400, 'common.bad-request'),
+        errors: [{ field: 'password', code: 'compromised' }],
+      });
+    }),
+  );
+  const { user } = openAt('/password-reset#a-value');
+
+  await save(user, GOOD_PASSWORD);
+  await screen.findByRole('button', { name: 'Saving…' });
+  expect(screen.getByLabelText('New password')).toBeDisabled();
+  answer.letItGo();
+
+  expect(await screen.findByText('Found among leaked passwords')).toBeVisible();
+  expect(screen.getByLabelText('New password')).toBeEnabled();
 });

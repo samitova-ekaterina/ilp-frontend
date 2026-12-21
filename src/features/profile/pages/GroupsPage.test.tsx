@@ -1,11 +1,12 @@
 import { render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { delay, http, HttpResponse } from 'msw';
+import { http, HttpResponse } from 'msw';
 import { createMemoryRouter } from 'react-router';
 import { RouterProvider } from 'react-router/dom';
 import { expect, it } from 'vitest';
 import type { LearningLinkResponse } from '../../../shared/models/api';
 import { useToasts } from '../../../shared/services/toasts';
+import { anAnswerHeldBack } from '../../../shared/testing/heldAnswer';
 import { silenceTheErrorLog } from '../../../shared/testing/log';
 import { withRequests } from '../../../shared/testing/render';
 import {
@@ -96,15 +97,17 @@ it('shows the language alone when the server gives no name of the teacher', asyn
 });
 
 it('shows that the page is loading until the links have come', async () => {
+  const answer = anAnswerHeldBack();
   server.use(
     http.get(LEARNING_LINKS_PATH, async () => {
-      await delay(100);
+      await answer.held();
       return HttpResponse.json([]);
     }),
   );
   openTheGroups(null);
 
   expect(await screen.findByRole('status')).toHaveTextContent('Loading…');
+  answer.letItGo();
   expect(await screen.findByText('You are not in any group yet.')).toBeVisible();
 });
 
@@ -181,9 +184,10 @@ it('takes "not found" as done: the window closes and the group goes from the lis
 
 it('keeps the leave button closed with its word of waiting, and Cancel still closes', async () => {
   const user = userEvent.setup();
+  const answer = anAnswerHeldBack();
   server.use(
     http.delete(MEMBERSHIP_PATH, async () => {
-      await delay(200);
+      await answer.held();
       return new HttpResponse(null, { status: 204 });
     }),
   );
@@ -196,9 +200,43 @@ it('keeps the leave button closed with its word of waiting, and Cancel still clo
   await user.click(screen.getByRole('button', { name: 'Cancel' }));
 
   expect(screen.getByRole('dialog', { hidden: true })).not.toHaveAttribute('open');
+  answer.letItGo();
   await waitFor(() =>
     expect(useToasts.getState().toasts).toMatchObject([{ text: 'You left the group.' }]),
   );
+});
+
+it('keeps the wait for one group out of the question about another, and its answer closes only its own question', async () => {
+  const user = userEvent.setup();
+  const answer = anAnswerHeldBack();
+  const left: string[] = [];
+  server.use(
+    http.delete(MEMBERSHIP_PATH, async ({ params }) => {
+      left.push(String(params.id));
+      await answer.held();
+      return new HttpResponse(null, { status: 204 });
+    }),
+  );
+  openTheGroups([withTeacher]);
+  const [first, second] = await screen.findAllByRole('button', { name: 'Leave group' });
+  await user.click(first!);
+  await user.click(screen.getByRole('button', { name: 'Leave' }));
+  await screen.findByRole('button', { name: 'Leaving…' });
+  await user.keyboard('{Escape}');
+
+  await user.click(second!);
+  const question = screen.getByRole('dialog');
+  expect(within(question).getByText('B1 Morning')).toBeVisible();
+  expect(within(question).getByRole('button', { name: 'Leave' })).toBeDisabled();
+  answer.letItGo();
+
+  await waitFor(() =>
+    expect(useToasts.getState().toasts).toMatchObject([{ text: 'You left the group.' }]),
+  );
+  expect(screen.getByRole('dialog')).toHaveAttribute('open');
+  expect(within(screen.getByRole('dialog')).getByText('B1 Morning')).toBeVisible();
+  expect(within(screen.getByRole('dialog')).getByRole('button', { name: 'Leave' })).toBeEnabled();
+  expect(left).toEqual(['g-1']);
 });
 
 it('stays in the group on Cancel', async () => {

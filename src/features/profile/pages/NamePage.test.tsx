@@ -1,8 +1,9 @@
 import { screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { delay, http, HttpResponse } from 'msw';
+import { http, HttpResponse } from 'msw';
 import { expect, it } from 'vitest';
 import { useToasts } from '../../../shared/services/toasts';
+import { anAnswerHeldBack } from '../../../shared/testing/heldAnswer';
 import { silenceTheErrorLog } from '../../../shared/testing/log';
 import { openPageAt } from '../../../shared/testing/pageAt';
 import { liza, ME_PATH, problem, server, signedInAs } from '../../../shared/testing/server';
@@ -47,10 +48,11 @@ it.each([
 it('saves the name, goes back to the profile and says it is saved', async () => {
   const user = userEvent.setup();
   let sent: unknown = null;
+  const answer = anAnswerHeldBack();
   server.use(
     http.patch(ME_PATH, async ({ request }) => {
       sent = await request.json();
-      await delay(50);
+      await answer.held();
       return new HttpResponse(null, { status: 204 });
     }),
   );
@@ -64,6 +66,8 @@ it('saves the name, goes back to the profile and says it is saved', async () => 
   await user.click(screen.getByRole('button', { name: 'Save' }));
 
   expect(await screen.findByRole('button', { name: 'Saving…' })).toBeDisabled();
+  expect(field).toBeDisabled();
+  answer.letItGo();
   await waitFor(() => expect(router.state.location.pathname).toBe('/profile'));
   expect(sent).toEqual({ displayName: 'Liza K.' });
   expect(useToasts.getState().toasts).toMatchObject([{ kind: 'done', text: 'Saved.' }]);
@@ -107,4 +111,35 @@ it('says a refusal without a field under the field, with the field marked by it'
     'aria-describedby',
     expect.stringContaining(line.closest('[id]')!.id),
   );
+});
+
+it('opens the field again when the server refuses the name, and puts the focus on it', async () => {
+  silenceTheErrorLog();
+  const user = userEvent.setup();
+  const answer = anAnswerHeldBack();
+  server.use(
+    http.patch(ME_PATH, async () => {
+      await answer.held();
+      return HttpResponse.json(
+        {
+          ...problem(400, 'common.bad-request'),
+          errors: [{ field: 'displayName', code: 'blank' }],
+        },
+        { status: 400 },
+      );
+    }),
+  );
+  openTheName();
+  const field = await screen.findByRole('textbox', { name: 'Name' });
+  await waitFor(() => expect(field).toHaveValue('Liza'));
+  await user.type(field, ' K.');
+  await user.click(screen.getByRole('button', { name: 'Save' }));
+  await screen.findByRole('button', { name: 'Saving…' });
+  expect(field).toBeDisabled();
+
+  answer.letItGo();
+
+  await waitFor(() => expect(field).toHaveAttribute('aria-invalid', 'true'));
+  expect(field).toBeEnabled();
+  expect(field).toHaveFocus();
 });

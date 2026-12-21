@@ -28,7 +28,12 @@ export function StatisticsQuestion() {
       onConfirm={() => consent.mutate(on)}
       onCancel={() => client.setQueryData(PUT_OFF_KEY, true)}
     >
-      <SwitchRow label={t('rows.statistics')} on={on} onChange={setOn} />
+      <SwitchRow
+        label={t('rows.statistics')}
+        on={on}
+        disabled={consent.isPending}
+        onChange={setOn}
+      />
     </QuestionDialog>
   );
 }
