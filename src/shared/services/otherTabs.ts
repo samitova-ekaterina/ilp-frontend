@@ -1,3 +1,5 @@
+import { uniqueName } from './uniqueName';
+
 // The tabs of one browser share the cookie of the session, so a sign-in or a sign-out in one changes the user of all.
 export const USER_CHANNEL = 'ilp.user';
 // This message names nothing of the user: a tab that gets it asks the server itself who is signed in now.
@@ -51,7 +53,7 @@ function theChannel(): Way {
 function theStorage(): Way {
   const tellTheChange = () => {
     try {
-      localStorage.setItem(USER_CHANGED_KEY, crypto.randomUUID());
+      localStorage.setItem(USER_CHANGED_KEY, uniqueName());
     } catch {
       // Nothing to do: a tab that hears only through the storage checks the user itself before each change.
     }

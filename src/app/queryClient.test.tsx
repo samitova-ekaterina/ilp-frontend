@@ -9,7 +9,7 @@ import { http, HttpResponse } from 'msw';
 import { Component, type ReactNode } from 'react';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { forgetTheUser, ME_KEY } from '../shared/services/me';
-import { ActionTakenBack } from '../shared/services/oneAtATime';
+import { ActionTakenBack } from '../shared/services/actions';
 import { request } from '../shared/services/request';
 import { aNewUserHasSignedIn } from '../shared/services/session';
 import { useToasts } from '../shared/services/toasts';

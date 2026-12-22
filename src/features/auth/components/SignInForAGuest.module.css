@@ -1,0 +1,10 @@
+.signIn {
+  display: none;
+}
+
+/* The width from which the menu of a guest leaves its place at the bottom. */
+@media (min-width: 768px) {
+  .signIn {
+    display: grid;
+  }
+}

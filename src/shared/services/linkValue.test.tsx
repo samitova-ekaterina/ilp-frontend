@@ -1,12 +1,19 @@
 import { act, render, screen, waitFor } from '@testing-library/react';
 import { createMemoryRouter, RouterProvider } from 'react-router';
 import { expect, it } from 'vitest';
-import { useLinkValue } from './linkValue';
+import { useLetterLink } from './linkValue';
 
 function ShowTheValue() {
-  const value = useLinkValue();
-  return <p>{value ?? 'no value'}</p>;
+  const { id, value } = useLetterLink();
+  return (
+    <>
+      <p>{value ?? 'no value'}</p>
+      <output>{id ?? 'no name'}</output>
+    </>
+  );
 }
+
+const nameOfTheLink = () => screen.getByRole('status').textContent;
 
 function openAt(address: string) {
   const router = createMemoryRouter([{ path: '/password-reset', Component: ShowTheValue }], {
@@ -25,19 +32,84 @@ it('reads the value of a link and takes it out of the address at once, keeping t
   expect(router.state.historyAction).toBe('REPLACE');
 });
 
-it('keeps the value after it has left the address', async () => {
-  const router = openAt('/password-reset#kept');
-  await screen.findByText('kept');
+it('writes into the entry of the history only a name of the link', async () => {
+  const router = openAt('/password-reset#value-from-a-letter');
+  await screen.findByText('value-from-a-letter');
 
-  await router.navigate('/password-reset?again=1', { replace: true });
+  await waitFor(() => expect(router.state.location.hash).toBe(''));
 
-  expect(await screen.findByText('kept')).toBeVisible();
+  expect(nameOfTheLink()).toMatch(/^[0-9a-z]+(-[0-9a-z]+){3}$/);
+  expect(router.state.location.state).toEqual({ letterLink: nameOfTheLink() });
+  // Written once: the entry with its name is not written again.
+  const { key } = router.state.location;
+  await act(() => new Promise((resolve) => setTimeout(resolve, 0)));
+  expect(router.state.location.key).toBe(key);
 });
+
+it('goes back to an earlier link by its name, without its value, and forward to the later one', async () => {
+  const router = openAt('/password-reset#first');
+  await screen.findByText('first');
+  await waitFor(() => expect(router.state.location.hash).toBe(''));
+  const first = nameOfTheLink();
+  await act(() => router.navigate('/password-reset#second'));
+  await screen.findByText('second');
+  await waitFor(() => expect(router.state.location.hash).toBe(''));
+  const second = nameOfTheLink();
+  expect(second).not.toBe(first);
+
+  await act(() => router.navigate(-1));
+
+  expect(await screen.findByText('no value')).toBeVisible();
+  expect(nameOfTheLink()).toBe(first);
+  await act(() => router.navigate(1));
+  await waitFor(() => expect(nameOfTheLink()).toBe(second));
+  expect(screen.getByText('no value')).toBeVisible();
+});
+
+it('takes the same link opened once more for the link already open', async () => {
+  const router = openAt('/password-reset#first');
+  await screen.findByText('first');
+  await waitFor(() => expect(router.state.location.hash).toBe(''));
+  const name = nameOfTheLink();
+
+  await act(() => router.navigate('/password-reset#first'));
+  await waitFor(() => expect(router.state.location.hash).toBe(''));
+
+  expect(screen.getByText('first')).toBeVisible();
+  expect(nameOfTheLink()).toBe(name);
+  expect(router.state.location.state).toEqual({ letterLink: name });
+});
+
+it('has neither value nor name in an entry opened without a link after one with it', async () => {
+  const router = openAt('/password-reset#first');
+  await screen.findByText('first');
+  await waitFor(() => expect(router.state.location.hash).toBe(''));
+
+  await act(() => router.navigate('/password-reset'));
+
+  expect(await screen.findByText('no value')).toBeVisible();
+  expect(nameOfTheLink()).toBe('no name');
+});
+
+it.each([['a word'], [{ letterLink: 42 }], [null]])(
+  'reads no name from another state of the entry: %j',
+  async (state) => {
+    const router = createMemoryRouter([{ path: '/password-reset', Component: ShowTheValue }], {
+      initialEntries: [{ pathname: '/password-reset', state }],
+    });
+    render(<RouterProvider router={router} />);
+
+    expect(await screen.findByText('no name')).toBeVisible();
+    await act(() => new Promise((resolve) => setTimeout(resolve, 0)));
+    expect(router.state.historyAction).toBe('POP');
+  },
+);
 
 it('has no value and changes no address when the address has no #', async () => {
   const router = openAt('/password-reset');
 
   expect(await screen.findByText('no value')).toBeVisible();
+  await act(() => new Promise((resolve) => setTimeout(resolve, 0)));
   expect(router.state.historyAction).toBe('POP');
 });
 
@@ -73,9 +145,19 @@ it('takes no value from a place on the page, as the link "Skip to content", and 
   );
   render(<RouterProvider router={router} />);
   await screen.findByText('kept');
+  await waitFor(() => expect(router.state.location.hash).toBe(''));
+  const name = nameOfTheLink();
 
   await act(() => router.navigate('/password-reset#content'));
 
   expect(screen.getByText('kept')).toBeVisible();
   expect(router.state.location.hash).toBe('#content');
+  expect(router.state.location.state).toEqual({ letterLink: name });
+  // The place belongs to its link: from a later link the way back to it does not take the later one along.
+  await act(() => router.navigate('/password-reset#second'));
+  await screen.findByText('second');
+  await waitFor(() => expect(router.state.location.hash).toBe(''));
+  await act(() => router.navigate(-1));
+  await waitFor(() => expect(nameOfTheLink()).toBe(name));
+  expect(screen.getByText('no value')).toBeVisible();
 });

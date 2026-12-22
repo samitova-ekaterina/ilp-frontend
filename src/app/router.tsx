@@ -1,5 +1,6 @@
 import type { ComponentType } from 'react';
 import { createBrowserRouter, redirect, type RouteObject } from 'react-router';
+import { hearOfEveryLeaving } from '../shared/services/owner';
 import { SIGN_IN_PATH } from './access';
 import { AppLayout } from './AppLayout';
 import { NotFoundPage } from './NotFoundPage';
@@ -139,3 +140,5 @@ export const router = createBrowserRouter([
     ],
   },
 ]);
+
+hearOfEveryLeaving(router);

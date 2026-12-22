@@ -23,8 +23,8 @@ import { nobodyIsKnown } from '../../../shared/services/me';
 import { useNotSentAfterLeaving } from '../../../shared/services/owner';
 import { refusalText } from '../../../shared/services/refusals';
 import { keptReturn } from '../../../shared/services/returnAddress';
-import { SIGN_IN_KEY, useSignIn } from '../../../shared/services/session';
-import { askOnce, useOnItsWay } from '../../../shared/services/oneAtATime';
+import { useSignIn } from '../../../shared/services/session';
+import { askOnce, useOnItsWay } from '../../../shared/services/actions';
 import { useShownRefusal } from '../../../shared/services/shownRefusal';
 import { FORGOT_PASSWORD_PATH } from '../paths';
 import styles from './AuthForm.module.css';
@@ -47,7 +47,6 @@ export default function SignInPage() {
   const refusalId = useId();
   const signIn = useSignIn();
   const signingIn = useOnItsWay('sign-in') || signIn.isPending;
-  useNotSentAfterLeaving(SIGN_IN_KEY, 'sign-in');
   const shown = useShownRefusal('sign-in');
   const {
     register,
@@ -67,6 +66,10 @@ export default function SignInPage() {
   const notKept = useAcceptedAction() === 'sign-in' && !signIn.isPending && nobodyIsKnown(client);
 
   const fields = useClosedWhileSending();
+  useNotSentAfterLeaving('sign-in', () => {
+    signIn.reset();
+    fields.openWithoutAnAnswer();
+  });
 
   const send = handleSubmit((values) => {
     // A sign-in sent from this page opened earlier is still on its way: one is sent at a time.

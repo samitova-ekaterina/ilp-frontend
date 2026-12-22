@@ -1,5 +1,4 @@
-import { useEffect, useRef } from 'react';
-import { useLocation } from 'react-router';
+import { useCallback, useEffect } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Button } from '../../../shared/components/Button';
 import { ButtonLink } from '../../../shared/components/ButtonLink';
@@ -9,17 +8,27 @@ import { MainActions } from '../../../shared/components/MainActions';
 import { PageHeading } from '../../../shared/components/PageHeading';
 import { useConfirmEmail, useLetterAgain } from '../../../shared/services/emailConfirmation';
 import { isShownByTheForm } from '../../../shared/services/formRefusals';
-import { useLastAttempt } from '../../../shared/services/letterAttempts';
-import { useLinkValue } from '../../../shared/services/linkValue';
+import {
+  askOnce,
+  linkOnItsWay,
+  ofTheLink,
+  type ResultOfALink,
+  useResultOfTheLink,
+} from '../../../shared/services/actions';
+import { useLetterLink } from '../../../shared/services/linkValue';
 import { useMe } from '../../../shared/services/me';
 import { refusalOf, refusalText } from '../../../shared/services/refusals';
 import { isApiError } from '../../../shared/services/request';
 import { SIGN_IN_PATH } from '../../../shared/services/session';
+import { isAPause, useShownRefusal } from '../../../shared/services/shownRefusal';
+import { LinkMissing } from '../components/LinkMissing';
 import styles from './AuthForm.module.css';
 
 const ALREADY_CONFIRMED = 'user.email-already-confirmed';
 const LINK_USED = 'auth.link-used';
 const BAD_REQUEST = 400;
+
+const sameLetterOnItsWay = (value: string) => linkOnItsWay('email-confirmation', value);
 
 type Reason = { text: string; done: boolean };
 
@@ -37,6 +46,10 @@ function useReason(error: unknown, confirmed: boolean | undefined): Reason | nul
     return { text: t('fields.value.unknown'), done: false };
   }
   const refusal = refusalOf(error) ?? { code: null, waitSeconds: null };
+  // A pause is shown while it lasts, by its own count.
+  if (isAPause(refusal)) {
+    return null;
+  }
   if (confirmed === true && refusal.code === LINK_USED) {
     const text = refusalText({ code: ALREADY_CONFIRMED, waitSeconds: null }, common, i18n.language);
     return { text, done: true };
@@ -45,7 +58,7 @@ function useReason(error: unknown, confirmed: boolean | undefined): Reason | nul
 }
 
 // After a change of the user meanwhile the result names only the address of the letter, not the user's own.
-function Confirmed({ sameSession = true }: { sameSession?: boolean }) {
+function Confirmed({ sameSession }: { sameSession: boolean }) {
   const { t } = useTranslation('auth');
   const user = useMe().data ?? null;
   // A link of another account: the address of the letter is confirmed, the own one is not.
@@ -92,77 +105,64 @@ function Refused({ reason, done }: { reason: string; done: boolean }) {
   );
 }
 
-function Confirmation({ value }: { value: string }) {
-  const { t } = useTranslation('auth');
-  const confirm = useConfirmEmail();
-  const last = useLastAttempt('email-confirmation', useLocation().key);
-  const user = useMe().data ?? null;
-  // The value is sent once, also when the effects run twice while the code is being written.
-  const asked = useRef(false);
-  const { mutate } = confirm;
-
-  useEffect(() => {
-    if (!asked.current) {
-      asked.current = true;
-      mutate(value);
-    }
-  }, [mutate, value]);
-
-  const reason = useReason(confirm.error, user?.emailConfirmed);
-
-  if (confirm.isSuccess) {
-    return <Confirmed sameSession={last?.sameSession ?? true} />;
+// What has come of the link. After a change of the user the state of the user's own address says nothing of it.
+function Result({ last, onAgain }: { last: ResultOfALink | null; onAgain: (() => void) | null }) {
+  const { t, i18n } = useTranslation('auth');
+  const pause = useShownRefusal(ofTheLink('email-confirmation', ''));
+  const ownAddress = useMe().data?.emailConfirmed;
+  const reason = useReason(last?.failure, last?.sameSession ? ownAddress : undefined);
+  if (last?.step === 'done') {
+    return <Confirmed sameSession={last.sameSession} />;
   }
-  if (confirm.isError && reason !== null) {
+  if (last?.step === 'waiting' || last?.step === 'sent') {
+    return <LoadingPlaceholder label={t('emailConfirmation.checking')} />;
+  }
+  if (reason !== null) {
     return <Refused reason={reason.text} done={reason.done} />;
   }
-  if (confirm.isError) {
-    // No answer or a failure of the server, told above the page: the same link is tried again.
-    return (
-      <MainActions>
-        <Button variant="main" onClick={() => mutate(value)}>
-          {t('common:errors.page.tryAgain')}
-        </Button>
-      </MainActions>
-    );
+  if (pause.waiting && pause.refusal !== null) {
+    const common = i18n.getFixedT(null, 'common');
+    return <Refused reason={refusalText(pause.refusal, common, i18n.language)} done={false} />;
   }
-  return <LoadingPlaceholder label={t('emailConfirmation.checking')} />;
-}
-
-// The page opened anew without the link: the link has gone from the address, its result stays.
-// After a change of the user the state of the user's own address says nothing of the link.
-function LastLink({ failure, sameSession }: { failure: unknown; sameSession: boolean }) {
-  const { t } = useTranslation('auth');
-  const ownAddress = useMe().data?.emailConfirmed;
-  const confirmed = sameSession ? ownAddress : undefined;
-  const reason = useReason(failure, confirmed);
-  return reason === null ? (
-    <p className={styles.text}>{t('link.missing')}</p>
-  ) : (
-    <Refused reason={reason.text} done={reason.done} />
+  if (onAgain === null) {
+    return <LinkMissing />;
+  }
+  // No answer or a failure of the server, told above the page: the same link is tried again.
+  return (
+    <MainActions>
+      <Button variant="main" onClick={onAgain}>
+        {t('common:errors.page.tryAgain')}
+      </Button>
+    </MainActions>
   );
 }
 
 export default function EmailConfirmationPage() {
   const { t } = useTranslation('auth');
-  const value = useLinkValue();
-  // The link is used: after the page has opened anew without it, the result of the last link is still shown.
-  const last = useLastAttempt('email-confirmation', useLocation().key);
-  let content = <p className={styles.text}>{t('link.missing')}</p>;
-  if (value !== null) {
-    // Another link is confirmed anew: the result of the last link does not stay.
-    content = <Confirmation key={value} value={value} />;
-  } else if (last?.state === 'done') {
-    content = <Confirmed sameSession={last.sameSession} />;
-  } else if (last?.state === 'pending') {
-    content = <LoadingPlaceholder label={t('emailConfirmation.checking')} />;
-  } else if (last?.state === 'failed') {
-    content = <LastLink failure={last.failure} sameSession={last.sameSession} />;
-  }
+  const { id, value } = useLetterLink(sameLetterOnItsWay);
+  // The result belongs to the link: it is shown also when the page opens anew in the same entry of the history.
+  const last = useResultOfTheLink('email-confirmation', id);
+  const { mutate } = useConfirmEmail();
+  const check = useCallback(() => {
+    // Asked once for the link, also when the effects run twice while the code is being written.
+    if (id === null || value === null) {
+      return;
+    }
+    if (askOnce(ofTheLink('email-confirmation', id), value)) {
+      mutate({ link: id, value });
+    }
+  }, [mutate, id, value]);
+
+  useEffect(check, [check]);
+
   return (
     <div className={styles.form}>
       <PageHeading>{t('emailConfirmation.title')}</PageHeading>
-      {content}
+      {value !== null && last === null ? (
+        <LoadingPlaceholder label={t('emailConfirmation.checking')} />
+      ) : (
+        <Result last={last} onAgain={value === null ? null : check} />
+      )}
     </div>
   );
 }

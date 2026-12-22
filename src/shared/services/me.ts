@@ -12,7 +12,13 @@ import { type Role, ROLES } from '../models/role';
 import { rememberTheAcceptedAction } from './acceptedAction';
 import { LANGUAGES_KEY } from './languages';
 import type { Correction } from './otherTabs';
-import { isAnswerOfAnEarlierSession, isApiError, request, startAnotherSession } from './request';
+import {
+  currentSession,
+  isAnswerOfAnEarlierSession,
+  isApiError,
+  request,
+  startAnotherSession,
+} from './request';
 import { useToasts } from './toasts';
 
 const UNAUTHORIZED = 401;
@@ -20,7 +26,7 @@ const UNAUTHORIZED = 401;
 export const SESSION_ENDED = 'auth.unauthenticated';
 export const ME_KEY = ['me'];
 
-function showTheEndOfTheSession(): void {
+export function showTheEndOfTheSession(): void {
   useToasts.getState().show('errors.unexpected', { code: SESSION_ENDED, waitSeconds: null });
 }
 
@@ -136,6 +142,9 @@ function takeTheUser(client: QueryClient, me: MeResponse): void {
 
 type Question = Pick<QueryFunctionContext, 'client' | 'signal'>;
 
+// The session whose end is no news: a new password may have ended it, and the check after the password has failed.
+let mayHaveEnded: symbol | null = null;
+
 // The answer "nobody has signed in" is a state of the application, not a failure of the request.
 // An answer no longer waited for, as one asked before a change, does nothing at all.
 export async function fetchMe({ client, signal }: Question): Promise<MeResponse | null> {
@@ -152,7 +161,7 @@ export async function fetchMe({ client, signal }: Question): Promise<MeResponse 
       return fetchMe({ client, signal });
     }
     if (isApiError(error) && error.status === UNAUTHORIZED) {
-      endTheSession(client, true);
+      endTheSession(client, mayHaveEnded !== currentSession());
       return null;
     }
     throw error;
@@ -161,6 +170,7 @@ export async function fetchMe({ client, signal }: Question): Promise<MeResponse 
     return me;
   }
   // Someone has signed in: neither the end of the earlier session nor a result still unknown is news any more.
+  mayHaveEnded = null;
   takeTheUser(client, me);
   forgetTheEndOfTheSession();
   rememberTheAcceptedAction(null);
@@ -208,16 +218,21 @@ export async function askWhetherStillSignedIn(
   await client.cancelQueries({ queryKey: ME_KEY });
   asked += 1;
   const mine = asked;
+  const session = currentSession();
   try {
     const me = await request<MeResponse>('/api/v1/users/me');
     // A later answer, asked after a change made meanwhile, is newer: this one only tells the result of the link.
     if (asked === mine) {
+      mayHaveEnded = null;
       takeTheUser(client, me);
       client.setQueryData(ME_KEY, me);
     }
     return me;
   } catch (error) {
     if (!isApiError(error) || error.status !== UNAUTHORIZED) {
+      if (asked === mine) {
+        mayHaveEnded = session;
+      }
       return undefined;
     }
     if (asked === mine) {

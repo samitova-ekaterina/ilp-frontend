@@ -1,13 +1,20 @@
 import { onlineManager, useMutation } from '@tanstack/react-query';
 import { act, renderHook, waitFor } from '@testing-library/react';
 import { http, HttpResponse } from 'msw';
+import { createMemoryRouter } from 'react-router';
 import { afterEach, expect, it, vi } from 'vitest';
 import { newRequests, withRequests } from '../testing/render';
-import { ME_PATH, server, teacher } from '../testing/server';
+import { ME_PATH, server, teacher, problem } from '../testing/server';
 import { ME_KEY } from './me';
 import { anAnswerHeldBack } from '../testing/heldAnswer';
-import { ActionTakenBack, askOnce } from './oneAtATime';
-import { owned, useNotSentAfterLeaving } from './owner';
+import {
+  ActionTakenBack,
+  askOnce,
+  ofTheLink,
+  useResultOfTheLink,
+  isActionTakenBack,
+} from './actions';
+import { hearOfEveryLeaving, owned, useNotSentAfterLeaving } from './owner';
 import { AnswerOfAnEarlierSession, request, startAnotherSession } from './request';
 import { rememberThePause, useShownRefusal } from './shownRefusal';
 
@@ -265,14 +272,11 @@ it('asks nothing before a change in a tab that hears the other tabs', async () =
   expect(changes.count).toBe(1);
 });
 
-const WAITING_KEY = ['waiting-action'];
-
-function aPageWithAnAction(requests = newRequests()) {
+function aPageWithAnAction(requests = newRequests(), openTheForm = () => {}) {
   return renderHook(
     () => {
-      useNotSentAfterLeaving(WAITING_KEY, 'sign-in');
+      useNotSentAfterLeaving('sign-in', openTheForm);
       return useMutation({
-        mutationKey: WAITING_KEY,
         ...owned((_: void, asked) => request<void>(PATH, { method: 'PATCH' }, asked), {
           action: 'sign-in',
         }),
@@ -324,6 +328,284 @@ it('does not send an action that waits for the network once its page is left', a
   expect(requests.getMutationCache().getAll()).toEqual([]);
 });
 
+it('keeps a waiting action while its page is drawn again', async () => {
+  const changes = theServerCountsTheChanges();
+  const { result, rerender } = aPageWithAnAction();
+  onlineManager.setOnline(false);
+  act(() => result.current.mutate());
+  await waitFor(() => expect(result.current.isPaused).toBe(true));
+
+  rerender();
+  onlineManager.setOnline(true);
+
+  await waitFor(() => expect(result.current.isSuccess).toBe(true));
+  expect(changes.count).toBe(1);
+});
+
+// The router of the application: the code of the other pages never comes, so the page left stays on the screen.
+function aRouter() {
+  const neverComes = () => new Promise<never>(() => {});
+  const router = createMemoryRouter(
+    [
+      { path: '/sign-in', Component: () => null },
+      { path: '/lessons', lazy: neverComes },
+      { path: '/students', lazy: neverComes },
+      { path: '/today', Component: () => null },
+    ],
+    { initialEntries: ['/sign-in'] },
+  );
+  const forget = hearOfEveryLeaving(router);
+  return {
+    router,
+    goes: (to: string) => act(() => void router.navigate(to)),
+    close: () => {
+      forget();
+      router.dispose();
+    },
+  };
+}
+
+it('opens the form of an action taken back, and only then, each time another page is chosen', async () => {
+  const token = anAnswerHeldBack();
+  document.cookie = 'XSRF-TOKEN=; Max-Age=0; Path=/';
+  server.use(
+    http.get('/api/v1/languages', async () => {
+      await token.held();
+      return HttpResponse.json([]);
+    }),
+  );
+  const { goes, close } = aRouter();
+  const openTheForm = vi.fn();
+  const { result, unmount } = aPageWithAnAction(newRequests(), openTheForm);
+  goes('/lessons');
+  expect(openTheForm).not.toHaveBeenCalled();
+
+  act(() => result.current.mutate());
+  await waitFor(() => expect(token.asked()).toBe(1));
+  goes('/students');
+  expect(openTheForm).toHaveBeenCalledTimes(1);
+
+  act(() => result.current.mutate());
+  goes('/today');
+  expect(openTheForm).toHaveBeenCalledTimes(2);
+
+  act(() => result.current.mutate());
+  unmount();
+  expect(openTheForm).toHaveBeenCalledTimes(2);
+  token.letItGo();
+  close();
+});
+
+it('takes nothing back while the user stays on the same page or gives up the way to another one', async () => {
+  const changes = theServerCountsTheChanges();
+  const { router, goes, close } = aRouter();
+  const { result } = aPageWithAnAction();
+  goes('/lessons');
+  onlineManager.setOnline(false);
+  act(() => result.current.mutate());
+  await waitFor(() => expect(result.current.isPaused).toBe(true));
+
+  goes('/sign-in#content');
+  goes('/sign-in?step=2');
+  // A change of the router that chooses no page.
+  await act(() => router.revalidate());
+  onlineManager.setOnline(true);
+
+  await waitFor(() => expect(result.current.isSuccess).toBe(true));
+  expect(changes.count).toBe(1);
+  close();
+});
+
+it('takes back nothing asked while the next page is loading until another one is chosen or it opens', async () => {
+  const changes = theServerCountsTheChanges();
+  const { router, goes, close } = aRouter();
+  const openTheForm = vi.fn();
+  const { result } = aPageWithAnAction(newRequests(), openTheForm);
+  goes('/lessons');
+  onlineManager.setOnline(false);
+  act(() => result.current.mutate());
+  await waitFor(() => expect(result.current.isPaused).toBe(true));
+
+  // The router tells of itself again, and the page chosen is the same.
+  act(() => void router.revalidate());
+
+  expect(openTheForm).not.toHaveBeenCalled();
+  goes('/today');
+  expect(openTheForm).toHaveBeenCalledTimes(1);
+  onlineManager.setOnline(true);
+  expect(changes.count).toBe(0);
+  close();
+});
+
+it('takes back nothing on the way to a place of a page opened after another one', async () => {
+  const changes = theServerCountsTheChanges();
+  const { router, goes, close } = aRouter();
+  goes('/today');
+  await waitFor(() => expect(router.state.location.pathname).toBe('/today'));
+  const { result } = aPageWithAnAction();
+  onlineManager.setOnline(false);
+  act(() => result.current.mutate());
+  await waitFor(() => expect(result.current.isPaused).toBe(true));
+
+  goes('/today#content');
+  onlineManager.setOnline(true);
+
+  await waitFor(() => expect(result.current.isSuccess).toBe(true));
+  expect(changes.count).toBe(1);
+  close();
+});
+
+it('opens the form also when its waiting action was of the session before', async () => {
+  const { goes, close } = aRouter();
+  const openTheForm = vi.fn();
+  const { result } = aPageWithAnAction(newRequests(), openTheForm);
+  onlineManager.setOnline(false);
+  act(() => result.current.mutate());
+  await waitFor(() => expect(result.current.isPaused).toBe(true));
+  startAnotherSession();
+
+  goes('/lessons');
+
+  expect(openTheForm).toHaveBeenCalledTimes(1);
+  close();
+});
+
+it('takes a waiting action back on the way to the next page, while the page left is still open', async () => {
+  const changes = theServerCountsTheChanges();
+  const requests = newRequests();
+  const { goes, close } = aRouter();
+  const { result } = aPageWithAnAction(requests);
+  onlineManager.setOnline(false);
+  act(() => result.current.mutate());
+  await waitFor(() => expect(result.current.isPaused).toBe(true));
+
+  goes('/lessons');
+  close();
+  onlineManager.setOnline(true);
+  await new Promise((resolve) => setTimeout(resolve, 20));
+
+  expect(changes.count).toBe(0);
+  expect(requests.getMutationCache().getAll()).toEqual([]);
+});
+
+it('takes back nothing of a page closed before', async () => {
+  const changes = theServerCountsTheChanges();
+  const requests = newRequests();
+  aPageWithAnAction(requests).unmount();
+  const later = renderHook(
+    () =>
+      useMutation(
+        owned((_: void, asked) => request<void>(PATH, { method: 'PATCH' }, asked), {
+          action: 'sign-in',
+        }),
+      ),
+    { wrapper: ({ children }) => withRequests(children, requests) },
+  );
+  onlineManager.setOnline(false);
+  act(() => later.result.current.mutate());
+  await waitFor(() => expect(later.result.current.isPaused).toBe(true));
+
+  const { goes, close } = aRouter();
+  goes('/lessons');
+  close();
+  onlineManager.setOnline(true);
+
+  await waitFor(() => expect(later.result.current.isSuccess).toBe(true));
+  expect(changes.count).toBe(1);
+});
+
+it('tells no failure and keeps no pause of the token for an action taken back meanwhile', async () => {
+  const token = anAnswerHeldBack();
+  document.cookie = 'XSRF-TOKEN=; Max-Age=0; Path=/';
+  server.use(
+    http.get('/api/v1/languages', async () => {
+      await token.held();
+      return HttpResponse.json(problem(429, 'auth.too-many-attempts'), {
+        status: 429,
+        headers: { 'Retry-After': '120' },
+      });
+    }),
+  );
+  const requests = newRequests();
+  const { result, unmount } = aPageWithAnAction(requests);
+  act(() => result.current.mutate());
+  await waitFor(() => expect(token.asked()).toBe(1));
+
+  unmount();
+  token.letItGo();
+
+  await waitFor(() =>
+    expect(requests.getMutationCache().getAll()[0]?.state.error).toBeInstanceOf(ActionTakenBack),
+  );
+  const { result: shown } = renderHook(() => useShownRefusal('sign-in'));
+  expect(shown.current.waiting).toBe(false);
+});
+
+it('tells the failure of an action sent already also when another user has asked for the same one since', async () => {
+  const answer = anAnswerHeldBack();
+  document.cookie = 'XSRF-TOKEN=a-token; Path=/';
+  server.use(
+    http.patch(PATH, async () => {
+      await answer.held();
+      return HttpResponse.json(problem(409, 'a.refusal'), { status: 409 });
+    }),
+  );
+  const { result } = renderHook(
+    () =>
+      useMutation(
+        owned(
+          (_: void, asked) =>
+            request<void>(PATH, { method: 'PATCH' }, { ...asked, keptAfterAChange: true }),
+          { action: 'sign-in', resultKeptAfterAChange: true },
+        ),
+      ),
+    { wrapper: ({ children }) => withRequests(children, newRequests()) },
+  );
+  act(() => result.current.mutate());
+  await waitFor(() => expect(answer.asked()).toBe(1));
+  startAnotherSession();
+  askOnce('sign-in');
+
+  answer.letItGo();
+
+  await waitFor(() => expect(result.current.isError).toBe(true));
+  expect(isActionTakenBack(result.current.error)).toBe(false);
+});
+
+it('gives a failure that is not an answer of the server as it is', async () => {
+  const failure = new Error('A mistake of the code.');
+  const { result } = renderHook(
+    () => useMutation(owned(() => Promise.reject(failure), { action: 'sign-in' })),
+    { wrapper: ({ children }) => withRequests(children, newRequests()) },
+  );
+
+  await act(() => result.current.mutateAsync().catch(() => undefined));
+
+  await waitFor(() => expect(result.current.error).toBe(failure));
+});
+
+it('names the action by what is sent when the action depends on it', async () => {
+  theServerCountsTheChanges();
+  const key = (link: string) => ofTheLink('password-reset', link);
+  const { result } = renderHook(
+    () => ({
+      send: useMutation(
+        owned((_: string, asked) => request<void>(PATH, { method: 'PATCH' }, asked), {
+          action: key,
+        }),
+      ),
+      first: useResultOfTheLink('password-reset', 'first'),
+      second: useResultOfTheLink('password-reset', 'second'),
+    }),
+    { wrapper: ({ children }) => withRequests(children, newRequests()) },
+  );
+
+  await act(() => result.current.send.mutateAsync('first'));
+
+  expect(result.current.first?.step).toBe('sent');
+  expect(result.current.second).toBeNull();
+});
+
 it('lets an action already on its way finish when its page is left', async () => {
   let letItGo = () => {};
   const untilLetGo = new Promise<void>((resolve) => {
@@ -357,8 +639,9 @@ it('leaves waiting actions of other pages alone when a page is left', async () =
   const other = renderHook(
     () =>
       useMutation({
-        mutationKey: ['another-action'],
-        ...owned((_: void, asked) => request<void>(PATH, { method: 'PATCH' }, asked)),
+        ...owned((_: void, asked) => request<void>(PATH, { method: 'PATCH' }, asked), {
+          action: 'name',
+        }),
       }),
     { wrapper: ({ children }) => withRequests(children, requests) },
   );
@@ -401,26 +684,22 @@ it('asks nothing for a user who has changed while the action waited, in a tab th
   expect(changes.count).toBe(0);
 });
 
-it('leaves a waiting action whose name only begins as the name of the left page', async () => {
+it('leaves a waiting action without a name alone when a page is left', async () => {
   const changes = theServerCountsTheChanges();
   const requests = newRequests();
-  const longer = renderHook(
-    () =>
-      useMutation({
-        mutationKey: [...WAITING_KEY, 'and more'],
-        ...owned((_: void, asked) => request<void>(PATH, { method: 'PATCH' }, asked)),
-      }),
+  const nameless = renderHook(
+    () => useMutation(owned((_: void, asked) => request<void>(PATH, { method: 'PATCH' }, asked))),
     { wrapper: ({ children }) => withRequests(children, requests) },
   );
   const page = aPageWithAnAction(requests);
   onlineManager.setOnline(false);
-  act(() => longer.result.current.mutate());
-  await waitFor(() => expect(longer.result.current.isPaused).toBe(true));
+  act(() => nameless.result.current.mutate());
+  await waitFor(() => expect(nameless.result.current.isPaused).toBe(true));
 
   page.unmount();
   onlineManager.setOnline(true);
 
-  await waitFor(() => expect(longer.result.current.isSuccess).toBe(true));
+  await waitFor(() => expect(nameless.result.current.isSuccess).toBe(true));
   expect(changes.count).toBe(1);
 });
 
@@ -428,15 +707,15 @@ it('does not send a waiting action of a page that has become another page', asyn
   const changes = theServerCountsTheChanges();
   const requests = newRequests();
   const { result, rerender } = renderHook(
-    ({ key }) => {
-      useNotSentAfterLeaving(key, 'sign-in');
+    ({ link }) => {
+      const action = ofTheLink('password-reset', link);
+      useNotSentAfterLeaving(action, () => {});
       return useMutation({
-        mutationKey: key,
-        ...owned((_: void, asked) => request<void>(PATH, { method: 'PATCH' }, asked)),
+        ...owned((_: void, asked) => request<void>(PATH, { method: 'PATCH' }, asked), { action }),
       });
     },
     {
-      initialProps: { key: WAITING_KEY },
+      initialProps: { link: 'first' },
       wrapper: ({ children }) => withRequests(children, requests),
     },
   );
@@ -444,7 +723,7 @@ it('does not send a waiting action of a page that has become another page', asyn
   act(() => result.current.mutate());
   await waitFor(() => expect(result.current.isPaused).toBe(true));
 
-  rerender({ key: ['another-page'] });
+  rerender({ link: 'second' });
   onlineManager.setOnline(true);
   await new Promise((resolve) => setTimeout(resolve, 20));
 

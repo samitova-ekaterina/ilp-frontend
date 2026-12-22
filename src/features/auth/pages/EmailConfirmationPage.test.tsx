@@ -1,4 +1,5 @@
-import { cleanup, render, screen, waitFor } from '@testing-library/react';
+import { onlineManager } from '@tanstack/react-query';
+import { act, cleanup, render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { http, HttpResponse } from 'msw';
 import { StrictMode } from 'react';
@@ -6,6 +7,7 @@ import { createBrowserRouter, RouterProvider } from 'react-router';
 import { afterEach, expect, it } from 'vitest';
 import type { MeResponse } from '../../../shared/models/api';
 import { forgetTheUser } from '../../../shared/services/me';
+import { startAnotherSession } from '../../../shared/services/request';
 import { aNewUserHasSignedIn } from '../../../shared/services/session';
 import { useToasts } from '../../../shared/services/toasts';
 import { anAnswerHeldBack } from '../../../shared/testing/heldAnswer';
@@ -237,7 +239,7 @@ it('keeps the result of a used link when "who am I" fails after it and when the 
   const first = openAt('/email-confirmation#a-value-from-the-letter', requests);
 
   expect(await screen.findByText('Your e-mail is confirmed.')).toBeVisible();
-  expect(requests.getQueryState(['me'])?.status).toBe('error');
+  await waitFor(() => expect(requests.getQueryState(['me'])?.status).toBe('error'));
   first.router.dispose();
   cleanup();
   failing = false;
@@ -376,4 +378,80 @@ it('tells the refusal of the link itself, not the state of the own address, afte
 
   expect(await screen.findByText('The link has expired.')).toBeVisible();
   expect(screen.queryByText('Your e-mail is already confirmed.')).not.toBeInTheDocument();
+});
+
+it('tells a pause of the server while it lasts, then offers to check the same link again', async () => {
+  silenceTheErrorLog();
+  server.use(nobodySignedIn);
+  let answer: () => Response = () =>
+    HttpResponse.json(problem(429, 'auth.too-many-attempts'), {
+      status: 429,
+      headers: { 'Retry-After': '1' },
+    });
+  theServerAnswers(() => answer());
+  const { user } = openAt('/email-confirmation#a-value');
+  expect(await screen.findByRole('alert')).toHaveTextContent('Too many attempts.');
+  expect(screen.queryByRole('button', { name: 'Try again' })).not.toBeInTheDocument();
+  answer = () => new HttpResponse(null, { status: 204 });
+
+  await user.click(await screen.findByRole('button', { name: 'Try again' }, { timeout: 3000 }));
+
+  expect(await screen.findByText('Your e-mail is confirmed.')).toBeVisible();
+  expect(sent).toHaveLength(2);
+});
+
+it('checks the same letter once when it is opened again while its first check waits for the network', async () => {
+  server.use(nobodySignedIn);
+  theServerAnswers(() => new HttpResponse(null, { status: 204 }));
+  onlineManager.setOnline(false);
+  const { router } = openAt('/email-confirmation#a-value');
+  expect(await screen.findByText('Checking the link…')).toBeVisible();
+  await act(() => router.navigate('/sign-in'));
+  await act(() => router.navigate('/email-confirmation#a-value'));
+  expect(await screen.findByText('Checking the link…')).toBeVisible();
+
+  act(() => onlineManager.setOnline(true));
+
+  expect(await screen.findByText('Your e-mail is confirmed.')).toBeVisible();
+  await waitFor(() => expect(sent).toHaveLength(1));
+});
+
+it('checks the same letter once when it is opened again before the answer, and both entries show the result', async () => {
+  server.use(nobodySignedIn);
+  const answer = anAnswerHeldBack();
+  theServerAnswers(async () => {
+    await answer.held();
+    return new HttpResponse(null, { status: 204 });
+  });
+  const { router } = openAt('/email-confirmation#a-value');
+  await waitFor(() => expect(sent).toHaveLength(1));
+  await act(() => router.navigate('/sign-in'));
+  await act(() => router.navigate('/email-confirmation#a-value'));
+  expect(await screen.findByText('Checking the link…')).toBeVisible();
+
+  answer.letItGo();
+
+  expect(await screen.findByText('Your e-mail is confirmed.')).toBeVisible();
+  expect(sent).toHaveLength(1);
+});
+
+it('does not call a used link confirmed by the address of the user who has signed in since', async () => {
+  silenceTheErrorLog();
+  server.use(signedInAs(learner));
+  theServerAnswers(linkRefused('auth.link-used'));
+  const requests = newRequests();
+  requests.setQueryData(['me'], learner);
+  openAt('/email-confirmation#a-value', requests);
+  expect(
+    await screen.findByText('The link has already been used or replaced by a newer one.'),
+  ).toBeVisible();
+  cleanup();
+
+  startAnotherSession();
+  requests.setQueryData(['me'], confirmed);
+  openAt('/email-confirmation', requests);
+
+  expect(
+    await screen.findByText('The link has already been used or replaced by a newer one.'),
+  ).toBeVisible();
 });

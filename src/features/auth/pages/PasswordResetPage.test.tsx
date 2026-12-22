@@ -1,9 +1,10 @@
-import { cleanup, render, screen, waitFor } from '@testing-library/react';
+import { act, cleanup, render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { http, HttpResponse } from 'msw';
 import { createBrowserRouter, RouterProvider } from 'react-router';
 import { afterEach, expect, it } from 'vitest';
 import type { Problem } from '../../../shared/models/api';
+import { startAnotherSession } from '../../../shared/services/request';
 import { silenceTheErrorLog } from '../../../shared/testing/log';
 import { anAnswerHeldBack } from '../../../shared/testing/heldAnswer';
 import { newRequests, withRequests } from '../../../shared/testing/render';
@@ -70,11 +71,23 @@ afterEach(() => {
   sent = [];
 });
 
-it('asks to open the link from the letter again when the address has no value', async () => {
+it('asks to open the link from the letter again when the address has no value, and gives a guest the way to the sign-in', async () => {
+  server.use(nobodySignedIn);
   openAt('/password-reset');
 
   expect(await screen.findByText('Open the link from the letter again.')).toBeVisible();
   expect(screen.queryByRole('button', { name: 'Save password' })).not.toBeInTheDocument();
+  expect(await screen.findByRole('link', { name: 'Sign in' })).toHaveAttribute('href', '/sign-in');
+});
+
+it('offers no sign-in to a user on the page without the value of the link', async () => {
+  server.use(signedInAs(learner));
+  const requests = newRequests();
+  requests.setQueryData(['me'], learner);
+  openAt('/password-reset', requests);
+
+  expect(await screen.findByText('Open the link from the letter again.')).toBeVisible();
+  expect(screen.queryByRole('link', { name: 'Sign in' })).not.toBeInTheDocument();
 });
 
 it('takes the value of the link out of the address and offers the field of a new password', async () => {
@@ -251,6 +264,53 @@ it('tells a user signed in to another account that the own account stays, with n
   expect(requests.getQueryData(['me'])).toEqual(learner);
 });
 
+it.each([
+  ['a password among the leaked', 'compromised', 'Found among leaked passwords'],
+  ['a password too short', 'short', 'At least 15 characters'],
+])(
+  'tells on the page opened anew without the value why the password was refused: %s',
+  async (_, code, text) => {
+    silenceTheErrorLog();
+    theServerAnswers(() =>
+      refusal(400, {
+        ...problem(400, 'common.bad-request'),
+        errors: [{ field: 'password', code }],
+      }),
+    );
+    const { user } = openAt('/password-reset#a-value');
+    await save(user, GOOD_PASSWORD);
+    await screen.findByText(text);
+    cleanup();
+
+    openAt('/password-reset');
+
+    expect(await screen.findByRole('alert')).toHaveTextContent(text);
+    expect(screen.getByText('Open the link from the letter again.')).toBeVisible();
+    expect(screen.queryByRole('link', { name: 'Request a new link' })).not.toBeInTheDocument();
+  },
+);
+
+it('keeps the form with the reason when the request as a whole is refused, and holds it for a pause', async () => {
+  silenceTheErrorLog();
+  let answer = () => refusal(400, problem(400, 'common.bad-request'));
+  theServerAnswers(() => answer());
+  const { user } = openAt('/password-reset#a-value');
+
+  await save(user, GOOD_PASSWORD);
+  expect(await screen.findByRole('alert')).toHaveTextContent('The text has a hidden character.');
+  expect(screen.queryByRole('link', { name: 'Request a new link' })).not.toBeInTheDocument();
+  answer = () =>
+    HttpResponse.json(problem(429, 'auth.too-many-attempts'), {
+      status: 429,
+      headers: { 'Retry-After': '120' },
+    });
+  await user.click(screen.getByRole('button', { name: 'Save password' }));
+
+  expect(await screen.findByText(/Too many attempts/)).toBeVisible();
+  expect(screen.queryByText(/hidden character/)).not.toBeInTheDocument();
+  expect(screen.getByRole('button', { name: 'Save password' })).toBeDisabled();
+});
+
 it('does not say that the own session stays when the check after the password failed', async () => {
   silenceTheErrorLog();
   theServerAnswers(() => new HttpResponse(null, { status: 204 }));
@@ -265,6 +325,20 @@ it('does not say that the own session stays when the check after the password fa
 
   expect(await screen.findByText('Password changed. Sign in with the new password.')).toBeVisible();
   expect(screen.queryByText(/You are still signed in/)).not.toBeInTheDocument();
+
+  // The way to the sign-in asks first who is signed in: the link was of another account.
+  const held = anAnswerHeldBack();
+  server.use(
+    http.get(ME_PATH, async () => {
+      await held.held();
+      return HttpResponse.json(learner);
+    }),
+  );
+  await user.click(screen.getByRole('button', { name: 'Sign in' }));
+  expect(await screen.findByText('Loading…')).toBeVisible();
+  held.letItGo();
+
+  expect(await screen.findByText(/You are still signed in/)).toBeVisible();
 });
 
 it('tells again on the page opened anew that the own session stays, once the check has named the user', async () => {
@@ -376,4 +450,35 @@ it('asks for the link again on the page opened anew when the password failed for
   held.letItGo();
 
   expect(await screen.findByText('Open the link from the letter again.')).toBeVisible();
+});
+
+it('sends the password once when the form is sent twice at the same moment', async () => {
+  theServerAnswers(() => new HttpResponse(null, { status: 204 }));
+  const { user } = openAt('/password-reset#a-value');
+  await user.type(await screen.findByLabelText('New password'), GOOD_PASSWORD);
+  const button = screen.getByRole<HTMLButtonElement>('button', { name: 'Save password' });
+
+  act(() => {
+    button.click();
+    button.click();
+  });
+
+  expect(await screen.findByText(/^Password changed/)).toBeVisible();
+  expect(sent).toHaveLength(1);
+});
+
+it('says to a guest who has signed in after the new password and comes back that the user is signed in', async () => {
+  theServerAnswers(() => new HttpResponse(null, { status: 204 }));
+  const requests = newRequests();
+  const { user } = openAt('/password-reset#a-value', requests);
+  await save(user, GOOD_PASSWORD);
+  expect(await screen.findByText('Password changed. Sign in with the new password.')).toBeVisible();
+  cleanup();
+
+  server.use(signedInAs(learner));
+  startAnotherSession();
+  requests.setQueryData(['me'], learner);
+  openAt('/password-reset', requests);
+
+  expect(await screen.findByText(/You are still signed in/)).toBeVisible();
 });

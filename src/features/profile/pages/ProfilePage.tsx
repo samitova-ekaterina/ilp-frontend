@@ -17,7 +17,7 @@ import { useLanguages } from '../../../shared/services/languages';
 import { useLearningLinks } from '../../../shared/services/learningLinks';
 import { rolesOf, useMe } from '../../../shared/services/me';
 import { useSignOut } from '../../../shared/services/session';
-import { askOnce, useChoiceOnItsWay, useOnItsWay } from '../../../shared/services/oneAtATime';
+import { askOnce, useChoiceOnItsWay, useOnItsWay } from '../../../shared/services/actions';
 import { useGiveStatisticsConsent } from '../../../shared/services/statisticsConsent';
 import { PasswordForm } from '../components/PasswordForm';
 import {

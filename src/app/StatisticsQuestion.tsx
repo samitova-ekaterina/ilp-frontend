@@ -4,7 +4,7 @@ import { useTranslation } from 'react-i18next';
 import { QuestionDialog } from '../shared/components/QuestionDialog';
 import { SwitchRow } from '../shared/components/SwitchRow';
 import { useMe } from '../shared/services/me';
-import { askOnce, useOnItsWay } from '../shared/services/oneAtATime';
+import { askOnce, useOnItsWay } from '../shared/services/actions';
 import { useGiveStatisticsConsent } from '../shared/services/statisticsConsent';
 
 // Kept with the data of the user, so Cancel holds until the user signs out and asks again at the next sign-in.

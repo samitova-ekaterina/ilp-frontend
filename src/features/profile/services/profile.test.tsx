@@ -14,6 +14,7 @@ import {
   server,
   teacher,
 } from '../../../shared/testing/server';
+import { takeBack } from '../../../shared/services/actions';
 import { askWhoAmIAnew } from '../../../shared/services/me';
 import { useLearningLinks } from '../../../shared/services/learningLinks';
 import {
@@ -21,7 +22,7 @@ import {
   currentSession,
   startAnotherSession,
 } from '../../../shared/services/request';
-import { askOnce, useOnItsWay } from '../../../shared/services/oneAtATime';
+import { askOnce, useOnItsWay } from '../../../shared/services/actions';
 import { anotherTab } from '../../../shared/testing/otherTab';
 import * as otherTabs from '../../../shared/services/otherTabs';
 import { useToasts } from '../../../shared/services/toasts';
@@ -562,13 +563,11 @@ describe('the own address corrected here', () => {
     const { result } = renderHook(() => useCorrectEmail(), {
       wrapper: ({ children }) => withRequests(children, requests),
     });
-    const send = () =>
-      act(() =>
-        result.current
-          .mutateAsync({ email: NEW, currentPassword: 'a password' })
-          .catch(() => undefined),
-      );
-    return { other, requests, send, session: currentSession() };
+    const start = () =>
+      result.current
+        .mutateAsync({ email: NEW, currentPassword: 'a password' })
+        .catch(() => undefined);
+    return { other, requests, start, send: () => act(start), session: currentSession() };
   }
 
   it('is taken for the same user and told to the other tabs before and after the answer', async () => {
@@ -637,6 +636,37 @@ describe('the own address corrected here', () => {
       expect(other.heard).toEqual([
         { address: NEW, state: 'sent' },
         { address: NEW, state: 'failed' },
+      ]),
+    );
+    other.close();
+  });
+
+  it('taken back before it was sent takes nothing back from the same address sent after it', async () => {
+    const token = anAnswerHeldBack();
+    document.cookie = 'XSRF-TOKEN=; Max-Age=0; Path=/';
+    server.use(
+      http.get('/api/v1/languages', async () => {
+        await token.held();
+        document.cookie = 'XSRF-TOKEN=a-token; Path=/';
+        return HttpResponse.json([]);
+      }),
+      http.put('/api/v1/users/me/email', () => new HttpResponse(null, { status: 204 })),
+      http.get(ME_PATH, () => HttpResponse.json(corrected)),
+    );
+    const { other, start, session } = theCorrection();
+    const first = start();
+    await waitFor(() => expect(token.asked()).toBe(1));
+    act(() => takeBack('email'));
+    const second = start();
+
+    token.letItGo();
+    await act(() => Promise.all([first, second]));
+
+    expect(currentSession()).toBe(session);
+    await waitFor(() =>
+      expect(other.heard).toEqual([
+        { address: NEW, state: 'sent' },
+        { address: NEW, state: 'accepted' },
       ]),
     );
     other.close();

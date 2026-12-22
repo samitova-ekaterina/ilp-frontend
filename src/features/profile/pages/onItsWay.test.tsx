@@ -3,7 +3,7 @@ import userEvent from '@testing-library/user-event';
 import { http, HttpResponse } from 'msw';
 import type { ComponentType } from 'react';
 import { expect, it } from 'vitest';
-import { askOnce, type OnceAtATime } from '../../../shared/services/oneAtATime';
+import { askOnce, type OnceAtATime } from '../../../shared/services/actions';
 import { openPageAt } from '../../../shared/testing/pageAt';
 import { liza, ME_PATH, server } from '../../../shared/testing/server';
 import { setWideScreen } from '../../../shared/testing/screenWidth';

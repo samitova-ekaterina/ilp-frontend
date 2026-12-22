@@ -1,7 +1,8 @@
 import { act, renderHook } from '@testing-library/react';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { startAnotherSession } from './request';
-import { forgetThePauses, rememberThePause, useShownRefusal } from './shownRefusal';
+import { ofTheLink } from './actions';
+import { forgetThePauses, isAPause, rememberThePause, useShownRefusal } from './shownRefusal';
 
 beforeEach(() => {
   vi.useFakeTimers();
@@ -127,4 +128,29 @@ it('ends a pause once when two forms of the same action count it', () => {
 
   expect(first.result.current.waiting).toBe(false);
   expect(second.result.current.waiting).toBe(false);
+});
+
+it('holds every link of the same kind for a pause of one of them, and no other kind', () => {
+  const { result } = renderHook(() => ({
+    second: useShownRefusal(ofTheLink('password-reset', 'second')),
+    confirmation: useShownRefusal(ofTheLink('email-confirmation', 'second')),
+  }));
+
+  act(() =>
+    rememberThePause(ofTheLink('password-reset', 'first'), {
+      code: 'auth.too-many-attempts',
+      waitSeconds: 5,
+    }),
+  );
+
+  expect(result.current.second.waiting).toBe(true);
+  expect(result.current.confirmation.waiting).toBe(false);
+});
+
+it.each([
+  [null, false],
+  [{ code: 'auth.link-used', waitSeconds: null }, false],
+  [{ code: 'auth.too-many-attempts', waitSeconds: 5 }, true],
+])('tells a pause from other refusals: %j', (refusal, pause) => {
+  expect(isAPause(refusal)).toBe(pause);
 });

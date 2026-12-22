@@ -2,7 +2,7 @@ import { MutationCache, QueryCache, QueryClient } from '@tanstack/react-query';
 import { logError } from '../shared/services/logger';
 import { isShownByTheForm } from '../shared/services/formRefusals';
 import { forgetTheUser, SESSION_ENDED } from '../shared/services/me';
-import { isActionTakenBack } from '../shared/services/oneAtATime';
+import { isActionTakenBack } from '../shared/services/actions';
 import { refusalOf } from '../shared/services/refusals';
 import {
   type ApiError,

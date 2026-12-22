@@ -29,7 +29,7 @@ import { TextLink } from '../../../shared/components/TextLink';
 import type { CountryResponse } from '../../../shared/models/api';
 import { monthsForAgeGroup, nameOfMonth } from '../../../shared/services/comingOfAge';
 import { emailRule } from '../../../shared/services/emailAddress';
-import { askOnce, useOnItsWay } from '../../../shared/services/oneAtATime';
+import { askOnce, useOnItsWay } from '../../../shared/services/actions';
 import { useAcceptedAction } from '../../../shared/services/acceptedAction';
 import { applyRefusal, fieldErrorText } from '../../../shared/services/formRefusals';
 import { nobodyIsKnown } from '../../../shared/services/me';
@@ -42,7 +42,7 @@ import { keptReturn } from '../../../shared/services/returnAddress';
 import { SIGN_IN_PATH } from '../../../shared/services/session';
 import { useShownRefusal } from '../../../shared/services/shownRefusal';
 import { FORGOT_PASSWORD_PATH } from '../paths';
-import { REGISTRATION_KEY, useCountries, useRegister } from '../services/registration';
+import { useCountries, useRegister } from '../services/registration';
 import styles from './AuthForm.module.css';
 import own from './CreateAccountPage.module.css';
 
@@ -114,9 +114,12 @@ export default function CreateAccountPage() {
   const countries = useCountries();
   const policy = useCurrentPolicy();
   const register = useRegister();
-  useNotSentAfterLeaving(REGISTRATION_KEY, 'registration');
   // While the account is being created, nothing on the screen changes what has been sent.
   const [sendingHere, setSending] = useState(false);
+  useNotSentAfterLeaving('registration', () => {
+    register.reset();
+    setSending(false);
+  });
   // An account asked for on this page opened earlier is still on its way: nothing is sent again meanwhile.
   const sentBefore = useOnItsWay('registration');
   const sending = sendingHere || sentBefore;

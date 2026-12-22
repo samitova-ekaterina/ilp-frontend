@@ -13,7 +13,8 @@ import { useClosedWhileSending } from '../../../shared/services/closedWhileSendi
 import { emailRule } from '../../../shared/services/emailAddress';
 import { applyRefusal, fieldErrorText } from '../../../shared/services/formRefusals';
 import { refusalText } from '../../../shared/services/refusals';
-import { askOnce, useOnItsWay } from '../../../shared/services/oneAtATime';
+import { askOnce, useOnItsWay } from '../../../shared/services/actions';
+import { useNotSentAfterLeaving } from '../../../shared/services/owner';
 import { useShownRefusal } from '../../../shared/services/shownRefusal';
 import { useSendPasswordResetLetter } from '../services/passwordReset';
 import styles from './AuthForm.module.css';
@@ -33,6 +34,10 @@ export default function ForgotPasswordPage() {
   // The form stays after the answer: an address typed wrong can be corrected and sent again.
   const [sentTo, setSentTo] = useState<string | null>(null);
   const fields = useClosedWhileSending();
+  useNotSentAfterLeaving('password-reset-letter', () => {
+    sendLetter.reset();
+    fields.openWithoutAnAnswer();
+  });
   const {
     register,
     handleSubmit,

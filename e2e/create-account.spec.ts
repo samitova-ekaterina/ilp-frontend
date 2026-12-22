@@ -141,3 +141,39 @@ test('a second refusal of the e-mail brings the guest back to it, also after the
   await expect(page.getByLabel('E-mail')).toBeFocused();
   expect(sent).toBe(2);
 });
+
+test('a guest who gives up the way to another page finds the form open, and the account is asked for once by a new press', async ({
+  page,
+}) => {
+  const sent = await aServerThatRegisters(page);
+  const nextPage = heldBack();
+  await page.route('**/assets/ForgotPasswordPage-*.js', async (route) => {
+    await nextPage.done;
+    return route.fallback();
+  });
+  await theFirstScreen(page);
+  await page.getByLabel('Age', { exact: true }).selectOption('adult');
+  await page.getByLabel('Role').selectOption('learner');
+  await readAndAgree(page);
+  await page.evaluate(() => window.dispatchEvent(new Event('offline')));
+  const create = page.locator('main form button[type=submit]');
+  await create.click();
+  await expect(create).toBeDisabled();
+  await page.evaluate(() => {
+    window.history.pushState({ idx: 100, key: 'next', usr: null }, '', '/forgot-password');
+    window.dispatchEvent(new PopStateEvent('popstate', { state: window.history.state }));
+  });
+  await expect(page.getByText('Loading…')).toBeVisible();
+
+  await page.goBack();
+
+  await expect(create).toBeEnabled();
+  await expect(page.getByLabel('Role')).toBeEnabled();
+  await page.evaluate(() => window.dispatchEvent(new Event('online')));
+  await page.waitForTimeout(300);
+  expect(sent).toEqual([]);
+  await create.click();
+  await expect(page.getByRole('heading', { level: 1, name: 'Today' })).toBeVisible();
+  expect(sent).toHaveLength(1);
+  nextPage.letGo();
+});

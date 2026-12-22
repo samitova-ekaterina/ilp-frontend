@@ -11,7 +11,7 @@ import { newRequests, withRequests } from '../../../shared/testing/render';
 import { aTurnForTheMessages, anotherTab } from '../../../shared/testing/otherTab';
 import { learner, ME_PATH, problem, server } from '../../../shared/testing/server';
 import { startAnotherSession } from '../../../shared/services/request';
-import { COUNTRIES_KEY, REGISTRATION_KEY, useCountries, useRegister } from './registration';
+import { COUNTRIES_KEY, useCountries, useRegister } from './registration';
 
 const COUNTRIES: CountryResponse[] = [{ code: 'LT', consentAge: 14, name: 'Lithuania' }];
 
@@ -64,8 +64,6 @@ it('sends the form as JSON and waits for the new answer "who am I"', async () =>
   expect(sent).toEqual([{ type: 'application/json', body: FORM }]);
   expect(requests.getQueryData(ME_KEY)).toEqual(learner);
   expect(requests.getMutationCache().getAll()[0].meta).toEqual({ refusalShownByForm: true });
-  expect(requests.getMutationCache().getAll()[0].options.mutationKey).toEqual(REGISTRATION_KEY);
-  expect(REGISTRATION_KEY).toEqual(['registration']);
 });
 
 it('tells the other tabs of the browser that a new user has signed in', async () => {

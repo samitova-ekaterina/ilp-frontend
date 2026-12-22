@@ -2,8 +2,7 @@ import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { useTranslation } from 'react-i18next';
 import { showTheChange } from './me';
 import { owned } from './owner';
-import { endTheAttempt, failTheAttempt, startAnAttempt } from './letterAttempts';
-import { askOnce, useOnItsWay } from './oneAtATime';
+import { askOnce, ofTheLink, useOnItsWay } from './actions';
 import { isApiError, request } from './request';
 import { windowOf } from './toastHost';
 import { useToasts } from './toasts';
@@ -11,13 +10,16 @@ import { useToasts } from './toasts';
 // The one refusal of a new letter with this status: the address is confirmed already.
 const CONFLICT = 409;
 
+// The value of a link of a letter and the name of the link, under which its result is kept.
+export type OfALetter = { value: string; link: string };
+
+const keyOf = ({ link }: { link: string }) => ofTheLink('email-confirmation', link);
+
 // The confirmation is open without a sign-in; a signed-in user then gets the new state of the address at once.
 export function useConfirmEmail() {
   return useMutation({
     ...owned(
-      async (value: string, asked, client) => {
-        // The link of a letter works once: its result is kept for the page opened anew without the link.
-        const attempt = startAnAttempt('email-confirmation');
+      async ({ value }: OfALetter, asked, client, record) => {
         try {
           await request<void>(
             '/api/v1/email-confirmations',
@@ -29,13 +31,14 @@ export function useConfirmEmail() {
             { ...asked, keptAfterAChange: true },
           );
         } catch (error) {
-          failTheAttempt('email-confirmation', attempt, error);
+          // The link of a letter works once: its result is kept for its page opened anew without the value.
+          record.fail(error);
           throw error;
         }
-        endTheAttempt('email-confirmation', attempt);
+        record.end();
         await showTheChange(client);
       },
-      { resultKeptAfterAChange: true },
+      { resultKeptAfterAChange: true, action: keyOf },
     ),
     meta: { refusalShownByForm: true },
   });

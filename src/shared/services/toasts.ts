@@ -1,4 +1,5 @@
 import { create } from 'zustand';
+import { uniqueName } from './uniqueName';
 import type { Refusal } from './refusals';
 import { useToastHost } from './toastHost';
 
@@ -70,7 +71,7 @@ export const useToasts = create<ToastState>()((set, get) => ({
         : {
             toasts: [
               ...state.toasts,
-              { id: crypto.randomUUID(), kind: 'error', message, refusal, window },
+              { id: uniqueName(), kind: 'error', message, refusal, window },
             ],
           };
     }),
@@ -80,7 +81,7 @@ export const useToasts = create<ToastState>()((set, get) => ({
     );
     // The same text again keeps its one message and starts the count of its time again.
     stopTimerOf(shown);
-    const id = shown?.id ?? crypto.randomUUID();
+    const id = shown?.id ?? uniqueName();
     const timer = isSeen(window) ? setTimeout(() => get().dismiss(id), DONE_SHOWN_MS) : null;
     set((state) => ({
       toasts: shown

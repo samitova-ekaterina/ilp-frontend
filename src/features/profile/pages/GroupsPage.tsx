@@ -10,7 +10,7 @@ import { TextButton } from '../../../shared/components/TextButton';
 import type { LinkGroupResponse } from '../../../shared/models/api';
 import { useLanguages } from '../../../shared/services/languages';
 import { useLearningLinks } from '../../../shared/services/learningLinks';
-import { askOnce, useOnItsWay } from '../../../shared/services/oneAtATime';
+import { askOnce, useOnItsWay } from '../../../shared/services/actions';
 import { failureKey } from '../../../shared/services/request';
 import { BackToTheProfile } from '../components/ChangeScreen';
 import { useLeaveGroup } from '../services/profile';

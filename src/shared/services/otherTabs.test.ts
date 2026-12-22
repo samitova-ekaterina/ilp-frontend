@@ -93,7 +93,7 @@ it('tells and hears through the storage of the browser where the channel is miss
   window.dispatchEvent(new StorageEvent('storage', { key: USER_CHANGED_KEY, newValue: 'x' }));
 
   expect(USER_CHANGED_KEY).toBe('ilp.user-changed');
-  expect(told).toMatch(/^[0-9a-f-]{36}$/);
+  expect(told).toMatch(/^[0-9a-z]+(-[0-9a-z]+){3}$/);
   expect(onChange).toHaveBeenCalledOnce();
   // A message through the storage may never come, so a change is checked before it is sent.
   expect(withoutTheChannel.canHearTheOtherTabs()).toBe(false);
@@ -144,7 +144,7 @@ it('keeps telling through the storage after it has once refused a message', asyn
 
   withoutTheChannel.tellTheOtherTabs();
 
-  expect(localStorage.getItem(USER_CHANGED_KEY)).toMatch(/^[0-9a-f-]{36}$/);
+  expect(localStorage.getItem(USER_CHANGED_KEY)).toMatch(/^[0-9a-z]+(-[0-9a-z]+){3}$/);
 });
 
 it('can hear the other tabs through the channel', () => {
@@ -227,7 +227,7 @@ it('writes no address into the storage: an accepted correction is told there as 
 
   expect(before).toBe(0);
   expect(localStorage).toHaveLength(1);
-  expect(localStorage.getItem(USER_CHANGED_KEY)).toMatch(/^[0-9a-f-]{36}$/);
+  expect(localStorage.getItem(USER_CHANGED_KEY)).toMatch(/^[0-9a-z]+(-[0-9a-z]+){3}$/);
   expect(onCorrection).not.toHaveBeenCalled();
   stop();
 });

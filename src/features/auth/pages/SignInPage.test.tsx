@@ -8,7 +8,7 @@ import { afterEach, expect, it, vi } from 'vitest';
 import type { Problem } from '../../../shared/models/api';
 import { silenceTheErrorLog } from '../../../shared/testing/log';
 import { anAnswerHeldBack } from '../../../shared/testing/heldAnswer';
-import { askOnce } from '../../../shared/services/oneAtATime';
+import { askOnce } from '../../../shared/services/actions';
 import { aTurnForTheMessages } from '../../../shared/testing/otherTab';
 import { withRequests } from '../../../shared/testing/render';
 import { ME_PATH, problem, server, teacher } from '../../../shared/testing/server';

@@ -6,7 +6,7 @@ import { afterEach, expect, it, vi } from 'vitest';
 import type { Problem } from '../../../shared/models/api';
 import { silenceTheErrorLog } from '../../../shared/testing/log';
 import { anAnswerHeldBack } from '../../../shared/testing/heldAnswer';
-import { askOnce } from '../../../shared/services/oneAtATime';
+import { askOnce } from '../../../shared/services/actions';
 import { withRequests } from '../../../shared/testing/render';
 import { problem, server } from '../../../shared/testing/server';
 import ForgotPasswordPage from './ForgotPasswordPage';

@@ -15,8 +15,9 @@ import { ChangeScreen } from '../components/ChangeScreen';
 import styles from '../components/ChangeScreen.module.css';
 import { PROFILE_PATH } from '../paths';
 import { useClosedWhileSending } from '../../../shared/services/closedWhileSending';
+import { useNotSentAfterLeaving } from '../../../shared/services/owner';
 import { useCorrectEmail } from '../services/profile';
-import { askOnce, useOnItsWay } from '../../../shared/services/oneAtATime';
+import { askOnce, useOnItsWay } from '../../../shared/services/actions';
 import { useRefusalLine } from '../services/refusalLine';
 import { useBackToTheProfile } from '../services/saved';
 
@@ -47,6 +48,10 @@ function EmailForm() {
   });
   const refusal = useRefusalLine(setError, FIELDS, 'email');
   const fields = useClosedWhileSending();
+  useNotSentAfterLeaving('email', () => {
+    correct.reset();
+    fields.openWithoutAnAnswer();
+  });
 
   const send = handleSubmit((values) => {
     if (!askOnce('email')) {

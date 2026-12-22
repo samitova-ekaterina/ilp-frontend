@@ -24,11 +24,9 @@ export function useCountries() {
 
 // The server opens a session at once, so the page waits for the new answer "who am I", as after a sign-in.
 // Nobody in that answer means that the account is created but the browser has not kept the session.
-export const REGISTRATION_KEY = ['registration'];
 
 export function useRegister() {
   return useMutation({
-    mutationKey: REGISTRATION_KEY,
     ...owned(
       async (form: RegistrationRequest, asked, client) => {
         rememberTheAcceptedAction(null);

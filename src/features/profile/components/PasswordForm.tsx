@@ -15,12 +15,8 @@ import { ClosedFields } from '../../../shared/components/ClosedFields';
 import { useClosedWhileSending } from '../../../shared/services/closedWhileSending';
 import { useHoldThePasswordLayout } from '../services/passwordLayout';
 import { useChangePassword } from '../services/profile';
-import {
-  askOnce,
-  takeBack,
-  useOnItsWay,
-  useSentAlready,
-} from '../../../shared/services/oneAtATime';
+import { askOnce, takeBack, useOnItsWay, useSentAlready } from '../../../shared/services/actions';
+import { useNotSentAfterLeaving } from '../../../shared/services/owner';
 import { useRefusalLine } from '../services/refusalLine';
 import { useBackToTheProfile } from '../services/saved';
 import { ChangeScreen } from './ChangeScreen';
@@ -75,6 +71,10 @@ export function PasswordForm({ inline = false }: PasswordFormProps) {
   useHoldThePasswordLayout(isDirty || change.isPending || onItsWay);
   const refusal = useRefusalLine(setError, FIELDS, 'password');
   const closing = useClosedWhileSending();
+  useNotSentAfterLeaving('password', () => {
+    change.reset();
+    closing.openWithoutAnAnswer();
+  });
 
   const send = handleSubmit((values) => {
     if (!askOnce('password')) {
@@ -171,6 +171,7 @@ export function PasswordForm({ inline = false }: PasswordFormProps) {
           variant="secondary"
           disabled={sent}
           onClick={() => {
+            // At the press, not when the form closes: the network may come back in between.
             takeBack('password');
             void navigate(PROFILE_PATH);
           }}

@@ -39,11 +39,8 @@ const CURRENT_SESSION_PATH = '/api/v1/sessions/current';
 
 // The answer to a sign-in has no body, so the form waits for the new answer "who am I" before it lets the user go.
 // Nobody in that answer means that the browser has not kept the session; no answer at all is shown by the frame.
-export const SIGN_IN_KEY = ['sign-in'];
-
 export function useSignIn() {
   return useMutation({
-    mutationKey: SIGN_IN_KEY,
     ...owned(
       async (form: SignInRequest, asked, client) => {
         rememberTheAcceptedAction(null);

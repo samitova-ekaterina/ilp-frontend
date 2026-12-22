@@ -1,8 +1,19 @@
-import { act, renderHook, waitFor } from '@testing-library/react';
+import { act, render, renderHook, screen, waitFor } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
 import { http, HttpResponse } from 'msw';
-import { expect, it } from 'vitest';
+import { createMemoryRouter, RouterProvider } from 'react-router';
+import { afterEach, describe, expect, it } from 'vitest';
+import { askWhetherStillSignedIn, showTheChange } from '../../../shared/services/me';
+import { hearOfEveryLeaving } from '../../../shared/services/owner';
 import { useToasts } from '../../../shared/services/toasts';
-import { useLastAttempt } from '../../../shared/services/letterAttempts';
+import {
+  askOnce,
+  endTheLink,
+  numberOf,
+  ofTheLink,
+  useResultOfTheLink,
+} from '../../../shared/services/actions';
+import { anAnswerHeldBack } from '../../../shared/testing/heldAnswer';
 import { newRequests, withRequests } from '../../../shared/testing/render';
 import { sentForTheNextUser } from '../../../shared/testing/waitingAction';
 import { startAnotherSession } from '../../../shared/services/request';
@@ -16,7 +27,11 @@ import {
   signedInAs,
   teacher,
 } from '../../../shared/testing/server';
-import { useResetPassword, useSendPasswordResetLetter } from './passwordReset';
+import {
+  useResetPassword,
+  useSendPasswordResetLetter,
+  useSignInAfterTheCheck,
+} from './passwordReset';
 
 function sending(path: string) {
   const sent: { type: string | null; body: unknown }[] = [];
@@ -48,7 +63,7 @@ it('sets the new password and forgets the user without a message when the server
   const requests = newRequests();
   requests.setQueryData(['me'], teacher);
   requests.setQueryData(['lessons'], ['a lesson']);
-  const { result } = renderHook(() => useResetPassword(), {
+  const { result } = renderHook(() => useResetPassword('the-link'), {
     wrapper: ({ children }) => withRequests(children, requests),
   });
 
@@ -69,7 +84,7 @@ it('keeps a user signed in whom the server still knows: the link was of another 
   const requests = newRequests();
   requests.setQueryData(['me'], learner);
   requests.setQueryData(['lessons'], ['a lesson']);
-  const { result } = renderHook(() => useResetPassword(), {
+  const { result } = renderHook(() => useResetPassword('the-link'), {
     wrapper: ({ children }) => withRequests(children, requests),
   });
 
@@ -92,7 +107,7 @@ it('keeps the password changed and the user as known when the question after it 
   );
   const requests = newRequests();
   requests.setQueryData(['me'], learner);
-  const { result } = renderHook(() => useResetPassword(), {
+  const { result } = renderHook(() => useResetPassword('the-link'), {
     wrapper: ({ children }) => withRequests(children, requests),
   });
 
@@ -131,7 +146,7 @@ it.each([
   ],
   [
     'a new password',
-    () => useResetPassword(),
+    () => useResetPassword('the-link'),
     { value: 'v', password: 'a new long password' },
     '/api/v1/password-resets',
   ],
@@ -149,7 +164,7 @@ it('keeps the result of a new password when the user has changed while it was on
   server.use(signedInAs(teacher));
   document.cookie = 'XSRF-TOKEN=a-token; Path=/';
   const requests = newRequests();
-  const { result } = renderHook(() => useResetPassword(), {
+  const { result } = renderHook(() => useResetPassword('the-link'), {
     wrapper: ({ children }) => withRequests(children, requests),
   });
   const reset = result.current.mutateAsync({ value: 'v', password: 'a new long password' });
@@ -177,11 +192,13 @@ it.each([
     silenceTheErrorLog();
     sending('/api/v1/password-resets');
     server.use(handler);
-    window.history.replaceState({ key: 'the-letter' }, '');
     const requests = newRequests();
     requests.setQueryData(['me'], learner);
     const { result } = renderHook(
-      () => ({ reset: useResetPassword(), last: useLastAttempt('password-reset', 'the-letter') }),
+      () => ({
+        reset: useResetPassword('the-link'),
+        last: useResultOfTheLink('password-reset', 'the-link'),
+      }),
       { wrapper: ({ children }) => withRequests(children, requests) },
     );
 
@@ -192,3 +209,263 @@ it.each([
     expect(result.current.last?.signedIn).toBe(signedIn);
   },
 );
+
+afterEach(() => window.history.replaceState(null, '', '/'));
+
+describe('the way to the sign-in when the check after the new password has failed', () => {
+  function theWay(requests = newRequests()) {
+    requests.setQueryData(['me'], learner);
+    window.history.replaceState({ usr: { letterLink: 'the-link' } }, '', '/password-reset');
+    askOnce(ofTheLink('password-reset', 'the-link'));
+    endTheLink(
+      ofTheLink('password-reset', 'the-link'),
+      numberOf(ofTheLink('password-reset', 'the-link')),
+    );
+    const router = createMemoryRouter(
+      [
+        {
+          path: '/',
+          Component: () => {
+            const { checking, signIn } = useSignInAfterTheCheck('the-link');
+            const result = useResultOfTheLink('password-reset', 'the-link');
+            return (
+              <>
+                <button disabled={checking} onClick={() => void signIn()}>
+                  Sign in
+                </button>
+                <output>{String(result?.signedIn)}</output>
+              </>
+            );
+          },
+        },
+        { path: '/sign-in', Component: () => <h1>Sign in</h1> },
+        { path: '/slow', lazy: () => new Promise<never>(() => {}) },
+      ],
+      { initialEntries: ['/'] },
+    );
+    render(withRequests(<RouterProvider router={router} />, requests));
+    return { router, requests, user: userEvent.setup() };
+  }
+
+  it('is open once the check has named nobody, and the user shown is forgotten without a message', async () => {
+    let asked = 0;
+    server.use(
+      http.get(ME_PATH, () => {
+        asked += 1;
+        return HttpResponse.json(problem(401, 'auth.unauthenticated'), { status: 401 });
+      }),
+    );
+    const { user, requests } = theWay();
+
+    await user.click(screen.getByRole('button', { name: 'Sign in' }));
+
+    expect(await screen.findByRole('heading', { name: 'Sign in' })).toBeVisible();
+    expect(asked).toBe(1);
+    expect(requests.getQueryData(['me'])).toBeNull();
+    expect(useToasts.getState().toasts).toEqual([]);
+  });
+
+  it('is closed while the check is on its way, and stays on the page of a user still signed in', async () => {
+    const held = anAnswerHeldBack();
+    server.use(
+      http.get(ME_PATH, async () => {
+        await held.held();
+        return HttpResponse.json(learner);
+      }),
+    );
+    const { user, router } = theWay();
+
+    await user.click(screen.getByRole('button', { name: 'Sign in' }));
+    expect(screen.getByRole('button', { name: 'Sign in' })).toBeDisabled();
+    held.letItGo();
+
+    await waitFor(() => expect(screen.getByRole('status')).toHaveTextContent('true'));
+    expect(screen.getByRole('button', { name: 'Sign in' })).toBeEnabled();
+    expect(router.state.location.pathname).toBe('/');
+  });
+
+  it.each([
+    ['another page', '/profile/name', null],
+    ['another link', '/password-reset', { usr: { letterLink: 'the-next-link' } }],
+  ])(
+    'is not taken by a user who has gone on to %s, who is told that the session has ended',
+    async (_, path, state) => {
+      const held = anAnswerHeldBack();
+      server.use(
+        http.get(ME_PATH, async () => {
+          await held.held();
+          return HttpResponse.json(problem(401, 'auth.unauthenticated'), { status: 401 });
+        }),
+      );
+      const { user, router } = theWay();
+      await user.click(screen.getByRole('button', { name: 'Sign in' }));
+      window.history.replaceState(state, '', path);
+
+      held.letItGo();
+
+      await waitFor(() =>
+        expect(useToasts.getState().toasts).toMatchObject([
+          { refusal: { code: 'auth.unauthenticated' } },
+        ]),
+      );
+      expect(router.state.location.pathname).toBe('/');
+    },
+  );
+
+  it('is not taken by a user on the way to another page whose code is still loading', async () => {
+    const held = anAnswerHeldBack();
+    server.use(
+      http.get(ME_PATH, async () => {
+        await held.held();
+        return HttpResponse.json(problem(401, 'auth.unauthenticated'), { status: 401 });
+      }),
+    );
+    const { user, router } = theWay();
+    const forget = hearOfEveryLeaving(router);
+    await user.click(screen.getByRole('button', { name: 'Sign in' }));
+    act(() => void router.navigate('/slow'));
+
+    held.letItGo();
+
+    await waitFor(() =>
+      expect(useToasts.getState().toasts).toMatchObject([
+        { refusal: { code: 'auth.unauthenticated' } },
+      ]),
+    );
+    expect(router.state.navigation.location?.pathname).toBe('/slow');
+    act(() => void router.navigate('/'));
+    forget();
+  });
+
+  it('is taken by a user who has given up the way to another page', async () => {
+    const held = anAnswerHeldBack();
+    server.use(
+      http.get(ME_PATH, async () => {
+        await held.held();
+        return HttpResponse.json(problem(401, 'auth.unauthenticated'), { status: 401 });
+      }),
+    );
+    const { user, router } = theWay();
+    const forget = hearOfEveryLeaving(router);
+    await user.click(screen.getByRole('button', { name: 'Sign in' }));
+    act(() => void router.navigate('/slow'));
+    act(() => void router.navigate('/'));
+
+    held.letItGo();
+
+    expect(await screen.findByRole('heading', { name: 'Sign in' })).toBeVisible();
+    expect(useToasts.getState().toasts).toEqual([]);
+    forget();
+  });
+
+  it('leaves the end of the session to be told when a later answer has named the user before the check failed', async () => {
+    silenceTheErrorLog();
+    const held = anAnswerHeldBack();
+    let asked = 0;
+    server.use(
+      http.get(ME_PATH, async () => {
+        asked += 1;
+        if (asked > 1) {
+          return HttpResponse.json(learner);
+        }
+        await held.held();
+        return HttpResponse.json(problem(503, 'common.internal-error'), { status: 503 });
+      }),
+    );
+    const requests = newRequests();
+    requests.setQueryData(['me'], learner);
+    const check = askWhetherStillSignedIn(requests);
+    await waitFor(() => expect(held.asked()).toBe(1));
+    await showTheChange(requests);
+    held.letItGo();
+    expect(await check).toBeUndefined();
+
+    server.use(nobodySignedIn);
+    await showTheChange(requests);
+
+    expect(useToasts.getState().toasts).toMatchObject([
+      { refusal: { code: 'auth.unauthenticated' } },
+    ]);
+  });
+
+  it('leaves the later end of the session of the user it has named to be told', async () => {
+    silenceTheErrorLog();
+    let answer = () => HttpResponse.json(problem(503, 'common.internal-error'), { status: 503 });
+    server.use(http.get(ME_PATH, () => answer()));
+    sending('/api/v1/password-resets');
+    const { user, requests } = theWay();
+    await askWhetherStillSignedIn(requests);
+    answer = () => HttpResponse.json(learner) as never;
+    await user.click(screen.getByRole('button', { name: 'Sign in' }));
+    await waitFor(() => expect(screen.getByRole('status')).toHaveTextContent('true'));
+
+    answer = () => HttpResponse.json(problem(401, 'auth.unauthenticated'), { status: 401 });
+    await act(() => showTheChange(requests));
+
+    expect(useToasts.getState().toasts).toMatchObject([
+      { refusal: { code: 'auth.unauthenticated' } },
+    ]);
+  });
+
+  it('leaves the end of the session of the next user to be told after a failed check of the user before', async () => {
+    silenceTheErrorLog();
+    const held = anAnswerHeldBack();
+    server.use(
+      http.get(ME_PATH, async () => {
+        await held.held();
+        return HttpResponse.json(problem(503, 'common.internal-error'), { status: 503 });
+      }),
+    );
+    const requests = newRequests();
+    requests.setQueryData(['me'], learner);
+    const check = askWhetherStillSignedIn(requests);
+    await waitFor(() => expect(held.asked()).toBe(1));
+    startAnotherSession();
+    held.letItGo();
+    expect(await check).toBeUndefined();
+
+    server.use(nobodySignedIn);
+    await showTheChange(requests);
+
+    expect(useToasts.getState().toasts).toMatchObject([
+      { refusal: { code: 'auth.unauthenticated' } },
+    ]);
+  });
+
+  it('is open without a message about the end of the session when only the second try has named nobody', async () => {
+    silenceTheErrorLog();
+    let asked = 0;
+    server.use(
+      http.get(ME_PATH, () => {
+        asked += 1;
+        return asked === 1
+          ? HttpResponse.json(problem(503, 'common.internal-error'), { status: 503 })
+          : HttpResponse.json(problem(401, 'auth.unauthenticated'), { status: 401 });
+      }),
+    );
+    const { user } = theWay();
+
+    await user.click(screen.getByRole('button', { name: 'Sign in' }));
+
+    expect(await screen.findByRole('heading', { name: 'Sign in' })).toBeVisible();
+    expect(asked).toBe(2);
+    expect(useToasts.getState().toasts).toEqual([]);
+  });
+
+  it('is not open after a second failure, which the frame shows', async () => {
+    silenceTheErrorLog();
+    server.use(
+      http.get(ME_PATH, () =>
+        HttpResponse.json(problem(503, 'common.internal-error'), { status: 503 }),
+      ),
+    );
+    const { user, router, requests } = theWay();
+
+    await user.click(screen.getByRole('button', { name: 'Sign in' }));
+
+    await waitFor(() => expect(requests.getQueryState(['me'])?.status).toBe('error'));
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Sign in' })).toBeEnabled());
+    expect(router.state.location.pathname).toBe('/');
+    expect(screen.getByRole('status')).toHaveTextContent('null');
+  });
+});

@@ -1,24 +1,32 @@
 import { useMutation } from '@tanstack/react-query';
 import { act, renderHook, waitFor } from '@testing-library/react';
 import { http, HttpResponse } from 'msw';
-import { expect, it } from 'vitest';
+import { describe, expect, it } from 'vitest';
 import { newRequests, withRequests } from '../testing/render';
 import { server } from '../testing/server';
 import { anAnswerHeldBack } from '../testing/heldAnswer';
 import {
   ActionTakenBack,
+  answered,
   askOnce,
-  forgetWhatIsOnItsWay,
+  endTheLink,
+  failTheLink,
+  forgetTheActions,
   goingOut,
   isActionTakenBack,
+  isTakenBack,
+  linkOnItsWay,
   numberOf,
+  ofTheLink,
+  sayThatAUserIsSignedIn,
   takeBack,
   useChoiceOnItsWay,
   useOnItsWay,
+  useResultOfTheLink,
   useSentAlready,
-} from './oneAtATime';
+} from './actions';
 import { owned } from './owner';
-import { request, startAnotherSession } from './request';
+import { AnswerOfAnEarlierSession, request, startAnotherSession } from './request';
 
 const PATH = '/api/v1/things';
 
@@ -59,6 +67,71 @@ it('lets an action be asked for once until its answer comes', () => {
   });
 
   expect(result.current).toBe(true);
+});
+
+it('gives the request the number of the press, and a new number once the action was taken back', () => {
+  askOnce('sign-out');
+  const pressed = numberOf('sign-out');
+
+  expect(numberOf('sign-out')).toBe(pressed);
+  expect(isTakenBack('sign-out', pressed)).toBe(false);
+  takeBack('sign-out');
+  expect(isTakenBack('sign-out', pressed)).toBe(true);
+  expect(numberOf('sign-out')).not.toBe(pressed);
+});
+
+it('names the link of the same letter until its answer comes, for a link of the same kind only', () => {
+  const first = ofTheLink('email-confirmation', 'first');
+  const second = ofTheLink('email-confirmation', 'second');
+  askOnce(first, 'a-value');
+  askOnce(second, 'another-value');
+
+  expect(linkOnItsWay('email-confirmation', 'a-value')).toBe('first');
+  expect(linkOnItsWay('email-confirmation', 'another-value')).toBe('second');
+  expect(linkOnItsWay('email-confirmation', 'an-unknown-value')).toBeNull();
+  expect(linkOnItsWay('password-reset', 'a-value')).toBeNull();
+  goingOut(first, numberOf(first));
+  expect(linkOnItsWay('email-confirmation', 'a-value')).toBe('first');
+
+  endTheLink(first, numberOf(first));
+  failTheLink(second, numberOf(second), new Error('no answer'));
+
+  // The value is not kept any longer than the action is on its way.
+  expect(linkOnItsWay('email-confirmation', 'a-value')).toBeNull();
+  expect(linkOnItsWay('email-confirmation', 'another-value')).toBeNull();
+});
+
+it('keeps the record of a new asking when the one taken back before it ends late', () => {
+  const link = ofTheLink('password-reset', 'the-link');
+  askOnce(link);
+  const taken = numberOf(link);
+  takeBack(link);
+  askOnce(link);
+  const { result } = renderHook(() => useResultOfTheLink('password-reset', 'the-link'));
+
+  act(() => failTheLink(link, taken, new Error('no token')));
+  expect(result.current?.step).toBe('waiting');
+  act(() => endTheLink(link, taken, true));
+  expect(result.current).toMatchObject({ step: 'waiting', signedIn: null });
+
+  act(() => endTheLink(link, numberOf(link), null));
+  act(() => failTheLink(link, taken, new Error('no token')));
+  expect(result.current).toMatchObject({ step: 'done', signedIn: null });
+  act(() => sayThatAUserIsSignedIn(link));
+  expect(result.current).toMatchObject({ step: 'done', signedIn: true });
+});
+
+it('names no link whose action waits since the user before, only one sent already', () => {
+  const waiting = ofTheLink('email-confirmation', 'waiting');
+  const sent = ofTheLink('email-confirmation', 'sent');
+  askOnce(waiting, 'a-value');
+  askOnce(sent, 'another-value');
+  goingOut(sent, numberOf(sent));
+
+  startAnotherSession();
+
+  expect(linkOnItsWay('email-confirmation', 'a-value')).toBeNull();
+  expect(linkOnItsWay('email-confirmation', 'another-value')).toBe('sent');
 });
 
 it('frees the action when its answer comes, and shows that it is on its way and sent meanwhile', async () => {
@@ -206,7 +279,7 @@ it('does not hold the next user with an action of the user before', () => {
 it('forgets every action on its way', () => {
   askOnce('leaving-a-group');
 
-  forgetWhatIsOnItsWay();
+  forgetTheActions();
 
   expect(askOnce('leaving-a-group')).toBe(true);
 });
@@ -237,4 +310,110 @@ it('does not free the action of the user there is now when an action of the user
   await waitFor(() => expect(result.current.isSuccess).toBe(true));
 
   expect(askOnce('name')).toBe(false);
+});
+
+describe('an action by a link of a letter', () => {
+  const FIRST = ofTheLink('password-reset', 'first');
+  const SECOND = ofTheLink('password-reset', 'second');
+
+  function theResults() {
+    return renderHook(() => ({
+      first: useResultOfTheLink('password-reset', 'first'),
+      second: useResultOfTheLink('password-reset', 'second'),
+      confirmation: useResultOfTheLink('email-confirmation', 'first'),
+      none: useResultOfTheLink('password-reset', null),
+    }));
+  }
+
+  it('has a record of its own for each link, from the asking to the result', () => {
+    const { result } = theResults();
+    expect(result.current.first).toBeNull();
+
+    act(() => {
+      expect(askOnce(FIRST)).toBe(true);
+      expect(askOnce(FIRST)).toBe(false);
+    });
+    expect(result.current.first).toEqual({
+      step: 'waiting',
+      failure: null,
+      signedIn: null,
+      sameSession: true,
+    });
+    act(() => goingOut(FIRST, numberOf(FIRST)));
+    expect(result.current.first?.step).toBe('sent');
+    act(() => {
+      endTheLink(FIRST, numberOf(FIRST), true);
+      askOnce(SECOND);
+    });
+
+    expect(result.current.first).toMatchObject({ step: 'done', signedIn: true });
+    expect(result.current.second?.step).toBe('waiting');
+    expect(result.current.confirmation).toBeNull();
+    expect(result.current.none).toBeNull();
+  });
+
+  it('keeps its result when the request is over, and can be asked again after a refusal', () => {
+    const { result } = theResults();
+    const refusal = new Error('The link has expired.');
+    act(() => {
+      askOnce(FIRST);
+      const number = numberOf(FIRST);
+      failTheLink(FIRST, numberOf(FIRST), refusal);
+      answered(FIRST, number);
+    });
+    expect(result.current.first).toMatchObject({ step: 'failed', failure: refusal });
+
+    act(() => {
+      expect(askOnce(FIRST)).toBe(true);
+    });
+
+    expect(result.current.first).toMatchObject({ step: 'waiting', failure: null });
+  });
+
+  it('keeps the refusal itself when it came after a change of the user', () => {
+    const { result } = theResults();
+    const refusal = new Error('The link has expired.');
+
+    act(() => {
+      askOnce(FIRST);
+      failTheLink(FIRST, numberOf(FIRST), new AnswerOfAnEarlierSession(refusal));
+    });
+
+    expect(result.current.first?.failure).toBe(refusal);
+  });
+
+  it('is of the link, not of the user: another user does not ask it again, and it is taken back all the same', () => {
+    const { result, rerender } = theResults();
+    act(() => {
+      askOnce(FIRST);
+    });
+
+    startAnotherSession();
+    rerender();
+
+    expect(result.current.first).toMatchObject({ step: 'waiting', sameSession: false });
+    expect(askOnce(FIRST)).toBe(false);
+    act(() => takeBack(FIRST));
+    expect(result.current.first).toBeNull();
+  });
+
+  it('gets no result once it has been taken back, and is not taken back once it is over', () => {
+    const { result } = theResults();
+
+    act(() => {
+      askOnce(FIRST);
+      const taken = numberOf(FIRST);
+      takeBack(FIRST);
+      failTheLink(FIRST, taken, new ActionTakenBack());
+      endTheLink(FIRST, taken);
+    });
+    expect(result.current.first).toBeNull();
+    act(() => {
+      askOnce(FIRST);
+      endTheLink(FIRST, numberOf(FIRST));
+      takeBack(FIRST);
+    });
+
+    expect(result.current.first).toMatchObject({ step: 'done', signedIn: null });
+  });
 });

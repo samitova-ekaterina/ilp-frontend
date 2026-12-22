@@ -10,14 +10,8 @@ import { AnswerOfAnEarlierSession, request, startAnotherSession } from './reques
 import { rememberTheAcceptedAction, useAcceptedAction } from './acceptedAction';
 import { useChangesOfTheUser } from './me';
 import { useToasts } from './toasts';
-import { askOnce, useOnItsWay } from './oneAtATime';
-import {
-  arrivedAfterTheSignOut,
-  SIGN_IN_KEY,
-  useSignIn,
-  useSignOut,
-  useSigningOut,
-} from './session';
+import { askOnce, useOnItsWay } from './actions';
+import { arrivedAfterTheSignOut, useSignIn, useSignOut, useSigningOut } from './session';
 
 const CURRENT_SESSION_PATH = '/api/v1/sessions/current';
 
@@ -259,22 +253,6 @@ it('takes the late answer to a sign-out after another tab has signed in, and tel
   await waitFor(() => expect(requests.getQueryData(['me'])).toBeNull());
   await waitFor(() => expect(tab.heard).toEqual(['user-changed']));
   tab.close();
-});
-
-it('names the sign-in, so a sign-in waiting for the network can be found when its page is left', async () => {
-  server.use(
-    http.post('/api/v1/sessions', () => new HttpResponse(null, { status: 201 })),
-    signedInAs(teacher),
-  );
-  const requests = newRequests();
-  const { result } = renderHook(() => useSignIn(), {
-    wrapper: ({ children }) => withRequests(children, requests),
-  });
-
-  await act(() => result.current.mutateAsync(FORM));
-
-  expect(requests.getMutationCache().getAll()[0]?.options.mutationKey).toEqual(SIGN_IN_KEY);
-  expect(SIGN_IN_KEY).toEqual(['sign-in']);
 });
 
 it.each([

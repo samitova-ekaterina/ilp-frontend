@@ -8,5 +8,7 @@ export function useClosedWhileSending() {
     closed,
     close: () => setClosed(true),
     open: () => flushSync(() => setClosed(false)),
+    // An action taken back has no answer, and nothing takes the focus.
+    openWithoutAnAnswer: () => setClosed(false),
   };
 }

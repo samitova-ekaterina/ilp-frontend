@@ -121,19 +121,33 @@ function isConfirmedAlready(error: unknown): boolean {
 // Any answer "who am I" may name the new address before the correction itself is answered, so it is expected
 // from the sending on, here and in the other tabs. Not where a message about another user may be lost:
 // the address may be of that user, and only an accepted correction tells that it is the own one.
-async function expectingTheAddress(address: string, send: () => Promise<void>): Promise<void> {
+async function expectingTheAddress(
+  address: string,
+  asked: Owner,
+  send: (asked: Owner) => Promise<void>,
+): Promise<void> {
   const tell = (state: Correction['state']) => {
     noteTheCorrection({ address, state });
     tellTheCorrection({ address, state });
   };
-  if (canHearTheOtherTabs()) {
-    tell('sent');
-  }
+  let told = false;
   try {
-    await send();
+    await send({
+      ...asked,
+      beforeSending: async () => {
+        await asked.beforeSending();
+        if (canHearTheOtherTabs()) {
+          tell('sent');
+          told = true;
+        }
+      },
+    });
   } catch (error) {
     // Also when no answer tells whether it was accepted: that the address is still the own one is not certain.
-    tell('failed');
+    // A correction taken back before it was sent says nothing of the same address sent after it.
+    if (told) {
+      tell('failed');
+    }
     throw error;
   }
   tell('accepted');
@@ -146,8 +160,8 @@ export function useCorrectEmail() {
     ...owned(
       async (correction: EmailCorrectionRequest, asked, client) => {
         try {
-          await expectingTheAddress(correction.email, () =>
-            sendJson('/api/v1/users/me/email', 'PUT', correction, asked),
+          await expectingTheAddress(correction.email, asked, (expecting) =>
+            sendJson('/api/v1/users/me/email', 'PUT', correction, expecting),
           );
         } catch (error) {
           if (isConfirmedAlready(error)) {

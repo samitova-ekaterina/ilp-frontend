@@ -10,7 +10,7 @@ import type { CountryResponse, PolicyVersionResponse, Problem } from '../../../s
 import { aTurnForTheMessages } from '../../../shared/testing/otherTab';
 import { newRequests, withRequests } from '../../../shared/testing/render';
 import { rememberTheAcceptedAction } from '../../../shared/services/acceptedAction';
-import { askOnce } from '../../../shared/services/oneAtATime';
+import { askOnce } from '../../../shared/services/actions';
 import { learner, ME_PATH, problem, server } from '../../../shared/testing/server';
 import { setInSight, watched } from '../../../shared/testing/sight';
 import CreateAccountPage from './CreateAccountPage';
