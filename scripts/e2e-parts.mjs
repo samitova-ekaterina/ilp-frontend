@@ -1,19 +1,21 @@
 // How many times each test stands in a JSON report of Playwright: the list of the tests and the report of a run look alike.
 export function countEach(report) {
   const counts = new Map();
-  const visit = (suite, groups) => {
-    for (const { file, title, tests } of suite.specs ?? []) {
-      for (const { projectName } of tests) {
-        const test = [projectName, file, ...groups, title].join(' > ');
-        counts.set(test, (counts.get(test) ?? 0) + 1);
+  for (const root of report.suites) {
+    const visit = (suite, groups) => {
+      for (const { file, title, tests } of suite.specs ?? []) {
+        for (const { projectName } of tests) {
+          // Two files can take one test from a third: the file that runs it is known only to the upper suite.
+          const test = JSON.stringify([projectName, root.file, file, groups, title]);
+          counts.set(test, (counts.get(test) ?? 0) + 1);
+        }
       }
-    }
-    for (const group of suite.suites ?? []) {
-      visit(group, [...groups, group.title]);
-    }
-  };
-  // The upper suites are the files; the name of the file comes from the test itself.
-  report.suites.forEach((suite) => visit(suite, []));
+      for (const group of suite.suites ?? []) {
+        visit(group, [...groups, group.title]);
+      }
+    };
+    visit(root, []);
+  }
   return counts;
 }
 
