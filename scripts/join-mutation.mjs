@@ -1,0 +1,22 @@
+// Joins the reports of the parts of the mutation tests and checks the threshold: node scripts/join-mutation.mjs
+import { existsSync, readFileSync, readdirSync, writeFileSync } from 'node:fs';
+import { joinReports, reaches, score } from './mutation.mjs';
+
+const folder = 'reports/mutation';
+const settings = JSON.parse(readFileSync('stryker.config.json', 'utf8'));
+// When every part has failed early there is no folder; the join then names all the files as missing.
+const reports = (existsSync(folder) ? readdirSync(folder) : [])
+  .filter((name) => /^part-\d+\.json$/.test(name))
+  .sort()
+  .map((name) => JSON.parse(readFileSync(`${folder}/${name}`, 'utf8')));
+const joined = joinReports(reports, settings);
+writeFileSync(`${folder}/mutation.json`, JSON.stringify(joined));
+
+const least = settings.thresholds.break;
+const detected = score(joined);
+console.log(
+  `The tests noticed ${detected.toFixed(2)} % of the changes; at least ${least} % is expected.`,
+);
+if (!reaches(detected, least)) {
+  process.exitCode = 1;
+}
