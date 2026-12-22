@@ -35,7 +35,11 @@ function whole(...mutate) {
   return { mutate, thresholds: { high: 90, low: 80, break: 80 } };
 }
 
-function report(files, tests = ['0']) {
+// The tests of the part: the number in the part, the name and the line.
+const ONE_TEST = [['0', 'shows the page', 3]];
+
+function report(files, tests = ONE_TEST) {
+  const numbers = tests.map(([id]) => id);
   return {
     schemaVersion: '2',
     config: { mutate: Object.keys(files) },
@@ -50,13 +54,18 @@ function report(files, tests = ['0']) {
             location: { start: { line: index + 1, column: 1 } },
             mutatorName: 'BooleanLiteral',
             status,
-            coveredBy: tests,
-            killedBy: [tests[0]],
+            coveredBy: numbers,
+            killedBy: [numbers[0]],
           })),
         },
       ]),
     ),
-    testFiles: { 'a.test.ts': { tests: tests.map((id) => ({ id, name: `test ${id}` })) } },
+    testFiles: {
+      'a.test.ts': {
+        source: 'the tests',
+        tests: tests.map(([id, name, line]) => ({ id, name, location: { start: { line } } })),
+      },
+    },
   };
 }
 
@@ -120,28 +129,76 @@ test('a file and a mutant keep all that Stryker wrote about them; the number of 
       location: { start: { line: 1, column: 1 } },
       mutatorName: 'BooleanLiteral',
       status: 'Survived',
-      coveredBy: ['2-0'],
-      killedBy: ['2-0'],
+      coveredBy: ['0'],
+      killedBy: ['0'],
     },
   ]);
   assert.equal(joined.files['a.ts'].mutants[0].id, '1-0');
 });
 
-test('a test keeps its own number after the join, although each part numbers the tests anew', () => {
+test('a test of two parts is one test of the whole, whatever its number in each part is', () => {
   const joined = joinReports(
-    [report({ 'a.ts': ['Killed'] }, ['0', '1']), report({ 'b.ts': ['Killed'] }, ['0'])],
+    [
+      report({ 'a.ts': ['Killed'] }, [
+        ['0', 'shows the page', 3],
+        ['1', 'hides the page', 8],
+      ]),
+      report({ 'b.ts': ['Killed'] }, [
+        ['0', 'hides the page', 8],
+        ['1', 'shows the page', 3],
+      ]),
+    ],
+    whole('a.ts', 'b.ts'),
+  );
+  const { source, tests } = joined.testFiles['a.test.ts'];
+  assert.equal(source, 'the tests');
+  assert.deepEqual(tests, [
+    { id: '0', name: 'shows the page', location: { start: { line: 3 } } },
+    { id: '1', name: 'hides the page', location: { start: { line: 8 } } },
+  ]);
+  assert.deepEqual(joined.files['a.ts'].mutants[0].coveredBy, ['0', '1']);
+  assert.deepEqual(joined.files['b.ts'].mutants[0].coveredBy, ['1', '0']);
+  assert.deepEqual(joined.files['b.ts'].mutants[0].killedBy, ['1']);
+});
+
+test('tests that differ in the name, in its capital letters, in the line or only in the order stay apart', () => {
+  const rows = [
+    ['0', 'sends GET', 5],
+    ['1', 'sends get', 5],
+    ['2', 'sends GET', 6],
+    ['3', 'sends GET', 5],
+  ];
+  // The second part runs only two of them, and they have other numbers there.
+  const some = [
+    ['0', 'sends GET', 6],
+    ['1', 'sends get', 5],
+  ];
+  const joined = joinReports(
+    [report({ 'a.ts': ['Killed'] }, rows), report({ 'b.ts': ['Killed'] }, some)],
     whole('a.ts', 'b.ts'),
   );
   assert.deepEqual(
-    joined.testFiles['a.test.ts'].tests.map((t) => [t.id, t.name]),
-    [
-      ['1-0', 'test 0'],
-      ['1-1', 'test 1'],
-      ['2-0', 'test 0'],
-    ],
+    joined.testFiles['a.test.ts'].tests.map((row) => row.id),
+    ['0', '1', '2', '3'],
   );
-  assert.deepEqual(joined.files['a.ts'].mutants[0].coveredBy, ['1-0', '1-1']);
-  assert.deepEqual(joined.files['b.ts'].mutants[0].killedBy, ['2-0']);
+  assert.deepEqual(joined.files['a.ts'].mutants[0].coveredBy, ['0', '1', '2', '3']);
+  assert.deepEqual(joined.files['b.ts'].mutants[0].coveredBy, ['2', '1']);
+});
+
+test('tests of two files with the same name and line stay apart', () => {
+  const other = report({ 'b.ts': ['Killed'] });
+  other.testFiles = { 'b.test.ts': other.testFiles['a.test.ts'] };
+  const joined = joinReports([report({ 'a.ts': ['Killed'] }), other], whole('a.ts', 'b.ts'));
+  assert.equal(joined.testFiles['a.test.ts'].tests[0].id, '0');
+  assert.equal(joined.testFiles['b.test.ts'].tests[0].id, '1');
+  assert.deepEqual(joined.files['b.ts'].mutants[0].killedBy, ['1']);
+});
+
+test('a test outside the list, renamed by the change itself, keeps its name with the number of the part', () => {
+  const part = report({ 'a.ts': ['Killed'] });
+  part.files['a.ts'].mutants[0].killedBy = ['a.test.ts#limit 0'];
+  const { mutants } = joinReports([part], whole('a.ts')).files['a.ts'];
+  assert.deepEqual(mutants[0].killedBy, ['1-a.test.ts#limit 0']);
 });
 
 test('a mutant that no test covers stays without tests', () => {
@@ -205,7 +262,7 @@ test('a part out of range, a number that is missing and a pattern in the setting
     assert.match(run('mutation-part.mjs', ...args).stderr, /The number of the part/);
   }
   put('stryker.config.json', JSON.stringify({ mutate: ['a.ts', 'src/*.ts'] }));
-  assert.match(run('mutation-part.mjs', '1', '2').stderr, /ENOENT.*src\/\*\.ts/);
+  assert.match(run('mutation-part.mjs', '1', '2').stderr, /ENOENT.*src[\\/]\*\.ts/);
 });
 
 test('the join writes one report and follows the threshold for all the files together', () => {

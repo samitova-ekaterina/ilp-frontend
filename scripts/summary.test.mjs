@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
-import { mkdirSync, mkdtempSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
@@ -85,8 +85,9 @@ test('the rows are written as a table that GitHub shows on the page of a run', (
   );
 });
 
-test('a failed part of the end-to-end tests is shown also when the joined report has no failures', () => {
+test('a failed part of the end-to-end tests is shown also when the joined report has no failures', (t) => {
   const folder = mkdtempSync(join(tmpdir(), 'summary-'));
+  t.after(() => rmSync(folder, { recursive: true }));
   mkdirSync(join(folder, 'reports/tests'), { recursive: true });
   writeFileSync(
     join(folder, 'reports/tests/junit-e2e.xml'),
@@ -102,8 +103,9 @@ test('a failed part of the end-to-end tests is shown also when the joined report
   assert.match(written, /accessibility check \| 4 passed, 0 failed, 0 skipped \|/);
 });
 
-test('a report of a failed npm audit leaves the row of the licences in the table', () => {
+test('a report of a failed npm audit leaves the row of the licences in the table', (t) => {
   const folder = mkdtempSync(join(tmpdir(), 'summary-'));
+  t.after(() => rmSync(folder, { recursive: true }));
   mkdirSync(join(folder, 'reports/audit'), { recursive: true });
   writeFileSync(
     join(folder, 'reports/audit/audit.json'),

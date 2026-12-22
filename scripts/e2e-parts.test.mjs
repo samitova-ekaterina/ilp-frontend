@@ -1,84 +1,93 @@
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
-import { listedTests, reportedTests, unlike } from './e2e-parts.mjs';
+import { countEach, unlike } from './e2e-parts.mjs';
 
-const spec = (file, ...projects) => ({
-  file,
-  tests: projects.map((projectName) => ({ projectName })),
+// A report as Playwright writes it: the first suite is the file, the suites inside are the groups of tests.
+const spec = (title, ...projects) => ({
+  file: 'menu.spec.ts',
+  title,
+  tests: projects.map((projectName) => ({ projectName, status: 'expected' })),
 });
-const list = {
+const report = (single, grouped) => ({
   suites: [
     {
-      specs: [spec('a.spec.ts', 'phone', 'computer')],
-      suites: [{ specs: [spec('a.spec.ts', 'phone')] }],
+      title: 'menu.spec.ts',
+      specs: single,
+      suites: [{ title: 'a guest', specs: grouped, suites: [{ title: 'on a phone', specs: [] }] }],
     },
-    { specs: [spec('b.spec.ts', 'phone')] },
   ],
-};
-const suite = (name, hostname, tests) =>
-  `<testsuite name="${name}" timestamp="2026" hostname="${hostname}" tests="${tests}" failures="0">`;
-const report = [
-  suite('a.spec.ts', 'phone', 2),
-  suite('a.spec.ts', 'computer', 1),
-  suite('b.spec.ts', 'phone', 1),
-];
+});
+const OPENS = spec('opens the page', 'phone', 'computer');
+const CHANGES = spec('changes the language', 'phone', 'computer');
+const listed = countEach(report([OPENS, CHANGES], [OPENS]));
 
-test('the listed tests are counted by file, browser and window size, the grouped ones too', () => {
+test('a test is known by its browser and window size, its file, its groups and its name', () => {
   assert.deepEqual(
-    [...listedTests(list)],
+    [...listed],
     [
-      ['phone, a.spec.ts', 2],
-      ['computer, a.spec.ts', 1],
-      ['phone, b.spec.ts', 1],
+      ['phone > menu.spec.ts > opens the page', 1],
+      ['computer > menu.spec.ts > opens the page', 1],
+      ['phone > menu.spec.ts > changes the language', 1],
+      ['computer > menu.spec.ts > changes the language', 1],
+      ['phone > menu.spec.ts > a guest > opens the page', 1],
+      ['computer > menu.spec.ts > a guest > opens the page', 1],
     ],
   );
 });
 
-test('an empty list is a mistake', () => {
-  assert.throws(() => listedTests({ suites: [] }), /The list of the end-to-end tests is empty/);
+test('a run with every test once has no differences, a skipped test included', () => {
+  const skipped = structuredClone(CHANGES);
+  skipped.tests[0].status = 'skipped';
+  assert.deepEqual(unlike(listed, countEach(report([skipped, OPENS], [OPENS]))), []);
 });
 
-test('the suites of one file from two parts are counted together', () => {
-  const xml = suite('a.spec.ts', 'phone', 3) + suite('a.spec.ts', 'phone', 4);
-  assert.deepEqual([...reportedTests(xml)], [['phone, a.spec.ts', 7]]);
-});
-
-test('a report with every test once has no differences', () => {
-  assert.deepEqual(unlike(listedTests(list), reportedTests(report.join(''))), []);
-});
-
-test('lost, repeated and unexpected tests are named', () => {
-  const xml = [
-    report[0].replace('tests="2"', 'tests="3"'),
-    report[1],
-    suite('c.spec.ts', 'phone', 1),
-  ];
-  assert.deepEqual(unlike(listedTests(list), reportedTests(xml.join(''))), [
-    'phone, a.spec.ts: 2 expected, 3 reported',
-    'phone, b.spec.ts: 1 expected, 0 reported',
-    'phone, c.spec.ts: 0 expected, 1 reported',
+test('one test run twice in place of another names both, although the number of the tests is right', () => {
+  const run = report(
+    [OPENS, spec('changes the language', 'computer'), spec('opens the page', 'phone')],
+    [OPENS],
+  );
+  assert.deepEqual(unlike(listed, countEach(run)), [
+    'phone > menu.spec.ts > opens the page: 1 expected, 2 reported',
+    'phone > menu.spec.ts > changes the language: 1 expected, 0 reported',
   ]);
 });
 
-test('the script fails when a part is missing and tells the number of the tests when none is', () => {
+test('a test of another group and a test that nobody expects are differences', () => {
+  const run = report([OPENS, CHANGES, OPENS, spec('is new', 'phone')], []);
+  assert.deepEqual(unlike(listed, countEach(run)), [
+    'phone > menu.spec.ts > opens the page: 1 expected, 2 reported',
+    'computer > menu.spec.ts > opens the page: 1 expected, 2 reported',
+    'phone > menu.spec.ts > a guest > opens the page: 1 expected, 0 reported',
+    'computer > menu.spec.ts > a guest > opens the page: 1 expected, 0 reported',
+    'phone > menu.spec.ts > is new: 0 expected, 1 reported',
+  ]);
+});
+
+test('the script tells the number of the tests, and fails on a lost test and on an empty list', (t) => {
   const folder = mkdtempSync(join(tmpdir(), 'e2e-'));
+  t.after(() => rmSync(folder, { recursive: true }));
   const script = fileURLToPath(new URL('./check-e2e.mjs', import.meta.url));
-  const run = (suites) => {
-    writeFileSync(join(folder, 'reports/tests/junit-e2e.xml'), suites.join('\n'));
-    return spawnSync(process.execPath, [script, 'list.json'], { cwd: folder, encoding: 'utf8' });
+  const run = (list, result) => {
+    writeFileSync(join(folder, 'list.json'), JSON.stringify(list));
+    writeFileSync(join(folder, 'run.json'), JSON.stringify(result));
+    return spawnSync(process.execPath, [script, 'list.json', 'run.json'], {
+      cwd: folder,
+      encoding: 'utf8',
+    });
   };
-  mkdirSync(join(folder, 'reports/tests'), { recursive: true });
-  writeFileSync(join(folder, 'list.json'), JSON.stringify(list));
-  const whole = run(report);
-  assert.equal(whole.status, 0, whole.stderr);
-  assert.match(whole.stdout, /All 4 end-to-end tests are in the report/);
-  const partial = run(report.slice(1));
+  const whole = report([OPENS, CHANGES], [OPENS]);
+  const passed = run(whole, whole);
+  assert.equal(passed.status, 0, passed.stderr);
+  assert.match(passed.stdout, /All 6 end-to-end tests are in the report/);
+  const partial = run(whole, report([OPENS], [OPENS]));
   assert.equal(partial.status, 1);
-  assert.match(partial.stderr, /phone, a\.spec\.ts: 2 expected, 0 reported/);
-  rmSync(folder, { recursive: true });
+  assert.match(partial.stderr, /changes the language: 1 expected, 0 reported/);
+  const empty = run({ suites: [] }, { suites: [] });
+  assert.equal(empty.status, 1);
+  assert.match(empty.stderr, /The list of the end-to-end tests is empty/);
 });

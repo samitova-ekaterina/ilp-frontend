@@ -45,19 +45,28 @@ export function joinReports(reports, settings) {
   // The settings and the threshold in a report of a part are those of the part, not of the whole.
   const { thresholds } = settings;
   const joined = { ...reports[0], config: settings, thresholds, files: {}, testFiles: {} };
+  // Each part numbers its changes and tests anew. A test of two parts is one test, so it gets one number.
+  const numbers = new Map();
   reports.forEach((report, index) => {
-    // Each part numbers its changes and tests anew, so the number of the part goes before them.
-    const ownId = (id) => `${index + 1}-${id}`;
-    for (const [name, file] of Object.entries(report.files)) {
-      joined.files[name] = {
-        ...file,
-        mutants: file.mutants.map((mutant) => renumber(mutant, ownId)),
-      };
-    }
+    const own = new Map();
     for (const [name, file] of Object.entries(report.testFiles ?? {})) {
-      const known = joined.testFiles[name] ?? { ...file, tests: [] };
-      const tests = file.tests.map((test) => ({ ...test, id: ownId(test.id) }));
-      joined.testFiles[name] = { ...known, tests: [...known.tests, ...tests] };
+      joined.testFiles[name] ??= { ...file, tests: [] };
+      const seen = new Map();
+      for (const test of file.tests) {
+        const same = JSON.stringify([name, test.name, test.location]);
+        // Two tests of one part can look alike, for example the rows of one table: the first is not the second.
+        seen.set(same, (seen.get(same) ?? 0) + 1);
+        const key = `${same} ${seen.get(same)}`;
+        if (!numbers.has(key)) {
+          numbers.set(key, String(numbers.size));
+          joined.testFiles[name].tests.push({ ...test, id: numbers.get(key) });
+        }
+        own.set(test.id, numbers.get(key));
+      }
+    }
+    for (const [name, file] of Object.entries(report.files)) {
+      const mutants = file.mutants.map((mutant) => renumber(mutant, `${index + 1}-`, own));
+      joined.files[name] = { ...file, mutants };
     }
   });
   return joined;
@@ -74,11 +83,12 @@ export function reaches(percent, least) {
   return typeof least === 'number' && percent >= least;
 }
 
-function renumber(mutant, ownId) {
-  const changed = { ...mutant, id: ownId(mutant.id) };
+function renumber(mutant, part, tests) {
+  const changed = { ...mutant, id: part + mutant.id };
   for (const key of ['coveredBy', 'killedBy']) {
     if (mutant[key]) {
-      changed[key] = mutant[key].map(ownId);
+      // A change can alter the name of a test, and the list, made before the change, does not know that name.
+      changed[key] = mutant[key].map((test) => tests.get(test) ?? part + test);
     }
   }
   return changed;

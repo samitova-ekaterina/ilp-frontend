@@ -170,14 +170,17 @@ jobs:
       - name: Check that the report holds every test once
         run: |
           npx playwright test --list --reporter=json > reports/e2e-list.json
-          node scripts/check-e2e.mjs reports/e2e-list.json
+          npx playwright merge-reports --reporter=json reports/e2e-blob > reports/e2e-run.json
+          node scripts/check-e2e.mjs reports/e2e-list.json reports/e2e-run.json
       - name: Save the report of the end-to-end tests
         if: always()
         uses: actions/upload-artifact@v7
         with:
           name: end-to-end-report
+          # The JUnit report names the files of a failed test by their places in the folder resources.
           path: |
             reports/e2e
+            reports/e2e-blob/resources
             reports/e2e-results
             reports/tests/junit-e2e.xml
           overwrite: true
