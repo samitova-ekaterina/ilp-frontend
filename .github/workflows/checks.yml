@@ -90,7 +90,7 @@ jobs:
       - name: Install the libraries
         run: npm ci
       - name: Run the tests of the scripts of the pipeline
-        run: node --test scripts/summary.test.mjs scripts/mutation.test.mjs
+        run: node --test scripts/summary.test.mjs scripts/mutation.test.mjs scripts/e2e-parts.test.mjs
       - name: Run the component tests and check that the coverage is not below the threshold
         run: npm run test
       - name: Save the test and coverage reports
@@ -167,6 +167,10 @@ jobs:
           merge-multiple: true
       - name: Join the reports
         run: npx playwright merge-reports --config=playwright.config.ts reports/e2e-blob
+      - name: Check that the report holds every test once
+        run: |
+          npx playwright test --list --reporter=json > reports/e2e-list.json
+          node scripts/check-e2e.mjs reports/e2e-list.json
       - name: Save the report of the end-to-end tests
         if: always()
         uses: actions/upload-artifact@v7

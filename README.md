@@ -221,7 +221,7 @@ The checks of this repository run in GitHub Actions; the file is [`.github/workf
 | Build                                   | Checks that the generated API types match the saved API description, checks the types and builds the application                           |
 | Tests and coverage                      | Runs the component tests and checks that they cover at least 80 % of the lines                                                             |
 | End-to-end tests, part 1 to part 6      | Each runs its own share of the end-to-end tests with an accessibility check on the built application and on the showcase of the components |
-| End-to-end tests and accessibility      | Joins the reports of the six parts and is green only when every part is green                                                              |
+| End-to-end tests and accessibility      | Joins the reports of the six parts and checks that every part is green and no test is lost                                                 |
 | Mutation tests, part 1 to part 6        | Each changes the code of its own files in small ways and checks that the tests notice                                                      |
 | Mutation tests                          | Joins the reports of the six parts and checks that the tests noticed at least 80 % of the changes                                          |
 | Libraries: licences and vulnerabilities | Checks the licences of the libraries and runs `npm audit`; a critical vulnerability fails the run                                          |
@@ -231,7 +231,7 @@ The jobs between Build and All checks run at the same time, after the build; onl
 
 The two longest checks are done in full in every run, and to make them faster each is divided between six jobs.
 
-The end-to-end tests are divided by Playwright itself (`--shard`), so every test of the three browser engines and the two window sizes is in exactly one part. The job End-to-end tests and accessibility joins the reports of the parts into one page and one list of results.
+The end-to-end tests are divided by Playwright itself (`--shard`), so every test of the three browser engines and the two window sizes is in exactly one part. The job End-to-end tests and accessibility joins the reports of the parts into one page and one list of results. Then it compares the list with all the tests that Playwright finds in the project and fails when a test is missing or was run twice ([`scripts/check-e2e.mjs`](scripts/check-e2e.mjs)).
 
 For the mutation tests the files listed in `stryker.config.json` are divided by their length ([`scripts/mutation-part.mjs`](scripts/mutation-part.mjs)). The job Mutation tests then joins the six reports into one, fails when a file is missing or was checked twice, and compares the share of the noticed changes in all the files with the threshold ([`scripts/join-mutation.mjs`](scripts/join-mutation.mjs)). On your own computer the command `npm run test:mutation` checks all the files in one go.
 
