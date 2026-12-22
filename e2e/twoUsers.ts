@@ -37,6 +37,8 @@ const NOBODY = { status: 401, json: { code: 'auth.unauthenticated', requestId: '
 // The server of the test: one cookie of the session for all tabs, as in a real browser.
 export class Server {
   signedIn: MeResponse | null = null;
+  // Who signs in with which address.
+  accounts: readonly MeResponse[] = [anna, bob];
   readonly writes: Write[] = [];
   readonly heldSignIns = new Map<string, Held>();
   heldToken: Held | null = null;
@@ -49,6 +51,8 @@ export class Server {
   nextRead: Held | null = null;
   // The next "who am I" fails with this status.
   nextReadFails: number | null = null;
+  // Every "who am I" fails with this status until the test takes it away.
+  readsFail: number | null = null;
   heldConsent: Held | null = null;
   readonly consents: boolean[] = [];
 
@@ -62,7 +66,7 @@ export class Server {
     await page.route('**/api/v1/users/me', async (route) => {
       if (route.request().method() === 'GET') {
         const held = this.nextRead;
-        const fails = this.nextReadFails;
+        const fails = this.readsFail ?? this.nextReadFails;
         this.nextRead = null;
         this.nextReadFails = null;
         const answer =
@@ -90,16 +94,23 @@ export class Server {
     await page.route('**/api/v1/users/me/statistics-consent', async (route) => {
       const { given } = route.request().postDataJSON() as { given: boolean };
       this.consents.push(given);
+      // The server applies the choice for the user of the cookie the request came with.
+      const sender = this.signedIn?.email;
       await this.heldConsent?.done;
-      if (this.signedIn !== null) {
-        this.signedIn = { ...this.signedIn, statisticsConsent: given };
+      if (this.signedIn !== null && this.signedIn.email === sender) {
+        this.signedIn = {
+          ...this.signedIn,
+          statisticsConsent: given,
+          statisticsConsentQuestionPending: false,
+        };
       }
       return route.fulfill({ status: 204 });
     });
     await page.route('**/api/v1/sessions', async (route) => {
       const { email } = route.request().postDataJSON() as { email: string };
       await this.heldSignIns.get(email)?.done;
-      this.signedIn = this.keepsNoSession ? null : email === anna.email ? anna : bob;
+      const user = this.accounts.find((account) => account.email === email) ?? null;
+      this.signedIn = this.keepsNoSession ? null : user;
       return route.fulfill({ status: 201 });
     });
     await page.route('**/api/v1/sessions/current', (route) => {

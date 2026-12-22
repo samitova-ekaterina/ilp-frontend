@@ -1,7 +1,8 @@
 import { act, renderHook, waitFor } from '@testing-library/react';
 import i18n from 'i18next';
 import { http, HttpResponse } from 'msw';
-import { beforeAll, expect, it } from 'vitest';
+import { beforeAll, describe, expect, it, vi } from 'vitest';
+import { anAnswerHeldBack } from '../../../shared/testing/heldAnswer';
 import { silenceTheErrorLog } from '../../../shared/testing/log';
 import { sentForTheNextUser } from '../../../shared/testing/waitingAction';
 import { newRequests, withRequests } from '../../../shared/testing/render';
@@ -13,6 +14,7 @@ import {
   server,
   teacher,
 } from '../../../shared/testing/server';
+import { askWhoAmIAnew } from '../../../shared/services/me';
 import { useLearningLinks } from '../../../shared/services/learningLinks';
 import {
   AnswerOfAnEarlierSession,
@@ -21,7 +23,7 @@ import {
 } from '../../../shared/services/request';
 import { askOnce, useOnItsWay } from '../../../shared/services/oneAtATime';
 import { anotherTab } from '../../../shared/testing/otherTab';
-import { ADDRESS_CORRECTED } from '../../../shared/services/otherTabs';
+import * as otherTabs from '../../../shared/services/otherTabs';
 import { useToasts } from '../../../shared/services/toasts';
 import { useGiveStatisticsConsent } from '../../../shared/services/statisticsConsent';
 import {
@@ -549,24 +551,113 @@ it('leaves a group also when the list of groups is not loaded', async () => {
   await waitFor(() => expect(result.current.isSuccess).toBe(true));
 });
 
-it('takes the corrected own address for the same user and tells the other tabs to expect it', async () => {
-  const other = anotherTab();
-  server.use(
-    http.put('/api/v1/users/me/email', () => new HttpResponse(null, { status: 204 })),
-    http.get(ME_PATH, () => HttpResponse.json({ ...learner, email: 'anna.new@example.com' })),
-  );
-  const requests = newRequests();
-  requests.setQueryData(['me'], learner);
-  const session = currentSession();
-  const { result } = renderHook(() => useCorrectEmail(), {
-    wrapper: ({ children }) => withRequests(children, requests),
+describe('the own address corrected here', () => {
+  const NEW = 'Anna.New@Example.com';
+  const corrected = { ...learner, email: 'anna.new@example.com' };
+
+  function theCorrection() {
+    const other = anotherTab();
+    const requests = newRequests();
+    requests.setQueryData(['me'], learner);
+    const { result } = renderHook(() => useCorrectEmail(), {
+      wrapper: ({ children }) => withRequests(children, requests),
+    });
+    const send = () =>
+      act(() =>
+        result.current
+          .mutateAsync({ email: NEW, currentPassword: 'a password' })
+          .catch(() => undefined),
+      );
+    return { other, requests, send, session: currentSession() };
+  }
+
+  it('is taken for the same user and told to the other tabs before and after the answer', async () => {
+    server.use(
+      http.put('/api/v1/users/me/email', () => new HttpResponse(null, { status: 204 })),
+      http.get(ME_PATH, () => HttpResponse.json(corrected)),
+    );
+    const { other, send, session } = theCorrection();
+
+    await send();
+
+    expect(currentSession()).toBe(session);
+    await waitFor(() =>
+      expect(other.heard).toEqual([
+        { address: NEW, state: 'sent' },
+        { address: NEW, state: 'accepted' },
+      ]),
+    );
+    other.close();
   });
 
-  await act(() =>
-    result.current.mutateAsync({ email: 'Anna.New@Example.com', currentPassword: 'a password' }),
-  );
+  it('names the same user also in an answer that comes before the one of the correction', async () => {
+    const held = anAnswerHeldBack();
+    server.use(
+      http.put('/api/v1/users/me/email', async () => {
+        await held.held();
+        return new HttpResponse(null, { status: 204 });
+      }),
+      http.get(ME_PATH, () => HttpResponse.json(corrected)),
+    );
+    const { other, requests, send, session } = theCorrection();
+    const sent = send();
+    await waitFor(() => expect(held.asked()).toBe(1));
 
-  expect(currentSession()).toBe(session);
-  await waitFor(() => expect(other.heard).toEqual([ADDRESS_CORRECTED]));
-  other.close();
+    await askWhoAmIAnew(requests);
+    held.letItGo();
+    await sent;
+
+    expect(requests.getQueryData(['me'])).toEqual(corrected);
+    expect(currentSession()).toBe(session);
+    other.close();
+  });
+
+  it.each([
+    ['refused', 400],
+    ['refused by a pause', 429],
+    ['lost in a failure of the server', 500],
+    ['without any answer', null],
+  ])('is of another user in the next answer when the correction is %s', async (_, status) => {
+    silenceTheErrorLog();
+    server.use(
+      http.put('/api/v1/users/me/email', () =>
+        status === null
+          ? HttpResponse.error()
+          : HttpResponse.json(problem(status, 'common.validation'), { status }),
+      ),
+      http.get(ME_PATH, () => HttpResponse.json(corrected)),
+    );
+    const { other, requests, send, session } = theCorrection();
+
+    await send();
+    await askWhoAmIAnew(requests);
+
+    expect(currentSession()).not.toBe(session);
+    await waitFor(() =>
+      expect(other.heard).toEqual([
+        { address: NEW, state: 'sent' },
+        { address: NEW, state: 'failed' },
+      ]),
+    );
+    other.close();
+  });
+
+  it('is expected only once accepted in a tab that cannot hear the other tabs', async () => {
+    const hearing = vi.spyOn(otherTabs, 'canHearTheOtherTabs').mockReturnValue(false);
+    silenceTheErrorLog();
+    server.use(
+      http.put('/api/v1/users/me/email', () => HttpResponse.error()),
+      http.get(ME_PATH, () => HttpResponse.json(learner), { once: true }),
+      http.get(ME_PATH, () => HttpResponse.json(corrected)),
+    );
+    const { other, requests, send, session } = theCorrection();
+
+    await send();
+    await askWhoAmIAnew(requests);
+
+    hearing.mockRestore();
+    expect(currentSession()).not.toBe(session);
+    expect(other.heard).not.toContainEqual({ address: NEW, state: 'sent' });
+    other.close();
+  });
 });

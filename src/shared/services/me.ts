@@ -11,6 +11,7 @@ import type { MeResponse } from '../models/api';
 import { type Role, ROLES } from '../models/role';
 import { rememberTheAcceptedAction } from './acceptedAction';
 import { LANGUAGES_KEY } from './languages';
+import type { Correction } from './otherTabs';
 import { isAnswerOfAnEarlierSession, isApiError, request, startAnotherSession } from './request';
 import { useToasts } from './toasts';
 
@@ -34,18 +35,41 @@ function forgetTheEndOfTheSession(): void {
 // Only these whole keys stay: the answer "who am I", set to nobody, and the list of languages, the same for everyone.
 const KEPT_FOR_THE_NEXT_USER = new Set([ME_KEY, LANGUAGES_KEY].map((key) => JSON.stringify(key)));
 
-// The own address just corrected: the next answer with it names the same user, not another one.
-// Corrected in another tab, the new address is not known here: the next answer with any address is taken.
-const ANY_ADDRESS = Symbol('any address');
-let expected: string | typeof ANY_ADDRESS | null = null;
+// The own addresses corrected here or in another tab: an answer with one of them names the same user, not another one.
+const expected = new Map<string, 'sent' | 'accepted'>();
 
-// The server keeps an address without spaces around and in lower case: the answer names it so.
-export function expectTheAddress(email: string): void {
-  expected = email.trim().toLowerCase();
+export function forgetTheCorrections(): void {
+  expected.clear();
 }
 
-export function expectAnotherAddress(): void {
-  expected = ANY_ADDRESS;
+export function noteTheCorrection({ address, state }: Correction): void {
+  // The server keeps an address without spaces around and in lower case: the answer names it so.
+  const kept = address.trim().toLowerCase();
+  if (state === 'accepted') {
+    // The address accepted before it is given up: whoever has it now is another user. One still on its way in another
+    // tab stays, and so does one sent later whose answer has come first: that one is the address the server has now.
+    for (const [other, itsState] of expected) {
+      if (other === kept) {
+        break;
+      }
+      if (itsState === 'accepted') {
+        expected.delete(other);
+      }
+    }
+    expected.set(kept, state);
+  } else if (expected.get(kept) !== 'accepted') {
+    // Not accepted, or no answer to tell it: the address may be the one of the next user.
+    if (state === 'failed') {
+      expected.delete(kept);
+    } else {
+      expected.set(kept, state);
+    }
+  }
+}
+
+// The answer has no number of the user, so the user is known by the address, the one shown or the one just corrected.
+export function isTheSameUser(known: MeResponse, now: MeResponse): boolean {
+  return now.email === known.email || expected.has(now.email);
 }
 
 // Each change of the user opens the page anew: a form keeps nothing typed or chosen for the user before.
@@ -63,7 +87,7 @@ function forgetWhatWasReceivedAndSent(client: QueryClient): void {
   if (!onlineManager.isOnline()) {
     useToasts.getState().show('errors.network');
   }
-  expected = null;
+  forgetTheCorrections();
   client.removeQueries({
     predicate: (query) => !KEPT_FOR_THE_NEXT_USER.has(JSON.stringify(query.queryKey)),
   });
@@ -102,14 +126,9 @@ export function forgetTheUser(
 let asked = 0;
 
 // The answer names another user than the one shown: the tab forgets the user before, then shows the new one.
-// A user known before is compared by the address; the own address corrected in this tab is expected.
 function takeTheUser(client: QueryClient, me: MeResponse): void {
   const known = client.getQueryData<MeResponse | null>(ME_KEY);
-  if (expected === ANY_ADDRESS || me.email === expected) {
-    expected = null;
-    return;
-  }
-  if (known && known.email !== me.email) {
+  if (known && !isTheSameUser(known, me)) {
     startAnotherSession();
     forgetWhatWasReceivedAndSent(client);
   }
@@ -168,6 +187,12 @@ export async function askWhoAmIAnew(client: QueryClient): Promise<MeResponse | n
       }
     }
   }
+}
+
+// A change of the user's own data that the server has accepted is shown before "who am I" is read anew,
+// and stays shown when that answer fails: nothing already done is asked for once more.
+export function showAtOnce(client: QueryClient, change: Partial<MeResponse>): void {
+  client.setQueryData<MeResponse | null>(ME_KEY, (user) => user && { ...user, ...change });
 }
 
 // A change the server has accepted stays done: a failure of the new answer is shown by the frame, in place of the page.

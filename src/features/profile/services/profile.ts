@@ -7,8 +7,12 @@ import type {
   ProfileChangeRequest,
 } from '../../../shared/models/api';
 import { LEARNING_LINKS_KEY } from '../../../shared/services/learningLinks';
-import { expectTheAddress, showTheChange } from '../../../shared/services/me';
-import { tellTheCorrectedAddress } from '../../../shared/services/otherTabs';
+import { noteTheCorrection, showTheChange } from '../../../shared/services/me';
+import {
+  canHearTheOtherTabs,
+  type Correction,
+  tellTheCorrection,
+} from '../../../shared/services/otherTabs';
 import { type Owner, owned } from '../../../shared/services/owner';
 import { type ApiError, isApiError, request } from '../../../shared/services/request';
 import { windowOf } from '../../../shared/services/toastHost';
@@ -114,6 +118,27 @@ function isConfirmedAlready(error: unknown): boolean {
   return isApiError(error) && error.problem?.code === ALREADY_CONFIRMED;
 }
 
+// Any answer "who am I" may name the new address before the correction itself is answered, so it is expected
+// from the sending on, here and in the other tabs. Not where a message about another user may be lost:
+// the address may be of that user, and only an accepted correction tells that it is the own one.
+async function expectingTheAddress(address: string, send: () => Promise<void>): Promise<void> {
+  const tell = (state: Correction['state']) => {
+    noteTheCorrection({ address, state });
+    tellTheCorrection({ address, state });
+  };
+  if (canHearTheOtherTabs()) {
+    tell('sent');
+  }
+  try {
+    await send();
+  } catch (error) {
+    // Also when no answer tells whether it was accepted: that the address is still the own one is not certain.
+    tell('failed');
+    throw error;
+  }
+  tell('accepted');
+}
+
 // The page of the correction leads back to the profile once the address is confirmed, so the reason goes in a message.
 export function useCorrectEmail() {
   const { t } = useTranslation();
@@ -121,17 +146,15 @@ export function useCorrectEmail() {
     ...owned(
       async (correction: EmailCorrectionRequest, asked, client) => {
         try {
-          await sendJson('/api/v1/users/me/email', 'PUT', correction, asked);
+          await expectingTheAddress(correction.email, () =>
+            sendJson('/api/v1/users/me/email', 'PUT', correction, asked),
+          );
         } catch (error) {
           if (isConfirmedAlready(error)) {
             await showTheChange(client);
           }
           throw error;
         }
-        // The next answer names the same user with the new address: it is not taken for another user,
-        // here or in the other tabs, which are told to ask it.
-        expectTheAddress(correction.email);
-        tellTheCorrectedAddress();
         await showTheChange(client);
       },
       { action: 'email' },

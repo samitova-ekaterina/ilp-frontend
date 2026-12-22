@@ -1,10 +1,8 @@
 import { afterEach, expect, it, vi } from 'vitest';
 import {
-  ADDRESS_CORRECTED,
-  ADDRESS_CORRECTED_KEY,
   actOnAChangeOfTheUser,
-  listenToTheCorrectedAddress,
-  tellTheCorrectedAddress,
+  listenToTheCorrections,
+  tellTheCorrection,
   canHearTheOtherTabs,
   listenToTheOtherTabs,
   tellTheOtherTabs,
@@ -167,39 +165,69 @@ it('acts on a change found by the tab itself as on a message, for every listener
   stopFirst();
 });
 
-it('tells the other tabs that the own address was corrected, apart from a change of the user', async () => {
+const CORRECTION = { address: 'anna.new@example.com', state: 'accepted' } as const;
+
+it('keeps a change found by the tab itself to itself: a tab that shows the new user already loses nothing', async () => {
+  const told = vi.fn();
+  anotherTab.addEventListener('message', told);
+
+  actOnAChangeOfTheUser();
+  tellTheCorrection(CORRECTION);
+
+  await vi.waitFor(() => expect(told).toHaveBeenCalled());
+  expect(told).toHaveBeenCalledOnce();
+  anotherTab.removeEventListener('message', told);
+});
+
+it('tells the other tabs of a correction of the own address, apart from a change of the user', async () => {
   const heard = heardByAnotherTab();
   const onChange = vi.fn();
   const stopTheChange = listenToTheOtherTabs(onChange);
-  const onCorrected = vi.fn();
-  const stop = listenToTheCorrectedAddress(onCorrected);
+  const onCorrection = vi.fn();
+  const stop = listenToTheCorrections(onCorrection);
 
-  tellTheCorrectedAddress();
-  anotherTab.postMessage(ADDRESS_CORRECTED);
+  tellTheCorrection(CORRECTION);
+  anotherTab.postMessage(USER_CHANGED);
+  anotherTab.postMessage(null);
+  anotherTab.postMessage({ state: 'accepted' });
+  anotherTab.postMessage(CORRECTION);
 
-  await expect(heard).resolves.toBe(ADDRESS_CORRECTED);
-  await vi.waitFor(() => expect(onCorrected).toHaveBeenCalledOnce());
-  expect(onChange).not.toHaveBeenCalled();
+  await expect(heard).resolves.toEqual(CORRECTION);
+  await vi.waitFor(() => expect(onCorrection).toHaveBeenCalled());
+  expect(onCorrection.mock.calls).toEqual([[CORRECTION]]);
+  expect(onChange).toHaveBeenCalledOnce();
   stop();
   stopTheChange();
 });
 
-it('tells and hears the corrected address through the storage under a key of its own', async () => {
+it('no longer hears a correction once it has stopped listening', async () => {
+  const stopped = vi.fn();
+  listenToTheCorrections(stopped)();
+  const listening = vi.fn();
+  const stop = listenToTheCorrections(listening);
+
+  anotherTab.postMessage(CORRECTION);
+
+  await vi.waitFor(() => expect(listening).toHaveBeenCalledOnce());
+  expect(stopped).not.toHaveBeenCalled();
+  stop();
+});
+
+it('writes no address into the storage: an accepted correction is told there as a change of the user', async () => {
   vi.stubGlobal('BroadcastChannel', undefined);
   const withoutTheChannel = await import('./otherTabs');
-  const onChange = vi.fn();
-  const stopTheChange = withoutTheChannel.listenToTheOtherTabs(onChange);
-  const onCorrected = vi.fn();
-  const stop = withoutTheChannel.listenToTheCorrectedAddress(onCorrected);
+  const onCorrection = vi.fn();
+  const stop = withoutTheChannel.listenToTheCorrections(onCorrection);
 
-  withoutTheChannel.tellTheCorrectedAddress();
-  window.dispatchEvent(new StorageEvent('storage', { key: ADDRESS_CORRECTED_KEY, newValue: 'x' }));
+  withoutTheChannel.tellTheCorrection({ ...CORRECTION, state: 'sent' });
+  withoutTheChannel.tellTheCorrection({ ...CORRECTION, state: 'failed' });
+  const before = localStorage.length;
+  withoutTheChannel.tellTheCorrection(CORRECTION);
+  window.dispatchEvent(new StorageEvent('storage', { key: USER_CHANGED_KEY, newValue: 'x' }));
 
-  expect(ADDRESS_CORRECTED_KEY).toBe('ilp.address-corrected');
-  expect(ADDRESS_CORRECTED).toBe('address-corrected');
-  expect(localStorage.getItem(ADDRESS_CORRECTED_KEY)).toMatch(/^[0-9a-f-]{36}$/);
-  expect(onCorrected).toHaveBeenCalledOnce();
-  expect(onChange).not.toHaveBeenCalled();
+  expect(before).toBe(0);
+  expect(localStorage).toHaveLength(1);
+  expect(localStorage.getItem(USER_CHANGED_KEY)).toMatch(/^[0-9a-f-]{36}$/);
+  expect(onCorrection).not.toHaveBeenCalled();
   stop();
-  stopTheChange();
 });

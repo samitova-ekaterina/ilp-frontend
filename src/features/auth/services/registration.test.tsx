@@ -127,7 +127,8 @@ it('takes the late answer to a registration after another tab has signed in, ask
 });
 
 it('remembers the new account while "who am I" has not named its user, and forgets it when it has', async () => {
-  let whoAmI: () => Response = () => HttpResponse.json(null);
+  let whoAmI: () => Response = () =>
+    HttpResponse.json(problem(401, 'auth.unauthenticated'), { status: 401 });
   server.use(
     http.post('/api/v1/users', () => new HttpResponse(null, { status: 201 })),
     http.get(ME_PATH, () => whoAmI()),

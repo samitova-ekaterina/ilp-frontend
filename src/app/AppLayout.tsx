@@ -10,13 +10,13 @@ import { ToastList } from '../shared/components/ToastList';
 import { chooseLanguage } from '../shared/i18n/i18n';
 import { useCurrentRole } from '../shared/services/currentRole';
 import {
-  expectAnotherAddress,
+  noteTheCorrection,
   showTheChange,
   theUserHasChanged,
   useChangesOfTheUser,
   useMe,
 } from '../shared/services/me';
-import { listenToTheCorrectedAddress, listenToTheOtherTabs } from '../shared/services/otherTabs';
+import { listenToTheCorrections, listenToTheOtherTabs } from '../shared/services/otherTabs';
 import { failureKey } from '../shared/services/request';
 import { arrivedAfterTheSignOut, useSigningOut } from '../shared/services/session';
 import { EMAIL_CONFIRMATION_PATH, redirectFor } from './access';
@@ -51,11 +51,14 @@ export function AppLayout() {
 
   useEffect(() => listenToTheOtherTabs(() => void theUserHasChanged(client)), [client]);
   // The own address corrected in another tab: the profile shows the new one and the tab is not started anew.
+  // The address is known from the moment it is sent: an answer here may name it before the correction is answered there.
   useEffect(
     () =>
-      listenToTheCorrectedAddress(() => {
-        expectAnotherAddress();
-        void showTheChange(client);
+      listenToTheCorrections((correction) => {
+        noteTheCorrection(correction);
+        if (correction.state === 'accepted') {
+          void showTheChange(client);
+        }
       }),
     [client],
   );
@@ -138,7 +141,8 @@ export function AppLayout() {
         {/* Its texts come with the profile, so the frame does not wait for them. */}
         {me.data?.statisticsConsentQuestionPending ? (
           <Suspense fallback={null}>
-            <StatisticsQuestion />
+            {/* It stands beside the page, so it starts anew for another user by the same key. */}
+            <StatisticsQuestion key={changesOfTheUser} />
           </Suspense>
         ) : null}
         {/* Inside the frame: the messages take from it the width of the side menu. */}

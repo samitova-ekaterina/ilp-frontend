@@ -1,4 +1,4 @@
-import { render, screen, waitFor, within } from '@testing-library/react';
+import { act, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { http, HttpResponse } from 'msw';
 import { createBrowserRouter, createMemoryRouter } from 'react-router';
@@ -7,12 +7,13 @@ import { expect, it, vi } from 'vitest';
 import { PageHeading } from '../shared/components/PageHeading';
 import type { MeResponse } from '../shared/models/api';
 import EmailConfirmationPage from '../features/auth/pages/EmailConfirmationPage';
-import { useMe } from '../shared/services/me';
+import { askWhoAmIAnew, useMe } from '../shared/services/me';
+import { currentSession } from '../shared/services/request';
 import { useSignOut } from '../shared/services/session';
 import { useToasts } from '../shared/services/toasts';
 import { anAnswerHeldBack } from '../shared/testing/heldAnswer';
 import { silenceTheErrorLog } from '../shared/testing/log';
-import { anotherTab } from '../shared/testing/otherTab';
+import { anotherTab, aTurnForTheMessages } from '../shared/testing/otherTab';
 import { newRequests, withRequests } from '../shared/testing/render';
 import {
   ME_PATH,
@@ -287,6 +288,33 @@ it('asks a user who has turned 18 about the statistics on any page of the frame'
   expect(dialog).toHaveAttribute('open');
 });
 
+it('asks the next user about the statistics anew, with the switch off', async () => {
+  const tab = anotherTab();
+  server.use(signedInAs({ ...teacher, statisticsConsentQuestionPending: true }));
+  const user = userEvent.setup();
+  const requests = newRequests();
+  openTheNameFormOf(requests);
+  const question = await screen.findByRole('dialog', { name: 'Count how you use ILP?' });
+  await user.click(within(question).getByRole('switch', { name: 'Statistics' }));
+  expect(within(question).getByRole('switch', { name: 'Statistics' })).toBeChecked();
+  server.use(
+    signedInAs({
+      ...teacher,
+      email: 'bob@example.com',
+      statisticsConsentQuestionPending: true,
+    }),
+  );
+
+  tab.signsInOrOut();
+
+  await waitFor(() =>
+    expect(requests.getQueryData<MeResponse>(['me'])?.email).toBe('bob@example.com'),
+  );
+  const anew = await screen.findByRole('dialog', { name: 'Count how you use ILP?' });
+  expect(within(anew).getByRole('switch', { name: 'Statistics' })).not.toBeChecked();
+  tab.close();
+});
+
 it('has no question about the statistics for a user the server does not ask', async () => {
   server.use(signedInAs(teacher));
   openAPageForEveryone('/lessons');
@@ -358,13 +386,44 @@ it('shows the address corrected in another tab and keeps the form open here as i
   requests.setQueryData(['groups'], ['a group of the teacher']);
   server.use(signedInAs({ ...teacher, emailConfirmed: false, email: 'teacher.new@example.com' }));
 
-  tab.correctsTheAddress();
+  tab.correctsTheAddress({ address: 'teacher.new@example.com', state: 'accepted' });
 
   await waitFor(() =>
     expect(requests.getQueryData<MeResponse>(['me'])?.email).toBe('teacher.new@example.com'),
   );
   expect(screen.getByDisplayValue('A name typed meanwhile')).toBeVisible();
   expect(requests.getQueryData(['groups'])).toEqual(['a group of the teacher']);
+  tab.close();
+});
+
+it.each([
+  ['sent', true],
+  ['failed', false],
+] as const)('knows the user by the address %s in another tab: %s', async (state, same) => {
+  const tab = anotherTab();
+  let questions = 0;
+  server.use(
+    http.get(ME_PATH, () => {
+      questions += 1;
+      return HttpResponse.json({ ...teacher, emailConfirmed: false });
+    }),
+  );
+  const requests = newRequests();
+  openTheNameFormOf(requests);
+  await screen.findByRole('textbox', { name: 'Name' });
+  const session = currentSession();
+  const address = 'teacher.new@example.com';
+  tab.correctsTheAddress({ address, state: 'sent' });
+  tab.correctsTheAddress({ address, state });
+  await aTurnForTheMessages();
+  // Only an accepted correction changes what is shown: nothing is asked anew before it.
+  const askedByThen = questions;
+  server.use(signedInAs({ ...teacher, emailConfirmed: false, email: address }));
+
+  await act(() => askWhoAmIAnew(requests));
+
+  expect(askedByThen).toBe(1);
+  expect(currentSession() === session).toBe(same);
   tab.close();
 });
 

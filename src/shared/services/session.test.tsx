@@ -278,9 +278,8 @@ it('names the sign-in, so a sign-in waiting for the network can be found when it
 });
 
 it.each([
-  ['nobody, so the browser has not kept the session', () => HttpResponse.json(null), 'sign-in'],
   [
-    'nobody, as an answer 401',
+    'nobody, so the browser has not kept the session',
     () => HttpResponse.json(problem(401, 'auth.unauthenticated'), { status: 401 }),
     'sign-in',
   ],

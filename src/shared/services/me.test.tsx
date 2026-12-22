@@ -15,12 +15,13 @@ import {
   teacherAndLearner,
 } from '../testing/server';
 import type { MeResponse } from '../models/api';
+import type { Correction } from './otherTabs';
 import { anAnswerHeldBack } from '../testing/heldAnswer';
 import {
   theUserHasChanged,
   askWhetherStillSignedIn,
-  expectAnotherAddress,
-  expectTheAddress,
+  isTheSameUser,
+  noteTheCorrection,
   useChangesOfTheUser,
   askWhoAmIAnew,
   fetchMe,
@@ -28,6 +29,7 @@ import {
   ME_KEY,
   nobodyIsKnown,
   rolesOf,
+  showAtOnce,
   showTheChange,
   useMe,
 } from './me';
@@ -37,6 +39,19 @@ import { useToasts } from './toasts';
 function renderMe(requests = newRequests()) {
   return renderHook(() => useMe(), { wrapper: ({ children }) => withRequests(children, requests) });
 }
+
+it('shows an accepted change to the user at once and makes no user of a guest', () => {
+  const requests = newRequests();
+  requests.setQueryData(ME_KEY, learner);
+
+  showAtOnce(requests, { statisticsConsent: true });
+  const shown = requests.getQueryData(ME_KEY);
+  requests.setQueryData(ME_KEY, null);
+  showAtOnce(requests, { statisticsConsent: true });
+
+  expect(shown).toEqual({ ...learner, statisticsConsent: true });
+  expect(requests.getQueryData(ME_KEY)).toBeNull();
+});
 
 it('gives the user the server names', async () => {
   server.use(signedInAs(teacher));
@@ -856,7 +871,7 @@ describe('an answer "who am I" that names another user than the one shown', () =
     requests.setQueryData(['learning-links'], ['a link of Anna']);
     const owner = currentSession();
 
-    expectTheAddress('anna.new@example.com');
+    noteTheCorrection({ address: 'anna.new@example.com', state: 'accepted' });
     await askWhoAmIAnew(requests);
 
     expect(requests.getQueryData(['learning-links'])).toEqual(['a link of Anna']);
@@ -869,26 +884,86 @@ describe('an answer "who am I" that names another user than the one shown', () =
     requests.setQueryData(ME_KEY, { ...learner, email: 'anna@example.com' });
     const owner = currentSession();
 
-    expectTheAddress(' Anna.New@Example.com ');
+    noteTheCorrection({ address: ' Anna.New@Example.com ', state: 'accepted' });
     await askWhoAmIAnew(requests);
 
     expect(currentSession()).toBe(owner);
   });
 
-  it('takes one answer with any new address for the same user after another tab corrected it', async () => {
-    let email = 'anna.new@example.com';
-    server.use(http.get(ME_PATH, () => HttpResponse.json({ ...learner, email })));
+  describe('knows the same user by the corrected address', () => {
+    const FIRST = 'first@example.com';
+    const SECOND = 'second@example.com';
+    const at = (email: string) => ({ ...learner, email });
+    const same = (email: string) => isTheSameUser(at('anna@example.com'), at(email));
+    const note = (address: string, ...states: Correction['state'][]) =>
+      states.forEach((state) => noteTheCorrection({ address, state }));
+
+    it('from the sending on, beside the one accepted before', () => {
+      note(FIRST, 'sent', 'accepted');
+      note(SECOND, 'sent');
+
+      expect([same('anna@example.com'), same(FIRST), same(SECOND)]).toEqual([true, true, true]);
+    });
+
+    it('not after it has failed', () => {
+      note(FIRST, 'sent', 'accepted');
+      note(SECOND, 'sent', 'failed');
+
+      expect([same(FIRST), same(SECOND)]).toEqual([true, false]);
+    });
+
+    it('not when it is given up for a later one', () => {
+      note(FIRST, 'sent', 'accepted');
+      note(SECOND, 'sent', 'accepted');
+
+      expect([same(FIRST), same(SECOND)]).toEqual([false, true]);
+    });
+
+    it('while it is on its way in one tab and another tab has another one accepted', () => {
+      note(FIRST, 'sent');
+      note(SECOND, 'sent', 'accepted');
+
+      expect([same(FIRST), same(SECOND)]).toEqual([true, true]);
+    });
+
+    it('when it was sent later and accepted earlier than another one', () => {
+      note(FIRST, 'sent');
+      note(SECOND, 'sent', 'accepted');
+      note(FIRST, 'accepted');
+
+      expect(same(SECOND)).toBe(true);
+    });
+
+    it('once accepted, also when it is sent once more and fails', () => {
+      note(FIRST, 'sent', 'accepted', 'sent', 'failed');
+
+      expect(same(FIRST)).toBe(true);
+    });
+  });
+
+  it('keeps the corrected address expected when its question is withdrawn or fails', async () => {
+    silenceTheErrorLog();
+    let fails = true;
+    server.use(
+      http.get(ME_PATH, () =>
+        fails
+          ? HttpResponse.json(problem(503, 'common.internal-error'), { status: 503 })
+          : HttpResponse.json({ ...learner, email: 'anna.new@example.com' }),
+      ),
+    );
     const requests = newRequests();
     requests.setQueryData(ME_KEY, { ...learner, email: 'anna@example.com' });
     const owner = currentSession();
+    noteTheCorrection({ address: 'anna.new@example.com', state: 'accepted' });
 
-    expectAnotherAddress();
+    await showTheChange(requests);
+    fails = false;
+    const withdrawn = showTheChange(requests);
     await askWhoAmIAnew(requests);
+    await withdrawn;
+
+    expect(requests.getQueryData<MeResponse>(ME_KEY)?.email).toBe('anna.new@example.com');
     expect(currentSession()).toBe(owner);
-    email = 'bob@example.com';
-    await askWhoAmIAnew(requests);
-
-    expect(currentSession()).not.toBe(owner);
   });
 
   it('waits for the corrected address: an answer with the old one changes nothing and keeps the wait', async () => {
@@ -898,7 +973,7 @@ describe('an answer "who am I" that names another user than the one shown', () =
     requests.setQueryData(ME_KEY, { ...learner, email: 'anna@example.com' });
     const owner = currentSession();
 
-    expectTheAddress('anna.new@example.com');
+    noteTheCorrection({ address: 'anna.new@example.com', state: 'accepted' });
     await askWhoAmIAnew(requests);
     email = 'anna.new@example.com';
     await askWhoAmIAnew(requests);
@@ -910,7 +985,7 @@ describe('an answer "who am I" that names another user than the one shown', () =
     server.use(signedInAs({ ...learner, email: 'anna.new@example.com' }));
     const requests = newRequests();
     requests.setQueryData(ME_KEY, { ...learner, email: 'anna@example.com' });
-    expectTheAddress('anna.new@example.com');
+    noteTheCorrection({ address: 'anna.new@example.com', state: 'accepted' });
     forgetTheUser(requests, { tellThatTheSessionEnded: false });
     requests.setQueryData(ME_KEY, { ...learner, email: 'anna@example.com' });
     const owner = currentSession();

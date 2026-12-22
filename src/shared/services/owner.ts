@@ -5,7 +5,7 @@ import {
 } from '@tanstack/react-query';
 import { useEffect } from 'react';
 import type { MeResponse } from '../models/api';
-import { ME_KEY } from './me';
+import { isTheSameUser, ME_KEY } from './me';
 import { answered, goingOut, numberOf, type OnceAtATime, takeBack } from './oneAtATime';
 import { canHearTheOtherTabs, actOnAChangeOfTheUser } from './otherTabs';
 import { refusalOf } from './refusals';
@@ -47,7 +47,7 @@ async function sameUserAsBefore(client: QueryClient): Promise<void> {
     return;
   }
   const now = await request<MeResponse>('/api/v1/users/me');
-  if (now.email !== known.email) {
+  if (!isTheSameUser(known, now)) {
     actOnAChangeOfTheUser();
     throw new AnswerOfAnEarlierSession();
   }

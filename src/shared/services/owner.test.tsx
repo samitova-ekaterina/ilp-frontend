@@ -145,6 +145,7 @@ async function aTabThatHearsNothing() {
   return {
     owner: await import('./owner'),
     otherTabs: await import('./otherTabs'),
+    me: await import('./me'),
     request: await import('./request'),
   };
 }
@@ -206,6 +207,28 @@ it('does not send the change of the earlier user when the tab finds another user
   expect(changes.count).toBe(0);
   expect(onChange).toHaveBeenCalledOnce();
   stop();
+});
+
+it('sends the change of the user who has just corrected the own address in this tab', async () => {
+  const modules = await aTabThatHearsNothing();
+  const changes = theServerCountsTheChanges();
+  theServerKnows({ ...teacher, email: 'teacher.new@example.com' });
+  const requests = newRequests();
+  requests.setQueryData(ME_KEY, teacher);
+  modules.me.noteTheCorrection({ address: 'teacher.new@example.com', state: 'accepted' });
+  const { result } = renderHook(
+    () =>
+      useMutation(
+        modules.owner.owned((_: void, asked) =>
+          modules.request.request<void>(PATH, { method: 'PATCH' }, asked),
+        ),
+      ),
+    { wrapper: ({ children }) => withRequests(children, requests) },
+  );
+
+  await act(() => result.current.mutateAsync());
+
+  expect(changes.count).toBe(1);
 });
 
 it('asks nothing before an action of a guest, also in a tab that cannot hear the other tabs', async () => {
