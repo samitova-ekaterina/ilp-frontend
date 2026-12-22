@@ -130,6 +130,7 @@ test.describe('a change of the profile on its way', () => {
     await question.getByRole('button', { name: 'Save' }).click();
     await expect.poll(() => sent.length).toBe(1);
     await question.getByRole('button', { name: 'Cancel' }).click();
+    await expect(question).toBeHidden();
 
     await expect(page.getByRole('switch', { name: 'Statistics' })).toBeDisabled();
     answer.letGo();

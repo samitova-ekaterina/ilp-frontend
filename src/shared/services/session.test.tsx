@@ -10,6 +10,7 @@ import { AnswerOfAnEarlierSession, request, startAnotherSession } from './reques
 import { rememberTheAcceptedAction, useAcceptedAction } from './acceptedAction';
 import { useChangesOfTheUser } from './me';
 import { useToasts } from './toasts';
+import { askOnce, useOnItsWay } from './oneAtATime';
 import {
   arrivedAfterTheSignOut,
   SIGN_IN_KEY,
@@ -382,4 +383,25 @@ it('tells nothing of an ended session when a late sign-in finds that the browser
   await expect(signedIn).resolves.toBeNull();
   expect(useToasts.getState().toasts).toEqual([]);
   expect(result.current.accepted).toBe('sign-in');
+});
+
+it('lets the sign-out be asked again after the server refused it', async () => {
+  server.use(
+    signedInAs(teacher),
+    http.delete(CURRENT_SESSION_PATH, () =>
+      HttpResponse.json(problem(500, 'common.internal-error'), { status: 500 }),
+    ),
+  );
+  const { result } = renderHook(
+    () => ({ signOut: useSignOut(), onItsWay: useOnItsWay('sign-out') }),
+    { wrapper: ({ children }) => <MemoryRouter>{withRequests(children)}</MemoryRouter> },
+  );
+
+  act(() => {
+    askOnce('sign-out');
+    result.current.signOut.mutate();
+  });
+  await waitFor(() => expect(result.current.signOut.isError).toBe(true));
+
+  expect(result.current.onItsWay).toBe(false);
 });

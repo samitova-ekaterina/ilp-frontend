@@ -5,7 +5,7 @@ import { silenceTheErrorLog } from '../testing/log';
 import { newRequests, withRequests } from '../testing/render';
 import { sentForTheNextUser } from '../testing/waitingAction';
 import { learner, ME_PATH, problem, server } from '../testing/server';
-import { useConfirmEmail, useSendConfirmationLetter } from './emailConfirmation';
+import { useConfirmEmail, useLetterAgain, useSendConfirmationLetter } from './emailConfirmation';
 import { useLastAttempt } from './letterAttempts';
 import { startAnotherSession } from './request';
 import { useToasts } from './toasts';
@@ -231,4 +231,28 @@ it('keeps the result of a confirmed link when the user has changed while it was 
     signedIn: null,
     sameSession: false,
   });
+});
+
+it('asks for one letter when Send again is pressed twice before the page redraws, and for the next one after it', async () => {
+  let sent = 0;
+  server.use(
+    http.post('/api/v1/email-confirmation-letters', () => {
+      sent += 1;
+      return new HttpResponse(null, { status: 204 });
+    }),
+  );
+  const { result } = renderHook(() => useLetterAgain(), {
+    wrapper: ({ children }) => withRequests(children, newRequests()),
+  });
+
+  act(() => {
+    result.current.ask();
+    result.current.ask();
+  });
+  await waitFor(() => expect(sent).toBe(1));
+  await waitFor(() => expect(result.current.onItsWay).toBe(false));
+  act(() => result.current.ask());
+  await waitFor(() => expect(sent).toBe(2));
+
+  expect(result.current.onItsWay).toBe(false);
 });

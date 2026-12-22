@@ -14,7 +14,14 @@ import {
   teacher,
 } from '../../../shared/testing/server';
 import { useLearningLinks } from '../../../shared/services/learningLinks';
-import { AnswerOfAnEarlierSession, startAnotherSession } from '../../../shared/services/request';
+import {
+  AnswerOfAnEarlierSession,
+  currentSession,
+  startAnotherSession,
+} from '../../../shared/services/request';
+import { askOnce, useOnItsWay } from '../../../shared/services/oneAtATime';
+import { anotherTab } from '../../../shared/testing/otherTab';
+import { ADDRESS_CORRECTED } from '../../../shared/services/otherTabs';
 import { useToasts } from '../../../shared/services/toasts';
 import { useGiveStatisticsConsent } from '../../../shared/services/statisticsConsent';
 import {
@@ -501,4 +508,65 @@ it('gives a failure of the correction without a description as it is', async () 
 
   expect(error).toMatchObject({ name: 'ApiError', status: 500, problem: null });
   expect(doneTexts()).toEqual([]);
+});
+
+it.each([
+  ['teaching', () => useStartRole('teaching'), undefined],
+  ['name', () => useChangeProfile('name'), { displayName: 'Liza' }],
+] as const)('lets %s be asked again once it has ended', async (name, useAction, value) => {
+  server.use(
+    http.put('/api/v1/users/me/teaching', () => new HttpResponse(null, { status: 204 })),
+    http.patch(ME_PATH, () => new HttpResponse(null, { status: 204 })),
+    http.get(ME_PATH, () => HttpResponse.json(learner)),
+  );
+  const requests = newRequests();
+  requests.setQueryData(['me'], learner);
+  const { result } = renderHook(() => ({ action: useAction(), onItsWay: useOnItsWay(name) }), {
+    wrapper: ({ children }) => withRequests(children, requests),
+  });
+
+  act(() => {
+    askOnce(name);
+    (result.current.action.mutate as (value: unknown) => void)(value);
+  });
+  await waitFor(() => expect(result.current.action.isSuccess).toBe(true));
+
+  expect(result.current.onItsWay).toBe(false);
+});
+
+it('leaves a group also when the list of groups is not loaded', async () => {
+  server.use(
+    http.delete(MEMBERSHIP_PATH, () => new HttpResponse(null, { status: 204 })),
+    http.get(LEARNING_LINKS_PATH, () => HttpResponse.json([])),
+  );
+  const requests = newRequests();
+  const { result } = renderHook(() => useLeaveGroup(), {
+    wrapper: ({ children }) => withRequests(children, requests),
+  });
+
+  await act(() => result.current.mutateAsync('group-1'));
+
+  await waitFor(() => expect(result.current.isSuccess).toBe(true));
+});
+
+it('takes the corrected own address for the same user and tells the other tabs to expect it', async () => {
+  const other = anotherTab();
+  server.use(
+    http.put('/api/v1/users/me/email', () => new HttpResponse(null, { status: 204 })),
+    http.get(ME_PATH, () => HttpResponse.json({ ...learner, email: 'anna.new@example.com' })),
+  );
+  const requests = newRequests();
+  requests.setQueryData(['me'], learner);
+  const session = currentSession();
+  const { result } = renderHook(() => useCorrectEmail(), {
+    wrapper: ({ children }) => withRequests(children, requests),
+  });
+
+  await act(() =>
+    result.current.mutateAsync({ email: 'Anna.New@Example.com', currentPassword: 'a password' }),
+  );
+
+  expect(currentSession()).toBe(session);
+  await waitFor(() => expect(other.heard).toEqual([ADDRESS_CORRECTED]));
+  other.close();
 });

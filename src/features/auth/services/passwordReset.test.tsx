@@ -2,6 +2,7 @@ import { act, renderHook, waitFor } from '@testing-library/react';
 import { http, HttpResponse } from 'msw';
 import { expect, it } from 'vitest';
 import { useToasts } from '../../../shared/services/toasts';
+import { useLastAttempt } from '../../../shared/services/letterAttempts';
 import { newRequests, withRequests } from '../../../shared/testing/render';
 import { sentForTheNextUser } from '../../../shared/testing/waitingAction';
 import { startAnotherSession } from '../../../shared/services/request';
@@ -159,3 +160,35 @@ it('keeps the result of a new password when the user has changed while it was on
 
   await expect(reset).resolves.toEqual(teacher);
 });
+
+it.each([
+  ['a user still signed in', signedInAs(learner), true],
+  ['nobody signed in', nobodySignedIn, false],
+  [
+    'no answer',
+    http.get(ME_PATH, () =>
+      HttpResponse.json(problem(503, 'common.internal-error'), { status: 503 }),
+    ),
+    null,
+  ],
+] as const)(
+  'keeps with the result of the link whether %s was the answer after the new password',
+  async (_answer, handler, signedIn) => {
+    silenceTheErrorLog();
+    sending('/api/v1/password-resets');
+    server.use(handler);
+    window.history.replaceState({ key: 'the-letter' }, '');
+    const requests = newRequests();
+    requests.setQueryData(['me'], learner);
+    const { result } = renderHook(
+      () => ({ reset: useResetPassword(), last: useLastAttempt('password-reset', 'the-letter') }),
+      { wrapper: ({ children }) => withRequests(children, requests) },
+    );
+
+    await act(() =>
+      result.current.reset.mutateAsync({ value: 'a-value', password: 'a new password!!' }),
+    );
+
+    expect(result.current.last?.signedIn).toBe(signedIn);
+  },
+);

@@ -1,4 +1,4 @@
-import type { Page } from '@playwright/test';
+import type { Page, TestInfo } from '@playwright/test';
 import { expect, GUEST, test } from './app.ts';
 import { ANNA, anna, BOB, bob, deafToTheOtherTabs, heldBack, Server, signIn } from './twoUsers.ts';
 
@@ -79,8 +79,53 @@ test.describe('a sign-in that ends late in this tab, of a session the browser do
   });
 });
 
+// In Firefox a press of Save here came twice to nothing: no request and no Saving. What the page did goes to the report.
+const whatHappened = new WeakMap<Page, string[]>();
+
+async function watchThePage(page: Page): Promise<void> {
+  const happened: string[] = [];
+  whatHappened.set(page, happened);
+  page.on('console', (message) => happened.push(`console ${message.type()}: ${message.text()}`));
+  page.on('pageerror', (error) => happened.push(`page error: ${error.message}`));
+  page.on('request', (request) => {
+    if (request.url().includes('/api/')) {
+      happened.push(`request ${request.method()} ${request.url()}`);
+    }
+  });
+  await page.addInitScript(() => {
+    const presses: string[] = [];
+    Object.assign(window, { presses });
+    for (const kind of ['pointerdown', 'pointerup', 'click', 'submit']) {
+      document.addEventListener(
+        kind,
+        (event) => {
+          const target = event.target instanceof Element ? event.target : null;
+          const text = target?.textContent?.trim().slice(0, 20) ?? '';
+          presses.push(
+            `${kind} on ${target?.tagName ?? 'nothing'} ${text} at ${Math.round(performance.now())}`,
+          );
+        },
+        true,
+      );
+    }
+  });
+}
+
+async function keepWhatThePageDid(page: Page, testInfo: TestInfo): Promise<void> {
+  if (testInfo.status === testInfo.expectedStatus) {
+    return;
+  }
+  const presses = await page
+    .evaluate(() => (window as unknown as { presses?: string[] }).presses ?? [])
+    .catch(() => ['the page could not be read']);
+  const body = [...presses, ...(whatHappened.get(page) ?? [])].join('\n');
+  await testInfo.attach('what the page did', { body, contentType: 'text/plain' });
+}
+
 test.describe('a tab that cannot hear the other tabs', () => {
   test.use({ user: GUEST });
+  test.beforeEach(({ page }) => watchThePage(page));
+  test.afterEach(({ page }, testInfo) => keepWhatThePageDid(page, testInfo));
 
   test('sends nothing for the user before when only the storage carries the messages', async ({
     page,
