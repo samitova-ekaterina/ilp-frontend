@@ -85,6 +85,23 @@ test('the rows are written as a table that GitHub shows on the page of a run', (
   );
 });
 
+test('a failed part of the end-to-end tests is shown also when the joined report has no failures', () => {
+  const folder = mkdtempSync(join(tmpdir(), 'summary-'));
+  mkdirSync(join(folder, 'reports/tests'), { recursive: true });
+  writeFileSync(
+    join(folder, 'reports/tests/junit-e2e.xml'),
+    '<testsuites><testsuite name="a" tests="4" failures="0" errors="0" skipped="0"/></testsuites>',
+  );
+  const script = fileURLToPath(new URL('./write-summary.mjs', import.meta.url));
+  const written = execFileSync(process.execPath, [script, 'e2e'], {
+    cwd: folder,
+    env: { ...process.env, PARTS: 'failure' },
+    encoding: 'utf8',
+  });
+  assert.match(written, /\| All the parts of the end-to-end tests \| failed \|/);
+  assert.match(written, /accessibility check \| 4 passed, 0 failed, 0 skipped \|/);
+});
+
 test('a report of a failed npm audit leaves the row of the licences in the table', () => {
   const folder = mkdtempSync(join(tmpdir(), 'summary-'));
   mkdirSync(join(folder, 'reports/audit'), { recursive: true });

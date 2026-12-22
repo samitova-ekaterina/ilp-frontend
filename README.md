@@ -213,26 +213,31 @@ The free service of the server stops after 15 minutes without requests. A reques
 
 ## The pipeline
 
-The checks of this repository run in GitHub Actions; the file is [`.github/workflows/checks.yml`](.github/workflows/checks.yml). They start on every push to `develop` or `main`, on a pull request into one of them, a draft one included, and by hand. A working branch is checked by its pull request, so its commit has one run. A pull request from `develop` into `main` gives a commit of `develop` a second run. When a pull request gets `develop` as its new target branch, the checks start with the next push.
+The checks of this repository run in GitHub Actions; the file is [`.github/workflows/checks.yml`](.github/workflows/checks.yml). They start on every push to `develop` or `main`, on a pull request into one of them, a draft one included, and by hand. A working branch is checked by its pull request, so its commit has one run. A pull request from `develop` into `main` gives a commit of `develop` a second run. When a pull request gets `develop` or `main` as its new target branch, the checks start with the next push.
 
-| Job                                     | What it does                                                                                                                                                           |
-| --------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Code style                              | Checks the code with ESLint, the style files with Stylelint and the format with Prettier                                                                               |
-| Build                                   | Checks that the generated API types match the saved API description, checks the types and builds the application                                                       |
-| Tests and coverage                      | Runs the component tests and checks that they cover at least 80 % of the lines                                                                                         |
-| End-to-end tests and accessibility      | Opens the built application and the showcase of the components in three browser engines and two window sizes and runs the end-to-end tests with an accessibility check |
-| Mutation tests, part 1 to part 6        | Each changes the code of its own files in small ways and checks that the tests notice                                                                                  |
-| Mutation tests                          | Joins the reports of the six parts and checks that the tests noticed at least 80 % of the changes                                                                      |
-| Libraries: licences and vulnerabilities | Checks the licences of the libraries and runs `npm audit`; a critical vulnerability fails the run                                                                      |
-| All checks                              | Is green only when every other job is green                                                                                                                            |
+| Job                                     | What it does                                                                                                                               |
+| --------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------ |
+| Code style                              | Checks the code with ESLint, the style files with Stylelint and the format with Prettier                                                   |
+| Build                                   | Checks that the generated API types match the saved API description, checks the types and builds the application                           |
+| Tests and coverage                      | Runs the component tests and checks that they cover at least 80 % of the lines                                                             |
+| End-to-end tests, part 1 to part 6      | Each runs its own share of the end-to-end tests with an accessibility check on the built application and on the showcase of the components |
+| End-to-end tests and accessibility      | Joins the reports of the six parts and is green only when every part is green                                                              |
+| Mutation tests, part 1 to part 6        | Each changes the code of its own files in small ways and checks that the tests notice                                                      |
+| Mutation tests                          | Joins the reports of the six parts and checks that the tests noticed at least 80 % of the changes                                          |
+| Libraries: licences and vulnerabilities | Checks the licences of the libraries and runs `npm audit`; a critical vulnerability fails the run                                          |
+| All checks                              | Is green only when every other job is green                                                                                                |
 
-The jobs between Build and All checks run at the same time, after the build; only the job Mutation tests waits for its six parts. The job All checks waits for every other job.
+The jobs between Build and All checks run at the same time, after the build; only the jobs End-to-end tests and accessibility and Mutation tests wait for their six parts. The job All checks waits for every other job.
 
-The mutation tests are done in full in every run. To make them faster, the files listed in `stryker.config.json` are divided between six jobs by their length ([`scripts/mutation-part.mjs`](scripts/mutation-part.mjs)). The job Mutation tests then joins the six reports into one, fails when a file is missing or was checked twice, and compares the share of the noticed changes in all the files with the threshold ([`scripts/join-mutation.mjs`](scripts/join-mutation.mjs)). On your own computer the command `npm run test:mutation` checks all the files in one go.
+The two longest checks are done in full in every run, and to make them faster each is divided between six jobs.
+
+The end-to-end tests are divided by Playwright itself (`--shard`), so every test of the three browser engines and the two window sizes is in exactly one part. The job End-to-end tests and accessibility joins the reports of the parts into one page and one list of results.
+
+For the mutation tests the files listed in `stryker.config.json` are divided by their length ([`scripts/mutation-part.mjs`](scripts/mutation-part.mjs)). The job Mutation tests then joins the six reports into one, fails when a file is missing or was checked twice, and compares the share of the noticed changes in all the files with the threshold ([`scripts/join-mutation.mjs`](scripts/join-mutation.mjs)). On your own computer the command `npm run test:mutation` checks all the files in one go.
 
 The jobs Code style, Tests and coverage, End-to-end tests and accessibility, Mutation tests and Libraries write their results to the first page of the run: the numbers of the tests, the coverage of lines, the results of the three code style checks, the detected mutants, the licences and the vulnerabilities. The tables are written by the script [`scripts/write-summary.mjs`](scripts/write-summary.mjs), also when a job fails.
 
-Every run saves the built site and four sets of reports: the tests and the coverage, the end-to-end tests, the mutation tests, the licences and the vulnerabilities. The reports of the six parts of the mutation tests are saved too. Render publishes a new version only when all checks of the commit have passed.
+Every run saves the built site and four sets of reports: the tests and the coverage, the end-to-end tests, the mutation tests, the licences and the vulnerabilities. The reports of the parts of the end-to-end tests and of the mutation tests are saved too. Render publishes a new version only when all checks of the commit have passed.
 
 The branches `develop` and `main` are protected by a ruleset described in [`.github/rulesets/green-pipeline.json`](.github/rulesets/green-pipeline.json): a change reaches them only through a pull request, the job All checks must be green, and the branch must hold the latest changes of the target branch. In the trial on 08.12.2026, [pull request #289](https://github.com/samitova-ekaterina/ilp-frontend/pull/289) with a test that fails on purpose was blocked, and GitHub refused to merge it. The command that applies the file and the details are in [the common document](https://github.com/samitova-ekaterina/ilp-backend/blob/develop/docs/pipeline.md#the-rule-for-develop-and-main).
 
