@@ -120,3 +120,13 @@ test('a report of a failed npm audit leaves the row of the licences in the table
   assert.match(written, /\| Licences of the libraries \| passed \|/);
   assert.match(written, /\| Known vulnerabilities \| report unreadable \|/);
 });
+
+test('the summary of the image tells the build from the check of its answers', () => {
+  const script = fileURLToPath(new URL('./write-summary.mjs', import.meta.url));
+  const written = execFileSync(process.execPath, [script, 'image'], {
+    env: { ...process.env, BUILD: 'success', CHECK: 'failure' },
+    encoding: 'utf8',
+  });
+  assert.match(written, /\| Image build \| passed \|/);
+  assert.match(written, /\| The site and \/api from the image \| failed \|/);
+});

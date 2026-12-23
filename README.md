@@ -265,6 +265,24 @@ What the one address costs was measured on 03.12.2026 from one computer with the
 
 The free service of the server stops after 15 minutes without requests. A request sent through the address of the site while the server was stopped waited 157 seconds and then received the usual answer; no error came back. During this time the page shows the loading placeholder.
 
+## The image of the site
+
+The [`Dockerfile`](Dockerfile) builds an image with the ready site and the web server nginx. It is made for the local environment of `ilp-backend`, where the database, the server and the site are to start together. Render does not use it: there the site is still built and served by the platform itself, see [How the application is deployed](#how-the-application-is-deployed).
+
+```
+docker build --tag ilp-frontend:local .
+docker run --rm --publish 127.0.0.1:8081:80 --env ILP_SERVER_ADDRESS=http://host.docker.internal:8080 ilp-frontend:local
+```
+
+These commands open the site at `http://localhost:8081` with the server that runs at the port 8080 of the same computer; the name `host.docker.internal` works in Docker Desktop.
+
+- The settings of nginx, [`nginx/site.conf.template`](nginx/site.conf.template), repeat the two rules of `render.yaml`: a request that starts with `/api/` goes to the server, any other address opens the application.
+- `ILP_SERVER_ADDRESS` names the server; without it the address is `http://server:8080`, the name of the server in the local environment.
+- The site opens also while the server does not run. A request to `/api/` is then refused with 502, and the page tells the user to try again in a minute.
+- nginx sets no limit for the size of a file: the server checks it and answers with a reason that the page can show.
+
+The pipeline builds this image in every run and starts it ([`scripts/check-image.mjs`](scripts/check-image.mjs)): the pages open, also by a direct address; a request to `/api/` with its cookies, its anti-forgery token and a body of three megabytes reaches a stand-in for the server unchanged, and the answer comes back with its cookies; without the server the refusal is 502. The image is not published anywhere.
+
 ## The pipeline
 
 The checks of this repository run in GitHub Actions; the file is [`.github/workflows/checks.yml`](.github/workflows/checks.yml). They start on every push to `develop` or `main`, on a pull request into one of them, a draft one included, and by hand. A working branch is checked by its pull request, so its commit has one run. A pull request from `develop` into `main` gives a commit of `develop` a second run. When a pull request gets `develop` or `main` as its new target branch, the checks start with the next push.
@@ -279,6 +297,7 @@ The checks of this repository run in GitHub Actions; the file is [`.github/workf
 | Mutation tests, part 1 to part 6        | Each changes the code of its own files in small ways and checks that the tests notice                                                      |
 | Mutation tests                          | Joins the reports of the six parts and checks that the tests noticed at least 80 % of the changes                                          |
 | Libraries: licences and vulnerabilities | Checks the licences of the libraries and runs `npm audit`; a critical vulnerability fails the run                                          |
+| Container image                         | Builds the image of the site and checks its pages and its way to the server, see [the image of the site](#the-image-of-the-site)           |
 | All checks                              | Is green only when every other job is green                                                                                                |
 
 The jobs between Build and All checks run at the same time, after the build; only the jobs End-to-end tests and accessibility and Mutation tests wait for their six parts. The job All checks waits for every other job.
@@ -289,7 +308,7 @@ The end-to-end tests are divided by Playwright itself (`--shard`), so every test
 
 For the mutation tests the files listed in `stryker.config.json` are divided by their length ([`scripts/mutation-part.mjs`](scripts/mutation-part.mjs)). The job Mutation tests then joins the six reports into one, fails when a file is missing or was checked twice, and compares the share of the noticed changes in all the files with the threshold ([`scripts/join-mutation.mjs`](scripts/join-mutation.mjs)). On your own computer the command `npm run test:mutation` checks all the files in one go.
 
-The jobs Code style, Tests and coverage, End-to-end tests and accessibility, Mutation tests and Libraries write their results to the first page of the run: the numbers of the tests, the coverage of lines, the results of the three code style checks, the detected mutants, the licences and the vulnerabilities. The tables are written by the script [`scripts/write-summary.mjs`](scripts/write-summary.mjs), also when a job fails.
+The jobs Code style, Tests and coverage, End-to-end tests and accessibility, Mutation tests, Libraries and Container image write their results to the first page of the run: the numbers of the tests, the coverage of lines, the results of the three code style checks, the detected mutants, the licences and the vulnerabilities, the build of the image and the check of its answers. The tables are written by the script [`scripts/write-summary.mjs`](scripts/write-summary.mjs), also when a job fails.
 
 Every run saves the built site and four sets of reports: the tests and the coverage, the end-to-end tests, the mutation tests, the licences and the vulnerabilities. The reports of the parts of the end-to-end tests and of the mutation tests are saved too. Render publishes a new version only when all checks of the commit have passed.
 

@@ -90,7 +90,7 @@ jobs:
       - name: Install the libraries
         run: npm ci
       - name: Run the tests of the scripts of the pipeline
-        run: node --test scripts/summary.test.mjs scripts/mutation.test.mjs scripts/e2e-parts.test.mjs
+        run: node --test scripts/summary.test.mjs scripts/mutation.test.mjs scripts/e2e-parts.test.mjs scripts/image.test.mjs
       - name: Run the component tests and check that the coverage is not below the threshold
         run: npm run test
       - name: Save the test and coverage reports
@@ -296,11 +296,39 @@ jobs:
           LICENCES: ${{ steps.licences.outcome }}
         run: node scripts/write-summary.mjs libraries >> "$GITHUB_STEP_SUMMARY"
 
+  image:
+    name: Container image
+    needs: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Check out the code
+        uses: actions/checkout@v6
+      - name: Set up Node.js
+        uses: actions/setup-node@v7
+        with:
+          node-version-file: .node-version
+      # From Docker Hub or, when it refuses, from the registry of Amazon: Docker Hub counts the downloads of the shared machines.
+      - name: Take the images that the Dockerfile starts from
+        run: node scripts/pull-images.mjs
+      - name: Build the image
+        id: build
+        run: docker build --tag ilp-frontend:check .
+      - name: Check the site and the way to the server
+        id: check
+        run: node scripts/check-image.mjs ilp-frontend:check
+      - name: Write the results to the summary of the run
+        if: always()
+        env:
+          BUILD: ${{ steps.build.outcome }}
+          CHECK: ${{ steps.check.outcome }}
+        run: node scripts/write-summary.mjs image >> "$GITHUB_STEP_SUMMARY"
+
   all-checks:
     name: All checks
     # The one job a branch rule looks at: it runs also when another job has failed or was skipped.
     if: always()
-    needs: [style, build, tests, e2e-parts, e2e, mutation-parts, mutation, libraries]
+    needs: [style, build, tests, e2e-parts, e2e, mutation-parts, mutation, libraries, image]
     runs-on: ubuntu-latest
     steps:
       - name: Fail when any other job is not green

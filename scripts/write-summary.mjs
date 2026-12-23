@@ -61,6 +61,10 @@ const PARTS = {
       }),
     ],
   ],
+  image: () => [
+    ['Image build', outcome(process.env.BUILD)],
+    ['The site and /api from the image', outcome(process.env.CHECK)],
+  ],
   libraries: () => [
     ['Licences of the libraries', outcome(process.env.LICENCES)],
     [
