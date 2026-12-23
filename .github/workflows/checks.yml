@@ -1,7 +1,9 @@
 name: Checks
 
 on:
+  # A working branch is checked by its pull request, a draft one included: one commit, one run.
   push:
+    branches: [develop, main]
   pull_request:
     branches: [develop, main]
   workflow_dispatch:
@@ -87,8 +89,8 @@ jobs:
           cache: npm
       - name: Install the libraries
         run: npm ci
-      - name: Run the tests of the summary script
-        run: node --test scripts/summary.test.mjs
+      - name: Run the tests of the scripts of the pipeline
+        run: node --test scripts/summary.test.mjs scripts/mutation.test.mjs scripts/e2e-parts.test.mjs
       - name: Run the component tests and check that the coverage is not below the threshold
         run: npm run test
       - name: Save the test and coverage reports
@@ -101,10 +103,14 @@ jobs:
         if: always()
         run: node scripts/write-summary.mjs tests >> "$GITHUB_STEP_SUMMARY"
 
-  e2e:
-    name: End-to-end tests and accessibility
+  e2e-parts:
+    name: End-to-end tests, part ${{ matrix.part }}
     needs: build
     runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        part: [1, 2, 3, 4, 5, 6]
     steps:
       - name: Check out the code
         uses: actions/checkout@v6
@@ -122,24 +128,26 @@ jobs:
           key: playwright-${{ hashFiles('package-lock.json') }}
       - name: Install the browsers of the tests
         run: npx playwright install --with-deps chromium firefox webkit
-      - name: Run the end-to-end tests with the accessibility check
-        run: npm run test:e2e
-      - name: Save the report of the end-to-end tests
+      - name: Run this part of the end-to-end tests with the accessibility check
+        env:
+          PLAYWRIGHT_BLOB_OUTPUT_DIR: reports/e2e-blob
+        run: npm run test:e2e -- --shard=${{ matrix.part }}/${{ strategy.job-total }} --reporter=list,blob
+      - name: Save the report of this part
         if: always()
         uses: actions/upload-artifact@v7
         with:
-          name: end-to-end-report
+          name: end-to-end-part-${{ matrix.part }}
           path: |
-            reports/e2e
+            reports/e2e-blob
             reports/e2e-results
-            reports/tests/junit-e2e.xml
-      - name: Write the results to the summary of the run
-        if: always()
-        run: node scripts/write-summary.mjs e2e >> "$GITHUB_STEP_SUMMARY"
+          if-no-files-found: error
+          overwrite: true
 
-  mutation:
-    name: Mutation tests
-    needs: build
+  e2e:
+    name: End-to-end tests and accessibility
+    needs: e2e-parts
+    # It runs also when a part has failed: the joined report shows the failed tests.
+    if: ${{ !cancelled() && needs.e2e-parts.result != 'skipped' }}
     runs-on: ubuntu-latest
     steps:
       - name: Check out the code
@@ -151,14 +159,102 @@ jobs:
           cache: npm
       - name: Install the libraries
         run: npm ci
-      - name: Run the mutation tests of the request layer
-        run: npm run test:mutation
+      - name: Take the reports of the parts
+        uses: actions/download-artifact@v8
+        with:
+          pattern: end-to-end-part-*
+          path: reports
+          merge-multiple: true
+      - name: Join the reports
+        run: npx playwright merge-reports --config=playwright.config.ts reports/e2e-blob
+      - name: Check that the report holds every test once
+        run: |
+          npx playwright test --list --reporter=json > reports/e2e-list.json
+          npx playwright merge-reports --reporter=json reports/e2e-blob > reports/e2e-run.json
+          node scripts/check-e2e.mjs reports/e2e-list.json reports/e2e-run.json
+      - name: Save the report of the end-to-end tests
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: end-to-end-report
+          # The JUnit report names the files of a failed test by their places in the folder resources.
+          path: |
+            reports/e2e
+            reports/e2e-blob/resources
+            reports/e2e-results
+            reports/tests/junit-e2e.xml
+          overwrite: true
+      - name: Write the results to the summary of the run
+        if: always()
+        env:
+          PARTS: ${{ needs.e2e-parts.result }}
+        run: node scripts/write-summary.mjs e2e >> "$GITHUB_STEP_SUMMARY"
+      # Without the report of a failed part the joined one looks complete, so the job must be red.
+      - name: Fail when a part is not green
+        if: always()
+        run: test "${{ needs.e2e-parts.result }}" = success
+
+  mutation-parts:
+    name: Mutation tests, part ${{ matrix.part }}
+    needs: build
+    runs-on: ubuntu-latest
+    strategy:
+      # The other parts go on when one has failed, so only the failed one has to run again.
+      fail-fast: false
+      matrix:
+        part: [1, 2, 3, 4, 5, 6]
+    steps:
+      - name: Check out the code
+        uses: actions/checkout@v6
+      - name: Set up Node.js
+        uses: actions/setup-node@v7
+        with:
+          node-version-file: .node-version
+          cache: npm
+      - name: Install the libraries
+        run: npm ci
+      - name: Choose the files of this part
+        run: node scripts/mutation-part.mjs ${{ matrix.part }} ${{ strategy.job-total }}
+      - name: Run the mutation tests of these files
+        run: npm run test:mutation -- reports/stryker-part.json
+      - name: Save the report of this part
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: mutation-part-${{ matrix.part }}
+          path: reports/mutation
+          if-no-files-found: error
+          # A part that runs again replaces its first report.
+          overwrite: true
+
+  mutation:
+    name: Mutation tests
+    needs: mutation-parts
+    # It runs also when a part has failed, and then names the files that were not checked.
+    if: ${{ !cancelled() && needs.mutation-parts.result != 'skipped' }}
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out the code
+        uses: actions/checkout@v6
+      - name: Set up Node.js
+        uses: actions/setup-node@v7
+        with:
+          node-version-file: .node-version
+      - name: Take the reports of the parts
+        uses: actions/download-artifact@v8
+        with:
+          pattern: mutation-part-*
+          path: reports/mutation
+          merge-multiple: true
+      - name: Join the reports and check the threshold
+        run: node scripts/join-mutation.mjs
       - name: Save the mutation report
         if: always()
         uses: actions/upload-artifact@v7
         with:
           name: mutation-report
           path: reports/mutation
+          overwrite: true
       - name: Write the results to the summary of the run
         if: always()
         run: node scripts/write-summary.mjs mutation >> "$GITHUB_STEP_SUMMARY"
@@ -204,7 +300,7 @@ jobs:
     name: All checks
     # The one job a branch rule looks at: it runs also when another job has failed or was skipped.
     if: always()
-    needs: [style, build, tests, e2e, mutation, libraries]
+    needs: [style, build, tests, e2e-parts, e2e, mutation-parts, mutation, libraries]
     runs-on: ubuntu-latest
     steps:
       - name: Fail when any other job is not green

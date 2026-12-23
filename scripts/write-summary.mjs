@@ -48,6 +48,8 @@ const PARTS = {
     ],
   ],
   e2e: () => [
+    // The numbers below leave a part without a report out, so the row above them says it.
+    ['All the parts of the end-to-end tests', outcome(process.env.PARTS)],
     ['End-to-end tests with the accessibility check', tests('reports/tests/junit-e2e.xml')],
   ],
   mutation: () => [
