@@ -1,8 +1,34 @@
-import { MutationCache, QueryCache, QueryClient } from '@tanstack/react-query';
+import {
+  MutationCache,
+  type MutationFunctionContext,
+  type MutationMeta,
+  onlineManager,
+  QueryCache,
+  QueryClient,
+} from '@tanstack/react-query';
 import { logError } from '../shared/services/logger';
-import { forgetThePerson, SESSION_ENDED } from '../shared/services/me';
+import {
+  isShownByTheForm,
+  refusalOfALeftForm,
+  type ValuesOfTheTexts,
+} from '../shared/services/formRefusals';
+import { forgetTheUser, SESSION_ENDED } from '../shared/services/me';
+import { isActionTakenBack } from '../shared/services/actions';
+import {
+  actionOf,
+  askedOnTheForm,
+  isAskedOnAFormOpenedAgain,
+  isLeft,
+} from '../shared/services/owner';
 import { refusalOf } from '../shared/services/refusals';
-import { type ApiError, isApiError, NETWORK_FAILURE } from '../shared/services/request';
+import {
+  type ApiError,
+  failureKey,
+  isAnswerOfAnEarlierSession,
+  isApiError,
+  NETWORK_FAILURE,
+} from '../shared/services/request';
+import { windowOf } from '../shared/services/toastHost';
 import { useToasts } from '../shared/services/toasts';
 
 const UNAUTHORIZED = 401;
@@ -11,29 +37,74 @@ const NOT_FOUND = 404;
 const SERVER_ERROR = 500;
 const ATTEMPTS_AFTER_THE_FIRST = 2;
 
+function isTheEndOfTheSession(error: ApiError): boolean {
+  return error.status === UNAUTHORIZED && (error.problem?.code ?? SESSION_ENDED) === SESSION_ENDED;
+}
+
 function isShownInPlaceOfThePage(error: unknown): boolean {
   return isApiError(error) && (error.status === FORBIDDEN || error.status === NOT_FOUND);
 }
 
+// A page whose answer came for the earlier user asks again, now for the user there is.
 function isWorthAnotherAttempt(error: unknown): boolean {
-  return isApiError(error) && (error.status === NETWORK_FAILURE || error.status >= SERVER_ERROR);
+  return (
+    isAnswerOfAnEarlierSession(error) ||
+    (isApiError(error) && (error.status === NETWORK_FAILURE || error.status >= SERVER_ERROR))
+  );
 }
 
-function tell(error: ApiError, shownByThePage: boolean): void {
+function tell(
+  error: ApiError,
+  shownByThePage: boolean,
+  window: symbol | null,
+  action: string | undefined,
+): void {
   const { show } = useToasts.getState();
-  if (error.status === NETWORK_FAILURE) {
-    show('errors.network');
-  } else if (error.status >= SERVER_ERROR) {
-    show('errors.server');
+  const key = failureKey(error);
+  if (key === 'errors.network' && !onlineManager.isOnline()) {
+    // The browser is offline: the message goes with the connection back, not with another try.
+    show(key, undefined, window);
+  } else if (key !== 'errors.unexpected') {
+    show(key, undefined, window, { action });
   } else if (!shownByThePage || !isShownInPlaceOfThePage(error)) {
-    show('errors.unexpected', refusalOf(error) ?? undefined);
+    show(key, refusalOf(error) ?? undefined, window, { action });
   }
 }
 
-function report(error: unknown, shownByThePage: boolean): void {
+declare module '@tanstack/react-query' {
+  interface Register {
+    // A form that shows the refusals about itself marks its request, so the same refusal is not told twice.
+    // With the name of the form a refusal is told also to a user who has left it: a key of the interface texts.
+    mutationMeta: {
+      refusalShownByForm?: boolean;
+      nameOfTheForm?: string;
+      // What the words of a refusal name besides the field, found from what was sent.
+      valuesOfTheTexts?: (sent: unknown, client: QueryClient) => ValuesOfTheTexts;
+      // The page of a link of a letter keeps its refusal for the user who comes back to it.
+      refusalKeptByThePage?: boolean;
+      // The refused field may stand on the screen not open now: the message then stays also when the user stays.
+      mayBeOnAnotherScreen?: (refused: ApiError) => boolean;
+    };
+    // A page that puts the failure of its request in place of itself marks the request, so it is not told twice.
+    queryMeta: { failureShownByThePage?: boolean };
+  }
+}
+
+function report(
+  error: unknown,
+  shownByThePage: boolean,
+  toldThere: (error: ApiError) => boolean,
+  window: symbol | null = null,
+  action?: string,
+): void {
+  // Neither a failure nor a success asked by the earlier user is told to the user there is now,
+  // and an action taken back before it was sent has nothing to tell.
+  if (isAnswerOfAnEarlierSession(error) || isActionTakenBack(error)) {
+    return;
+  }
   if (!isApiError(error)) {
     logError('A request failed before its answer could be used', error);
-    useToasts.getState().show('errors.unexpected');
+    useToasts.getState().show('errors.unexpected', undefined, window);
     return;
   }
   logError('A request failed', error, {
@@ -41,20 +112,75 @@ function report(error: unknown, shownByThePage: boolean): void {
     code: error.problem?.code,
     requestId: error.problem?.requestId,
   });
-  if (error.status === UNAUTHORIZED && (error.problem?.code ?? SESSION_ENDED) === SESSION_ENDED) {
+  if (isTheEndOfTheSession(error)) {
     // The frame of the page sees that nobody is signed in and opens the sign-in page, with the address to return to.
-    forgetThePerson(queryClient);
+    forgetTheUser(queryClient);
     return;
   }
-  tell(error, shownByThePage);
+  if (toldThere(error)) {
+    return;
+  }
+  tell(error, shownByThePage, window, action);
+}
+
+// A refusal that comes after its form was left names the form: the user may be busy with another one by then.
+function tellAboutALeftForm(
+  error: unknown,
+  {
+    nameOfTheForm: name,
+    valuesOfTheTexts,
+    refusalKeptByThePage,
+    mayBeOnAnotherScreen,
+  }: MutationMeta,
+  sent: unknown,
+  context: MutationFunctionContext,
+): boolean {
+  if (name === undefined || !isApiError(error) || !isLeft(context)) {
+    return false;
+  }
+  if (refusalKeptByThePage && isShownByTheForm(error)) {
+    return false;
+  }
+  const refusal = refusalOf(error);
+  if (error.status === NETWORK_FAILURE || isTheEndOfTheSession(error)) {
+    return false;
+  }
+  // The same form opened again counts the pause itself.
+  if (refusal === null || refusal.waitSeconds === null || !isAskedOnAFormOpenedAgain(context)) {
+    const { show } = useToasts.getState();
+    const values = valuesOfTheTexts?.(sent, context.client);
+    show('errors.unexpected', refusal ?? undefined, windowOf(context), {
+      text: () => refusalOfALeftForm(error, name, values),
+      action: actionOf(context),
+      shownByTheForm:
+        isShownByTheForm(error) && !mayBeOnAnotherScreen?.(error)
+          ? askedOnTheForm(context)
+          : undefined,
+    });
+  }
+  return true;
 }
 
 export const queryClient = new QueryClient({
   queryCache: new QueryCache({
-    onError: (error) => report(error, true),
+    onError: (error, query) =>
+      report(error, true, () => query.meta?.failureShownByThePage === true),
   }),
-  mutationCache: new MutationCache({ onError: (error) => report(error, false) }),
+  mutationCache: new MutationCache({
+    onError: (error, sent, _result, mutation, context) =>
+      report(
+        error,
+        false,
+        (refused) =>
+          tellAboutALeftForm(refused, mutation.meta ?? {}, sent, context) ||
+          (mutation.meta?.refusalShownByForm === true && isShownByTheForm(refused)),
+        windowOf(context),
+        actionOf(context),
+      ),
+  }),
   defaultOptions: {
+    // An action that has ended and is on no screen is forgotten at once, with what it sent: a password, an e-mail.
+    mutations: { gcTime: 0 },
     queries: {
       throwOnError: isShownInPlaceOfThePage,
       retry: (failures, error) =>

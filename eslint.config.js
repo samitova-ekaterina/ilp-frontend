@@ -6,6 +6,25 @@ import reactHooks from 'eslint-plugin-react-hooks';
 import globals from 'globals';
 import tseslint from 'typescript-eslint';
 
+// Written once: the settings below for tests repeat the list without the last one.
+const FORBIDDEN_EVERYWHERE = [
+  {
+    selector: "JSXAttribute[name.name='style']",
+    message: 'Styles live in the style files of components, not in the markup.',
+  },
+  {
+    selector: "MemberExpression[object.name='i18n'][property.name='language']",
+    message:
+      'The browser may ask for a language without texts here: take languageOfTheTexts of src/shared/i18n/i18n.ts.',
+  },
+];
+const ACTION_WITHOUT_A_NAME = {
+  selector:
+    "CallExpression[callee.name='useMutation']:not(:has(CallExpression[callee.name='owned'] > ObjectExpression > Property[key.name='action']))",
+  message:
+    'Each action is written through owned() with its name, "action", so e2e/matrix.spec.ts has a row for it.',
+};
+
 export default tseslint.config(
   { ignores: ['dist', 'reports', 'src/shared/models/api'] },
   js.configs.recommended,
@@ -31,7 +50,7 @@ export default tseslint.config(
         'error',
         { name: 'fetch', message: 'Every request goes through src/shared/services/request.ts.' },
       ],
-      // Every text a person reads comes from the files of interface texts.
+      // Every text a user reads comes from the files of interface texts.
       'i18next/no-literal-string': [
         'error',
         {
@@ -39,13 +58,7 @@ export default tseslint.config(
           'jsx-attributes': { include: ['^aria-label$', '^title$', '^alt$', '^placeholder$'] },
         },
       ],
-      'no-restricted-syntax': [
-        'error',
-        {
-          selector: "JSXAttribute[name.name='style']",
-          message: 'Styles live in the style files of components, not in the markup.',
-        },
-      ],
+      'no-restricted-syntax': ['error', ...FORBIDDEN_EVERYWHERE, ACTION_WITHOUT_A_NAME],
       // A feature takes common things from shared and never looks into another feature; shared knows no feature.
       'boundaries/dependencies': [
         'error',
@@ -92,7 +105,10 @@ export default tseslint.config(
     // A test writes sample texts in the markup and reads the files of interface texts from the disk.
     files: ['src/**/*.test.{ts,tsx}', 'src/shared/testing/**'],
     languageOptions: { globals: { ...globals.browser, ...globals.node } },
-    rules: { 'i18next/no-literal-string': 'off' },
+    rules: {
+      'i18next/no-literal-string': 'off',
+      'no-restricted-syntax': ['error', ...FORBIDDEN_EVERYWHERE],
+    },
   },
   {
     // An end-to-end test runs in Node.js and passes small pieces of code to the page in the browser.

@@ -1,0 +1,70 @@
+/* The box of the frame RegisterStartPhone: 196 high, the text scrolls inside it, the title 28 below its top edge. */
+.frame {
+  position: relative;
+  height: var(--terms-height);
+  border: var(--line-width) solid var(--color-border);
+  border-radius: var(--radius-control);
+  background: var(--color-surface);
+  color: var(--color-text-on-surface);
+}
+
+/* A light shade at the bottom while the text goes on below, 28 high as on the frame. */
+.continues::after {
+  position: absolute;
+  inset: auto var(--line-width) var(--line-width);
+  height: calc(var(--space-24) + var(--space-4));
+  border-radius: 0 0 var(--radius-control) var(--radius-control);
+  background: linear-gradient(to bottom, var(--color-surface-clear), var(--color-surface));
+  pointer-events: none;
+  content: '';
+}
+
+.scroll {
+  height: 100%;
+  padding: var(--space-10) var(--space-14) var(--space-12);
+  overflow-y: auto;
+  border-radius: inherit;
+  line-height: var(--line-height-note);
+}
+
+.scroll:focus-visible {
+  outline: var(--line-width-focus) solid var(--color-text-on-ground);
+  outline-offset: var(--focus-offset);
+}
+
+.title {
+  margin: 0;
+  font-size: var(--font-size-text);
+  font-weight: var(--font-weight-bold);
+  line-height: inherit;
+}
+
+.version {
+  margin: var(--space-6) 0 0;
+}
+
+/* A long word or address breaks at the edge of the box instead of widening it. */
+.paragraph {
+  min-width: 0;
+  margin: var(--space-8) 0 0;
+  overflow-wrap: anywhere;
+}
+
+/* The end of the text: when it comes in sight, the text has been read to the end. */
+.end {
+  height: var(--line-width);
+}
+
+.failed {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: var(--space-12);
+  padding: var(--space-14);
+  text-align: center;
+}
+
+.failed p {
+  margin: 0;
+}

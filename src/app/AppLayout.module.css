@@ -44,13 +44,49 @@
   outline: none;
 }
 
+/* The language of a guest stands above the heading at the right edge. */
+.language {
+  display: flex;
+  justify-content: flex-end;
+  padding: var(--space-8) var(--page-padding-inline) 0;
+}
+
+.guest .main {
+  padding-block-start: var(--space-16);
+}
+
 @media (min-width: 768px) {
   .shell {
     flex-direction: row;
   }
 
   /* The messages at the top stand over the content, to the right of the side menu. */
-  .shell:has(> nav) {
+  .shell:not(.guest):has(> nav) {
     --side-menu-width: var(--menu-width);
+  }
+
+  /* A guest sees one column in the middle of the window, as on the frames of Sign in, and the language at the corner. */
+  .shell.guest {
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    padding: var(--page-padding-block) var(--page-padding-inline);
+  }
+
+  .guest .language {
+    position: absolute;
+    inset-block-start: var(--page-padding-block);
+    inset-inline-end: var(--page-padding-inline);
+    padding: 0;
+  }
+
+  .guest .content {
+    flex: none;
+    width: min(100%, var(--guest-column-width));
+  }
+
+  .guest .main {
+    flex: none;
+    padding: 0;
   }
 }

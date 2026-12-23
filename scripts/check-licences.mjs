@@ -26,7 +26,7 @@ init(options, (error, libraries) => {
   for (const [name, library] of refused) {
     console.error(
       library.private
-        ? `${name}: the package is marked as private, so its licence has to be read by a person.`
+        ? `${name}: the package is marked as private, so its licence has to be read by a developer.`
         : `${name}: the licence "${library.licenses}" is not in the allowed list.`,
     );
   }

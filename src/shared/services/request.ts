@@ -1,6 +1,7 @@
 import type { Problem } from '../models/api';
 
 export const NETWORK_FAILURE = 0;
+const SERVER_ERROR = 500;
 
 const TOKEN_COOKIE = 'XSRF-TOKEN';
 const TOKEN_HEADER = 'X-XSRF-TOKEN';
@@ -8,7 +9,6 @@ const TOKEN_REFUSED = 'auth.csrf';
 // The server gives the cookie with the token in its answer to any request; this address is open to everyone.
 const TOKEN_SOURCE = '/api/v1/languages';
 const READING_METHOD = 'GET';
-const NO_CONTENT = 204;
 
 export class ApiError extends Error {
   readonly status: number;
@@ -37,6 +37,40 @@ export class ApiError extends Error {
 
 export function isApiError(error: unknown): error is ApiError {
   return error instanceof ApiError;
+}
+
+// The session of this tab: a new mark each time a user signs in or out and when the session ends.
+let session = Symbol('session');
+
+export function startAnotherSession(): void {
+  session = Symbol('session');
+}
+
+export function currentSession(): symbol {
+  return session;
+}
+
+// The answer to a request asked before the user changed says nothing to the user there is now.
+export class AnswerOfAnEarlierSession extends Error {
+  // The answer itself, when one came: a page that keeps a result of a link still tells it.
+  constructor(answer?: unknown) {
+    super('The answer came after the user had changed.', { cause: answer });
+    this.name = 'AnswerOfAnEarlierSession';
+  }
+}
+
+export function isAnswerOfAnEarlierSession(error: unknown): error is AnswerOfAnEarlierSession {
+  return error instanceof AnswerOfAnEarlierSession;
+}
+
+// The words for a failed request: no connection, the server failed, or anything else.
+export function failureKey(
+  error: unknown,
+): 'errors.network' | 'errors.server' | 'errors.unexpected' {
+  if (isApiError(error) && error.status === NETWORK_FAILURE) {
+    return 'errors.network';
+  }
+  return isApiError(error) && error.status >= SERVER_ERROR ? 'errors.server' : 'errors.unexpected';
 }
 
 function isProblem(body: unknown): body is Problem {
@@ -108,15 +142,58 @@ async function tokenFromTheServer(): Promise<string> {
 }
 
 async function bodyOf<T>(response: Response): Promise<T> {
-  if (response.status === NO_CONTENT) {
-    return undefined as T;
-  }
-  return (await response.json()) as T;
+  // An answer may have no body at all, as 204 or 201 of a sign-in, which only sets the cookie of the session.
+  const text = await response.text();
+  return (text === '' ? undefined : JSON.parse(text)) as T;
 }
 
-export async function request<T>(path: string, init?: RequestInit): Promise<T> {
+export type Asked = {
+  // The session in which the user pressed the button; a request of a page belongs to the session it is asked in.
+  owner?: symbol;
+  // A sign-in, a sign-out or a new account sets the cookie of the browser: their answer is used whoever is on the screen now.
+  keptAfterAChange?: boolean;
+  // A change is sent only after this check, each time: after the wait for the token and before a second try too.
+  beforeSending?: () => Promise<void>;
+};
+
+export async function request<T>(
+  path: string,
+  init?: RequestInit,
+  { owner = session, keptAfterAChange = false, beforeSending }: Asked = {},
+): Promise<T> {
+  const theSameSession = () => {
+    if (owner !== session) {
+      throw new AnswerOfAnEarlierSession();
+    }
+  };
+  // Nothing is sent for a user who is not there any more: it is checked right before each sending.
+  const stillTheOwner = async (changing: boolean) => {
+    theSameSession();
+    if (changing && beforeSending) {
+      await beforeSending();
+      theSameSession();
+    }
+  };
+  let answer: T;
+  try {
+    answer = await ask<T>(path, init, stillTheOwner);
+  } catch (error) {
+    throw owner === session ? error : new AnswerOfAnEarlierSession(error);
+  }
+  if (owner !== session && !keptAfterAChange) {
+    throw new AnswerOfAnEarlierSession();
+  }
+  return answer;
+}
+
+async function ask<T>(
+  path: string,
+  init: RequestInit | undefined,
+  stillTheOwner: (changing: boolean) => Promise<void>,
+): Promise<T> {
   const changing = (init?.method ?? READING_METHOD).toUpperCase() !== READING_METHOD;
   const token = changing ? (tokenInTheBrowser() ?? (await tokenFromTheServer())) : null;
+  await stillTheOwner(changing);
   let response = await answerTo(path, init, token);
   if (response.ok) {
     return bodyOf<T>(response);
@@ -126,6 +203,7 @@ export async function request<T>(path: string, init?: RequestInit): Promise<T> {
     const newToken = await tokenFromTheServer();
     // The server has not carried out the refused request, so it is sent once more, but only with another token.
     if (newToken !== token) {
+      await stillTheOwner(changing);
       response = await answerTo(path, init, newToken);
       if (response.ok) {
         return bodyOf<T>(response);

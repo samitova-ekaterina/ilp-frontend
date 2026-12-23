@@ -2,17 +2,20 @@ import { useEffect, useId, useRef, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Button } from './Button';
 import styles from './QuestionDialog.module.css';
+import { closeTheWindow, openTheWindow } from '../services/toastHost';
 
 type QuestionDialogProps = {
   open: boolean;
   question: string;
-  // What the action is about, as the name of a material or of a student.
-  subject: string;
+  // What the action is about, as the name of a material or of a student; a question about the user has none.
+  subject?: string;
   consequence?: string;
   // Content under the subject, as a link to the terms.
   children?: ReactNode;
   action: string;
   variant?: 'main' | 'danger';
+  // While the server answers, the action cannot be pressed again; the page puts its word of sending into action.
+  busy?: boolean;
   onConfirm: () => void;
   onCancel: () => void;
 };
@@ -25,6 +28,7 @@ export function QuestionDialog({
   children,
   action,
   variant = 'main',
+  busy = false,
   onConfirm,
   onCancel,
 }: QuestionDialogProps) {
@@ -42,6 +46,10 @@ export function QuestionDialog({
     } else if (!open && element?.open) {
       element.close();
     }
+    if (open && element) {
+      const opening = openTheWindow(element);
+      return () => closeTheWindow(opening);
+    }
   }, [open]);
 
   return (
@@ -58,14 +66,14 @@ export function QuestionDialog({
       <h2 id={titleId} className={styles.question}>
         {question}
       </h2>
-      <p className={styles.subject}>{subject}</p>
+      {subject && <p className={styles.subject}>{subject}</p>}
       {consequence && <p className={styles.consequence}>{consequence}</p>}
       {children && <div className={styles.content}>{children}</div>}
       <div className={styles.buttons}>
         <Button ref={cancel} variant="secondary" onClick={onCancel}>
           {t('cancel')}
         </Button>
-        <Button variant={variant} onClick={onConfirm}>
+        <Button variant={variant} disabled={busy} onClick={onConfirm}>
           {action}
         </Button>
       </div>

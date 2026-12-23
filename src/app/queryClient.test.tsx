@@ -1,13 +1,27 @@
-import { MutationObserver, QueryClientProvider, useQuery } from '@tanstack/react-query';
-import { cleanup, render, screen } from '@testing-library/react';
+import {
+  MutationObserver,
+  onlineManager,
+  QueryClientProvider,
+  useMutation,
+  useQuery,
+  type MutationMeta,
+} from '@tanstack/react-query';
+import { act, cleanup, render, renderHook, screen, waitFor } from '@testing-library/react';
+import i18n from 'i18next';
 import { http, HttpResponse } from 'msw';
 import { Component, type ReactNode } from 'react';
-import { afterEach, beforeEach, expect, it, vi } from 'vitest';
-import { ME_KEY } from '../shared/services/me';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { forgetTheUser, ME_KEY } from '../shared/services/me';
+import { ActionTakenBack } from '../shared/services/actions';
+import { owned } from '../shared/services/owner';
 import { request } from '../shared/services/request';
+import { aNewUserHasSignedIn } from '../shared/services/session';
+import { letTheOpenFormsTell, useShownRefusal } from '../shared/services/shownRefusal';
+import { rememberTheAddresses } from '../shared/services/openAddress';
 import { useToasts } from '../shared/services/toasts';
+import { anAnswerHeldBack } from '../shared/testing/heldAnswer';
 import { silenceTheErrorLog } from '../shared/testing/log';
-import { problem, server, teacher } from '../shared/testing/server';
+import { learner, problem, server, teacher } from '../shared/testing/server';
 import { queryClient } from './queryClient';
 
 const PATH = '/api/v1/things';
@@ -56,13 +70,20 @@ function action(): Promise<unknown> {
   }).mutate();
 }
 
+function actionOfAForm(): Promise<unknown> {
+  return new MutationObserver(queryClient, {
+    mutationFn: () => request(PATH, { method: 'POST' }),
+    meta: { refusalShownByForm: true },
+  }).mutate();
+}
+
 function messages(): string[] {
   return useToasts
     .getState()
     .toasts.map((toast) => (toast.kind === 'error' ? toast.message : toast.text));
 }
 
-function theSignedInPerson(): unknown {
+function theSignedInUser(): unknown {
   return queryClient.getQueryData(ME_KEY);
 }
 
@@ -82,16 +103,16 @@ afterEach(() => {
 
 it.each([
   ['a request of a page', pageRequest],
-  ['an action of a person', action],
+  ['an action of a user', action],
 ])(
-  'forgets the person and tells that the session has ended when %s gets the answer 401',
+  'forgets the user and tells that the session has ended when %s gets the answer 401',
   async (_, ask) => {
     queryClient.setQueryData(ME_KEY, teacher);
     theServerAnswers(401, 'auth.unauthenticated');
 
     await untilItFails(ask());
 
-    expect(theSignedInPerson()).toBeNull();
+    expect(theSignedInUser()).toBeNull();
     expect(useToasts.getState().toasts).toMatchObject([
       {
         message: 'errors.unexpected',
@@ -108,7 +129,7 @@ it('takes the answer 401 the server has not described for the end of the session
 
   await untilItFails(pageRequest());
 
-  expect(theSignedInPerson()).toBeNull();
+  expect(theSignedInUser()).toBeNull();
   expect(useToasts.getState().toasts).toMatchObject([
     { refusal: { code: 'auth.unauthenticated' } },
   ]);
@@ -117,23 +138,23 @@ it('takes the answer 401 the server has not described for the end of the session
 it.each([
   ['nobody was signed in', null],
   ['it is not known yet who is signed in', undefined],
-])('shows no message about the session when the answer is 401 and %s', async (_, person) => {
-  queryClient.setQueryData(ME_KEY, person);
+])('shows no message about the session when the answer is 401 and %s', async (_, user) => {
+  queryClient.setQueryData(ME_KEY, user);
   theServerAnswers(401, 'auth.unauthenticated');
 
   await untilItFails(pageRequest());
 
-  expect(theSignedInPerson()).toBeNull();
+  expect(theSignedInUser()).toBeNull();
   expect(messages()).toEqual([]);
 });
 
-it('keeps the person when the answer 401 names another reason, and tells that reason', async () => {
+it('keeps the user when the answer 401 names another reason, and tells that reason', async () => {
   queryClient.setQueryData(ME_KEY, teacher);
   theServerAnswers(401, 'auth.invalid-credentials');
 
   await untilItFails(action());
 
-  expect(theSignedInPerson()).toEqual(teacher);
+  expect(theSignedInUser()).toEqual(teacher);
   expect(useToasts.getState().toasts).toMatchObject([
     { refusal: { code: 'auth.invalid-credentials' } },
   ]);
@@ -146,6 +167,22 @@ it('asks two more times when the server fails and then tells to try in a minute'
 
   expect(attempts).toBe(3);
   expect(messages()).toEqual(['errors.server']);
+  expect(useToasts.getState().toasts[0]).toMatchObject({ refusal: undefined });
+});
+
+it('tells nothing above the page when the page shows the failure of its request in place of itself', async () => {
+  theServerDoesNotAnswer();
+
+  await untilItFails(
+    queryClient.fetchQuery({
+      queryKey: ['shown'],
+      queryFn: () => request(PATH),
+      meta: { failureShownByThePage: true },
+    }),
+  );
+
+  expect(attempts).toBe(3);
+  expect(messages()).toEqual([]);
 });
 
 it('asks two more times when there is no answer and then tells about the connection', async () => {
@@ -188,18 +225,15 @@ it.each([
 it.each([
   [403, 'forbidden'],
   [404, 'not-found'],
-])(
-  'shows the spare message when an action of a person is refused with %i',
-  async (status, code) => {
-    theServerAnswers(status, code);
+])('shows the spare message when an action of a user is refused with %i', async (status, code) => {
+  theServerAnswers(status, code);
 
-    await untilItFails(action());
+  await untilItFails(action());
 
-    expect(messages()).toEqual(['errors.unexpected']);
-  },
-);
+  expect(messages()).toEqual(['errors.unexpected']);
+});
 
-it('keeps the reason of a refused action, so the person reads the text of that reason', async () => {
+it('keeps the reason of a refused action, so the user reads the text of that reason', async () => {
   theServerAnswers(403, 'auth.forbidden');
 
   await untilItFails(action());
@@ -244,16 +278,36 @@ it('shows the spare message without a reason when the server has not described t
   await untilItFails(action());
 
   expect(useToasts.getState().toasts).toEqual([
-    { id: expect.any(String), kind: 'error', message: 'errors.unexpected', refusal: undefined },
+    {
+      id: expect.any(String),
+      kind: 'error',
+      message: 'errors.unexpected',
+      refusal: undefined,
+      text: undefined,
+      action: undefined,
+      timer: null,
+      window: null,
+    },
   ]);
 });
 
-it('tells to try in a minute when the server fails during an action of a person', async () => {
+it('tells to try in a minute when the server fails during an action of a user', async () => {
   theServerAnswers(503, 'unavailable');
 
   await untilItFails(action());
 
   expect(messages()).toEqual(['errors.server']);
+});
+
+it('tells nothing and writes nothing to the log of an action taken back before it was sent', async () => {
+  const takenBack = new MutationObserver(queryClient, {
+    mutationFn: () => Promise.reject(new ActionTakenBack()),
+  }).mutate();
+
+  await untilItFails(takenBack);
+
+  expect(messages()).toEqual([]);
+  expect(errorLog).not.toHaveBeenCalled();
 });
 
 it('shows the spare message after one attempt when an answer cannot be used', async () => {
@@ -333,4 +387,469 @@ it('keeps another refusal away from the page, so the page stays on the screen', 
   renderThings();
 
   expect(await screen.findByText('The part of the page shows the failure')).toBeVisible();
+});
+
+it.each([
+  [400, 'common.bad-request'],
+  [401, 'auth.invalid-credentials'],
+  [409, 'user.email-taken'],
+  [429, 'auth.too-many-attempts'],
+])(
+  'leaves the refusal %i to the form that shows it, and writes it to the log',
+  async (status, code) => {
+    theServerAnswers(status, code);
+
+    await untilItFails(actionOfAForm());
+
+    expect(messages()).toEqual([]);
+    expect(errorLog).toHaveBeenCalled();
+  },
+);
+
+it('still tells the end of the session when an action of a form gets it', async () => {
+  queryClient.setQueryData(ME_KEY, teacher);
+  theServerAnswers(401, 'auth.unauthenticated');
+
+  await untilItFails(actionOfAForm());
+
+  expect(theSignedInUser()).toBeNull();
+  expect(useToasts.getState().toasts).toMatchObject([
+    { refusal: { code: 'auth.unauthenticated' } },
+  ]);
+});
+
+it.each([
+  [500, 'common.internal-error', 'errors.server'],
+  [403, 'auth.forbidden', 'errors.unexpected'],
+])(
+  'tells the refusal %i of an action of a form, which the form does not show',
+  async (status, code, message) => {
+    theServerAnswers(status, code);
+
+    await untilItFails(actionOfAForm());
+
+    expect(messages()).toEqual([message]);
+  },
+);
+
+it('tells a lost connection during an action of a form', async () => {
+  theServerDoesNotAnswer();
+
+  await untilItFails(actionOfAForm());
+
+  expect(messages()).toEqual(['errors.network']);
+});
+
+it('tells the refusal 409 of an action that is not marked as shown by its form', async () => {
+  theServerAnswers(409, 'user.email-taken');
+
+  await untilItFails(action());
+
+  expect(messages()).toEqual(['errors.unexpected']);
+});
+
+// The server holds the first answer until the user has changed; a later attempt is answered at once.
+function theFirstAnswerIsHeldBack(first: () => Response, later: () => Response = first) {
+  let letItGo = () => {};
+  const held = new Promise<void>((resolve) => {
+    letItGo = resolve;
+  });
+  server.use(
+    http.all(PATH, async () => {
+      attempts += 1;
+      if (attempts === 1) {
+        await held;
+        return first();
+      }
+      return later();
+    }),
+  );
+  return letItGo;
+}
+
+async function untilAsked(times: number): Promise<void> {
+  while (attempts < times) {
+    await new Promise((resolve) => setImmediate(resolve));
+  }
+}
+
+// The user signs out and another one signs in on the same tab.
+function anotherUserSignsIn(): void {
+  forgetTheUser(queryClient, { tellThatTheSessionEnded: false });
+  aNewUserHasSignedIn();
+  queryClient.setQueryData(ME_KEY, learner);
+}
+
+it.each([
+  ['a request of a page', pageRequest],
+  ['an action of a user', action],
+])(
+  'keeps the next user and tells nothing when %s of the earlier user gets the answer 401 late',
+  async (_, ask) => {
+    queryClient.setQueryData(ME_KEY, teacher);
+    const letItGo = theFirstAnswerIsHeldBack(
+      () => HttpResponse.json(problem(401, 'auth.unauthenticated'), { status: 401 }),
+      () => HttpResponse.json(['a thing of the next user']),
+    );
+    const late = ask().catch(() => undefined);
+    await untilAsked(1);
+
+    anotherUserSignsIn();
+    letItGo();
+    await late;
+
+    expect(theSignedInUser()).toEqual(learner);
+    expect(messages()).toEqual([]);
+  },
+);
+
+it('still forgets the user when the answer 401 comes to a request of the user there is now', async () => {
+  queryClient.setQueryData(ME_KEY, teacher);
+  anotherUserSignsIn();
+  theServerAnswers(401, 'auth.unauthenticated');
+
+  await untilItFails(action());
+
+  expect(theSignedInUser()).toBeNull();
+  expect(useToasts.getState().toasts).toMatchObject([
+    { refusal: { code: 'auth.unauthenticated' } },
+  ]);
+});
+
+it('asks again for a page of a guest whose answer came after the sign-in, now for the user there is', async () => {
+  queryClient.setQueryData(ME_KEY, null);
+  const letItGo = theFirstAnswerIsHeldBack(
+    () => HttpResponse.json(['the answer for the guest']),
+    () => HttpResponse.json(['the answer for the user']),
+  );
+  let answer: unknown;
+  const page = pageRequest().then((body) => (answer = body));
+  await untilAsked(1);
+
+  aNewUserHasSignedIn();
+  letItGo();
+  while (answer === undefined) {
+    await vi.advanceTimersByTimeAsync(PAUSE_BETWEEN_ATTEMPTS);
+  }
+  await page;
+
+  expect(answer).toEqual(['the answer for the user']);
+  expect(attempts).toBe(2);
+  expect(messages()).toEqual([]);
+});
+
+it('forgets an ended action that is on no screen at once, with what it sent', async () => {
+  server.use(http.all(PATH, () => new HttpResponse(null, { status: 204 })));
+  const { result, unmount } = renderHook(
+    () =>
+      useMutation({
+        mutationFn: (password: string) => request(PATH, { method: 'POST', body: password }),
+      }),
+    {
+      wrapper: ({ children }) => (
+        <QueryClientProvider client={queryClient}>{children}</QueryClientProvider>
+      ),
+    },
+  );
+  await act(() => result.current.mutateAsync('a long secret password'));
+  expect(queryClient.getMutationCache().getAll()).toHaveLength(1);
+
+  unmount();
+  await vi.advanceTimersByTimeAsync(1);
+
+  expect(queryClient.getMutationCache().getAll()).toEqual([]);
+});
+
+// A form of an action, as a page draws it: it shows the refusals of its action while it is open.
+function openTheForm(
+  action: 'name' | 'sign-in' = 'name',
+  onAnotherScreen?: () => boolean,
+  meta: MutationMeta = {},
+) {
+  return renderHook(
+    () => {
+      useShownRefusal(action);
+      return useMutation({
+        ...owned((_: void, asked) => request<void>(PATH, { method: 'POST' }, asked), { action }),
+        meta: {
+          refusalShownByForm: true,
+          nameOfTheForm: 'profile:rows.name',
+          mayBeOnAnotherScreen: onAnotherScreen,
+          ...meta,
+        },
+      });
+    },
+    {
+      wrapper: ({ children }: { children: ReactNode }) => (
+        <QueryClientProvider client={queryClient}>{children}</QueryClientProvider>
+      ),
+    },
+  );
+}
+
+describe('a refusal of a form', () => {
+  // The answer comes when the test lets it go: the user leaves the form before it or stays.
+  function theAnswerIsHeldBack(answer: () => Response) {
+    const held = anAnswerHeldBack();
+    document.cookie = 'XSRF-TOKEN=a-token; Path=/';
+    server.use(
+      http.post(PATH, async () => {
+        await held.held();
+        return answer();
+      }),
+    );
+    return held;
+  }
+  const said = () =>
+    useToasts.getState().toasts.map(({ text }) => (typeof text === 'function' ? text() : text));
+  const refusedField = () =>
+    HttpResponse.json(
+      { ...problem(400, 'common.validation'), errors: [{ field: 'displayName', code: 'size' }] },
+      { status: 400 },
+    );
+  const pause = () =>
+    HttpResponse.json(problem(429, 'auth.too-many-attempts'), {
+      status: 429,
+      headers: { 'Retry-After': '60' },
+    });
+
+  beforeEach(async () => {
+    vi.useRealTimers();
+    await i18n.loadNamespaces('profile');
+  });
+
+  async function asked(held: ReturnType<typeof anAnswerHeldBack>, form = openTheForm()) {
+    act(() => form.result.current.mutate());
+    await waitFor(() => expect(held.asked()).toBe(1));
+    return form;
+  }
+
+  async function answered(held: ReturnType<typeof anAnswerHeldBack>) {
+    const [mutation] = queryClient.getMutationCache().getAll();
+    held.letItGo();
+    await waitFor(() => expect(mutation.state.status).toBe('error'));
+  }
+
+  it('is not told while the form is open to show it', async () => {
+    const held = theAnswerIsHeldBack(refusedField);
+    await asked(held);
+
+    await answered(held);
+
+    expect(said()).toEqual([]);
+  });
+
+  it('is told with the name of the form once the form was left', async () => {
+    const held = theAnswerIsHeldBack(refusedField);
+    const form = await asked(held);
+    form.unmount();
+
+    await answered(held);
+
+    expect(said()).toEqual(['Name: At most 100 characters.']);
+    openTheForm();
+    expect(said()).toEqual(['Name: At most 100 characters.']);
+  });
+
+  it('is told also when the same form is open again: that one has asked for nothing', async () => {
+    const held = theAnswerIsHeldBack(refusedField);
+    const form = await asked(held);
+    form.unmount();
+    openTheForm();
+
+    await answered(held);
+
+    expect(said()).toEqual(['Name: At most 100 characters.']);
+  });
+
+  it('is left to the form opened again when it is a pause, which that form counts itself', async () => {
+    const held = theAnswerIsHeldBack(pause);
+    const form = await asked(held);
+    form.unmount();
+    openTheForm();
+
+    await answered(held);
+
+    expect(said()).toEqual([]);
+  });
+
+  it('goes when the action is asked for once more', async () => {
+    const held = theAnswerIsHeldBack(refusedField);
+    const form = await asked(held);
+    form.unmount();
+    await answered(held);
+    const again = openTheForm();
+
+    act(() => again.result.current.mutate());
+
+    expect(said()).toEqual([]);
+  });
+
+  it.each([
+    ['goes with another try', true, []],
+    ['stays with another try while the browser is offline', false, ['errors.network']],
+  ])('that no answer has come %s', async (_, online, left) => {
+    const held = theAnswerIsHeldBack(() => HttpResponse.error());
+    const form = await asked(held);
+    onlineManager.setOnline(online);
+    await answered(held);
+    expect(messages()).toEqual(['errors.network']);
+
+    act(() => form.result.current.mutate());
+
+    expect(messages()).toEqual(left);
+    onlineManager.setOnline(true);
+  });
+
+  it('stays when another action is asked for', async () => {
+    const held = theAnswerIsHeldBack(refusedField);
+    const form = await asked(held);
+    form.unmount();
+    await answered(held);
+    const another = openTheForm('sign-in');
+
+    act(() => another.result.current.mutate());
+
+    expect(said()).toEqual(['Name: At most 100 characters.']);
+  });
+
+  it('is told in the language the screen has now', async () => {
+    const held = theAnswerIsHeldBack(refusedField);
+    const form = await asked(held);
+    form.unmount();
+    await answered(held);
+
+    await i18n.changeLanguage('ru');
+
+    expect(said()).toEqual(['Имя: Не длиннее 100 знаков.']);
+  });
+
+  it('is told as a pause, for as long as it lasts, when no form of the action is open', async () => {
+    const held = theAnswerIsHeldBack(pause);
+    const form = await asked(held);
+    form.unmount();
+
+    await answered(held);
+
+    expect(useToasts.getState().toasts).toMatchObject([
+      {
+        refusal: { code: 'auth.too-many-attempts', waitSeconds: 60 },
+      },
+    ]);
+    expect(said()).toEqual(['Name: Too many attempts. Try again in 1 minute.']);
+    // Opened again, the form counts the pause itself: two counts would differ.
+    openTheForm();
+    expect(said()).toEqual([]);
+  });
+
+  it.each([
+    ['stays', 'may be hidden there', true, ['Name: At most 100 characters.']],
+    ['goes', 'is seen there', false, []],
+  ])('%s when the user comes back to the form and it %s', async (_, _where, hidden, left) => {
+    rememberTheAddresses('/profile/name', '/profile/name');
+    const held = theAnswerIsHeldBack(refusedField);
+    const form = await asked(
+      held,
+      openTheForm('name', () => hidden),
+    );
+    rememberTheAddresses('/today', '/today');
+    await answered(held);
+    expect(said()).toEqual(['Name: At most 100 characters.']);
+
+    rememberTheAddresses('/profile/name', '/profile/name');
+    letTheOpenFormsTell();
+
+    expect(said()).toEqual(left);
+    form.unmount();
+    rememberTheAddresses(null, null);
+  });
+
+  it('of the server itself is told with the name of the form too', async () => {
+    const held = theAnswerIsHeldBack(() =>
+      HttpResponse.json(problem(503, 'common.unavailable'), { status: 503 }),
+    );
+    const form = await asked(held);
+    form.unmount();
+
+    await answered(held);
+
+    expect(said()).toEqual([`Name: ${i18n.t('errors.server')}`]);
+  });
+
+  it.each([
+    ['no answer', () => HttpResponse.error(), 'errors.network'],
+    [
+      'the end of the session',
+      () => HttpResponse.json(problem(401, 'auth.unauthenticated'), { status: 401 }),
+      'errors.unexpected',
+    ],
+  ])('%s is told as for any action, without the name', async (_, answer, message) => {
+    queryClient.setQueryData(ME_KEY, teacher);
+    const held = theAnswerIsHeldBack(answer);
+    const form = await asked(held);
+    form.unmount();
+
+    await answered(held);
+
+    expect(useToasts.getState().toasts).toMatchObject([{ message, text: undefined }]);
+  });
+
+  it('is told with no name when its form has given none', async () => {
+    const held = theAnswerIsHeldBack(refusedField);
+    const form = await asked(held, openTheForm('name', undefined, { nameOfTheForm: undefined }));
+    form.unmount();
+
+    await answered(held);
+
+    expect(said()).toEqual([]);
+  });
+
+  it('is kept for its page, as a page of a link, which shows it when opened again', async () => {
+    const held = theAnswerIsHeldBack(refusedField);
+    const form = await asked(held, openTheForm('name', undefined, { refusalKeptByThePage: true }));
+    form.unmount();
+
+    await answered(held);
+
+    expect(said()).toEqual([]);
+  });
+
+  it('of a server that has not described it is told with the name of the form', async () => {
+    const held = theAnswerIsHeldBack(() => new HttpResponse(null, { status: 400 }));
+    const form = await asked(held);
+    form.unmount();
+
+    await answered(held);
+
+    expect(said()).toEqual(['Name: It did not work.']);
+    expect(messages()).toEqual(['errors.unexpected']);
+  });
+
+  it('is told as a pause when the form opened again was left again', async () => {
+    rememberTheAddresses('/profile/name', '/profile/name');
+    const held = theAnswerIsHeldBack(pause);
+    const form = await asked(held);
+    form.unmount();
+    const again = openTheForm();
+    rememberTheAddresses('/today', '/today');
+
+    await answered(held);
+
+    expect(said()).toEqual(['Name: Too many attempts. Try again in 1 minute.']);
+    again.unmount();
+    rememberTheAddresses(null, null);
+  });
+
+  it('of an action with no form goes with its next try', async () => {
+    const held = theAnswerIsHeldBack(() =>
+      HttpResponse.json(problem(409, 'user.role-already-held'), { status: 409 }),
+    );
+    const form = await asked(held, openTheForm('name', undefined, { refusalShownByForm: false }));
+    await answered(held);
+    expect(messages()).toEqual(['errors.unexpected']);
+
+    act(() => form.result.current.mutate());
+
+    expect(messages()).toEqual([]);
+  });
 });

@@ -1,0 +1,8 @@
+/* The group adds nothing to the look: its fields stand in the layout of the form as before. */
+.fields {
+  display: contents;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  min-width: 0;
+}

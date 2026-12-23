@@ -10,7 +10,18 @@
   background: var(--color-ground);
 }
 
+/* What the page brings into sight, a refused field or a line that has appeared, stops above the place of the button. */
+:global(html):has(.actions) {
+  scroll-padding-block-end: calc(
+    var(--bottom-menu-height) + var(--space-10) + var(--button-height-large) + var(--space-14)
+  );
+}
+
 @media (min-width: 768px) {
+  :global(html):has(.actions) {
+    scroll-padding-block-end: 0;
+  }
+
   .actions {
     position: static;
     display: flex;
@@ -20,5 +31,12 @@
     margin: var(--space-24) 0 0;
     padding: 0;
     background: transparent;
+  }
+
+  /* On the pages of a guest the buttons take the width of the column and the height of the bottom of a phone, as on the frames. */
+  :global([data-layout='guest']) .actions {
+    display: grid;
+    grid-auto-rows: minmax(var(--button-height-large), auto);
+    align-items: stretch;
   }
 }

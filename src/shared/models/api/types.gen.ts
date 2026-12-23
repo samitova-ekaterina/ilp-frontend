@@ -6,8 +6,115 @@ export type ClientOptions = {
 
 export type CountryResponse = {
     code: string;
+    /**
+     * The age in years from which a user of this country may register.
+     */
     consentAge: number;
     name: string;
+};
+
+export type EmailConfirmationRequest = {
+    /**
+     * The value from the link in the letter, and an unknown value is refused with the reason unknown.
+     */
+    value: string;
+};
+
+export type EmailCorrectionRequest = {
+    /**
+     * A wrong current password is refused with the reason incorrect.
+     */
+    currentPassword: string;
+    email: string;
+};
+
+export type GroupCreationRequest = {
+    /**
+     * The teacher's name learners see, needed while the account has no name, not blank and at most 100 characters.
+     */
+    displayName?: string;
+    /**
+     * Not blank and at most 100 characters.
+     */
+    name?: string;
+    /**
+     * The code of a language from the list of languages.
+     */
+    studyLanguage?: string;
+};
+
+export type GroupInListResponse = {
+    /**
+     * The short value that stands for the group in addresses.
+     */
+    id: string;
+    /**
+     * How many learners are in the group now.
+     */
+    memberCount: number;
+    name: string;
+    /**
+     * The code of a language from the list of languages.
+     */
+    studyLanguage: string;
+};
+
+export type GroupNameChangeRequest = {
+    /**
+     * Not blank and at most 100 characters.
+     */
+    name?: string;
+};
+
+export type GroupResponse = {
+    /**
+     * The moment of creation, in UTC.
+     */
+    createdAt: string;
+    /**
+     * The short value that stands for the group in addresses.
+     */
+    id: string;
+    /**
+     * The invitation that is not revoked, also one whose time has passed, or null when it is revoked.
+     */
+    invitation: InvitationResponse | null;
+    /**
+     * The learners in the group now, by the time they joined.
+     */
+    members: Array<MemberResponse>;
+    name: string;
+    /**
+     * The code of a language from the list of languages.
+     */
+    studyLanguage: string;
+};
+
+export type InvitationPreviewRequest = {
+    /**
+     * Eight characters, read without spaces and hyphens and in capitals, and an unknown code is refused with the reason unknown.
+     */
+    code?: string;
+};
+
+export type InvitationPreviewResponse = {
+    groupName: string;
+    /**
+     * The code of a language from the list of languages.
+     */
+    studyLanguage: string;
+    teacherName: string;
+};
+
+export type InvitationResponse = {
+    /**
+     * Eight characters, without the hyphen the screen shows in the middle.
+     */
+    code: string;
+    /**
+     * The moment the code stops working, in UTC.
+     */
+    validUntil: string;
 };
 
 export type LanguageResponse = {
@@ -15,22 +122,148 @@ export type LanguageResponse = {
     name: string;
 };
 
+export type LearningLinkResponse = {
+    /**
+     * The groups the link is in now, by the time of joining.
+     */
+    groups: Array<LinkGroupResponse>;
+    /**
+     * The short value that stands for the learning link in addresses.
+     */
+    id: string;
+    /**
+     * with_teacher or self_directed.
+     */
+    kind: string;
+    /**
+     * The moment the link began, in UTC.
+     */
+    startedAt: string;
+    /**
+     * The code of a language from the list of languages.
+     */
+    studyLanguage: string;
+    /**
+     * Null for a self_directed link.
+     */
+    teacherName: string | null;
+};
+
+export type LinkGroupResponse = {
+    /**
+     * The short value that stands for the group in addresses.
+     */
+    id: string;
+    name: string;
+};
+
 export type MeResponse = {
     /**
-     * Null until the person has entered a name.
+     * 14-17 or adult, and a user who has come of age becomes adult at the next sign-in.
+     */
+    ageGroup: string;
+    /**
+     * Null until the user has entered a name.
      */
     displayName: string | null;
     email: string;
     emailConfirmed: boolean;
+    /**
+     * The code of a language from the list of languages.
+     */
     interfaceLanguage: string;
+    /**
+     * The words learner and teacher.
+     */
     roles: Array<string>;
+    /**
+     * Whether the consent to statistics is in force now.
+     */
+    statisticsConsent: boolean;
+    /**
+     * True when the user has come of age and is asked about the consent to statistics anew.
+     */
     statisticsConsentQuestionPending: boolean;
+    /**
+     * The name of a time zone, such as Europe/Vilnius.
+     */
     timeZone: string;
 };
 
+export type MemberResponse = {
+    /**
+     * Null while the learner has no name.
+     */
+    displayName: string | null;
+    /**
+     * The short value of the learning link, which names the member in the address of removal.
+     */
+    id: string;
+    /**
+     * The moment of joining, in UTC.
+     */
+    joinedAt: string;
+};
+
+export type MembershipRequest = {
+    /**
+     * Eight characters, read without spaces and hyphens and in capitals, and an unknown code is refused with the reason unknown.
+     */
+    code?: string;
+    /**
+     * The name the teacher sees, needed while the account has no name, not blank and at most 100 characters.
+     */
+    displayName?: string;
+};
+
+export type MembershipResponse = {
+    /**
+     * The short value that stands for the group in addresses.
+     */
+    groupId: string;
+    groupName: string;
+    /**
+     * The short value that stands for the learning link in addresses.
+     */
+    learningLinkId: string;
+    teacherName: string;
+};
+
+export type PasswordChangeRequest = {
+    /**
+     * A wrong current password is refused with the reason incorrect.
+     */
+    currentPassword: string;
+    /**
+     * From 15 to 128 characters, and a password from known leaks is refused.
+     */
+    password: string;
+};
+
+export type PasswordResetLetterRequest = {
+    email: string;
+};
+
+export type PasswordResetRequest = {
+    /**
+     * From 15 to 128 characters, and a password from known leaks is refused.
+     */
+    password: string;
+    /**
+     * The value from the link in the letter, and an unknown value is refused with the reason unknown.
+     */
+    value: string;
+};
+
 export type PolicyVersionResponse = {
+    /**
+     * The first day in force, by UTC.
+     */
     effectiveFrom: string;
     policyText: string;
+    /**
+     * Sent at registration as acceptedPolicyVersion.
+     */
     versionNumber: string;
 };
 
@@ -41,7 +274,7 @@ export type Problem = {
     code: string;
     detail: string;
     /**
-     * Only when the input is invalid: what to correct.
+     * What to correct, only when the input is invalid.
      */
     errors?: Array<{
         /**
@@ -65,23 +298,75 @@ export type Problem = {
     title: string;
 };
 
+export type ProfileChangeRequest = {
+    /**
+     * The name other users see, not blank and at most 100 characters.
+     */
+    displayName?: string;
+    /**
+     * The code of a language from the list of languages.
+     */
+    interfaceLanguage?: string;
+    /**
+     * The name of a time zone, such as Europe/Vilnius.
+     */
+    timeZone?: string;
+};
+
 export type RegistrationRequest = {
+    /**
+     * The number of the policy version in force, and an outdated number is refused.
+     */
     acceptedPolicyVersion: string;
+    /**
+     * 14-17 or adult, and the value below-consent-age is refused with a reason of the same name.
+     */
     ageGroup: string;
+    /**
+     * Needed only for the group 14-17 and not read for adults.
+     */
     birthMonth?: number;
+    /**
+     * Needed only for the group 14-17 and not read for adults.
+     */
     birthYear?: number;
+    /**
+     * The code of a country from the list of countries.
+     */
     countryCode: string;
     email: string;
+    /**
+     * The code of a language from the list of languages.
+     */
     interfaceLanguage: string;
+    /**
+     * From 15 to 128 characters, and a password from known leaks is refused.
+     */
     password: string;
+    /**
+     * learner or teacher, and a user from the group 14-17 does not register as a teacher.
+     */
     role: string;
     statisticsConsent: boolean;
+    /**
+     * The name of a time zone, such as Europe/Vilnius, and an offset such as +02:00 is not accepted.
+     */
     timeZone: string;
 };
 
 export type SignInRequest = {
     email: string;
+    /**
+     * A password longer than 128 characters is refused with the reason size.
+     */
     password: string;
+};
+
+export type StatisticsConsentRequest = {
+    /**
+     * true gives the consent, false withdraws it.
+     */
+    given: boolean;
 };
 
 export type FindAllCountriesData = {
@@ -93,7 +378,7 @@ export type FindAllCountriesData = {
 
 export type FindAllCountriesErrors = {
     /**
-     * Any error. The body is the same for every status.
+     * Any error, with the same body for every status.
      */
     default: Problem;
 };
@@ -102,12 +387,519 @@ export type FindAllCountriesError = FindAllCountriesErrors[keyof FindAllCountrie
 
 export type FindAllCountriesResponses = {
     /**
-     * OK
+     * The list of countries, sorted by name.
      */
     200: Array<CountryResponse>;
 };
 
 export type FindAllCountriesResponse = FindAllCountriesResponses[keyof FindAllCountriesResponses];
+
+export type SendConfirmationLetterAgainData = {
+    body?: never;
+    headers: {
+        /**
+         * The anti-forgery token, the value of the XSRF-TOKEN cookie that the server has given.
+         */
+        'X-XSRF-TOKEN': string;
+    };
+    path?: never;
+    query?: never;
+    url: '/api/v1/email-confirmation-letters';
+};
+
+export type SendConfirmationLetterAgainErrors = {
+    /**
+     * auth.unauthenticated: Sign in to continue.
+     */
+    401: Problem;
+    /**
+     * auth.forbidden: This action is not allowed for the account. auth.csrf: The request has no valid anti-forgery token.
+     */
+    403: Problem;
+    /**
+     * user.email-already-confirmed: The e-mail address is already confirmed.
+     */
+    409: Problem;
+    /**
+     * auth.too-many-attempts: Too many attempts. Try again after a pause.
+     */
+    429: Problem;
+    /**
+     * Any error, with the same body for every status.
+     */
+    default: Problem;
+};
+
+export type SendConfirmationLetterAgainError = SendConfirmationLetterAgainErrors[keyof SendConfirmationLetterAgainErrors];
+
+export type SendConfirmationLetterAgainResponses = {
+    /**
+     * A new letter is on its way.
+     */
+    204: void;
+};
+
+export type SendConfirmationLetterAgainResponse = SendConfirmationLetterAgainResponses[keyof SendConfirmationLetterAgainResponses];
+
+export type ConfirmEmailData = {
+    body: EmailConfirmationRequest;
+    headers: {
+        /**
+         * The anti-forgery token, the value of the XSRF-TOKEN cookie that the server has given.
+         */
+        'X-XSRF-TOKEN': string;
+    };
+    path?: never;
+    query?: never;
+    url: '/api/v1/email-confirmations';
+};
+
+export type ConfirmEmailErrors = {
+    /**
+     * common.bad-request: The request cannot be processed as it was sent.
+     */
+    400: Problem;
+    /**
+     * auth.csrf: The request has no valid anti-forgery token.
+     */
+    403: Problem;
+    /**
+     * auth.link-expired: The time of the link from the letter has passed. auth.link-used: The link from the letter was already used or a newer letter has replaced it.
+     */
+    409: Problem;
+    /**
+     * Any error, with the same body for every status.
+     */
+    default: Problem;
+};
+
+export type ConfirmEmailError = ConfirmEmailErrors[keyof ConfirmEmailErrors];
+
+export type ConfirmEmailResponses = {
+    /**
+     * The address is confirmed.
+     */
+    204: void;
+};
+
+export type ConfirmEmailResponse = ConfirmEmailResponses[keyof ConfirmEmailResponses];
+
+export type OwnGroupsData = {
+    body?: never;
+    path?: never;
+    query?: never;
+    url: '/api/v1/groups';
+};
+
+export type OwnGroupsErrors = {
+    /**
+     * auth.unauthenticated: Sign in to continue.
+     */
+    401: Problem;
+    /**
+     * auth.forbidden: This action is not allowed for the account.
+     */
+    403: Problem;
+    /**
+     * Any error, with the same body for every status.
+     */
+    default: Problem;
+};
+
+export type OwnGroupsError = OwnGroupsErrors[keyof OwnGroupsErrors];
+
+export type OwnGroupsResponses = {
+    /**
+     * The list of the teacher's groups.
+     */
+    200: Array<GroupInListResponse>;
+};
+
+export type OwnGroupsResponse = OwnGroupsResponses[keyof OwnGroupsResponses];
+
+export type CreateData = {
+    body: GroupCreationRequest;
+    headers: {
+        /**
+         * The anti-forgery token, the value of the XSRF-TOKEN cookie that the server has given.
+         */
+        'X-XSRF-TOKEN': string;
+    };
+    path?: never;
+    query?: never;
+    url: '/api/v1/groups';
+};
+
+export type CreateErrors = {
+    /**
+     * common.bad-request: The request cannot be processed as it was sent.
+     */
+    400: Problem;
+    /**
+     * auth.unauthenticated: Sign in to continue.
+     */
+    401: Problem;
+    /**
+     * auth.forbidden: This action is not allowed for the account. auth.csrf: The request has no valid anti-forgery token.
+     */
+    403: Problem;
+    /**
+     * Any error, with the same body for every status.
+     */
+    default: Problem;
+};
+
+export type CreateError = CreateErrors[keyof CreateErrors];
+
+export type CreateResponses = {
+    /**
+     * The group is created with its invitation.
+     */
+    201: GroupResponse;
+};
+
+export type CreateResponse = CreateResponses[keyof CreateResponses];
+
+export type OwnGroupData = {
+    body?: never;
+    path: {
+        /**
+         * The short value that stands for the group in addresses.
+         */
+        id: string;
+    };
+    query?: never;
+    url: '/api/v1/groups/{id}';
+};
+
+export type OwnGroupErrors = {
+    /**
+     * auth.unauthenticated: Sign in to continue.
+     */
+    401: Problem;
+    /**
+     * auth.forbidden: This action is not allowed for the account.
+     */
+    403: Problem;
+    /**
+     * common.not-found: The requested address does not exist.
+     */
+    404: Problem;
+    /**
+     * Any error, with the same body for every status.
+     */
+    default: Problem;
+};
+
+export type OwnGroupError = OwnGroupErrors[keyof OwnGroupErrors];
+
+export type OwnGroupResponses = {
+    /**
+     * The group with its invitation and members.
+     */
+    200: GroupResponse;
+};
+
+export type OwnGroupResponse = OwnGroupResponses[keyof OwnGroupResponses];
+
+export type RenameData = {
+    body: GroupNameChangeRequest;
+    headers: {
+        /**
+         * The anti-forgery token, the value of the XSRF-TOKEN cookie that the server has given.
+         */
+        'X-XSRF-TOKEN': string;
+    };
+    path: {
+        /**
+         * The short value that stands for the group in addresses.
+         */
+        id: string;
+    };
+    query?: never;
+    url: '/api/v1/groups/{id}';
+};
+
+export type RenameErrors = {
+    /**
+     * common.bad-request: The request cannot be processed as it was sent.
+     */
+    400: Problem;
+    /**
+     * auth.unauthenticated: Sign in to continue.
+     */
+    401: Problem;
+    /**
+     * auth.forbidden: This action is not allowed for the account. auth.csrf: The request has no valid anti-forgery token.
+     */
+    403: Problem;
+    /**
+     * common.not-found: The requested address does not exist.
+     */
+    404: Problem;
+    /**
+     * Any error, with the same body for every status.
+     */
+    default: Problem;
+};
+
+export type RenameError = RenameErrors[keyof RenameErrors];
+
+export type RenameResponses = {
+    /**
+     * The group has the new name.
+     */
+    204: void;
+};
+
+export type RenameResponse = RenameResponses[keyof RenameResponses];
+
+export type RenewInvitationData = {
+    body?: never;
+    headers: {
+        /**
+         * The anti-forgery token, the value of the XSRF-TOKEN cookie that the server has given.
+         */
+        'X-XSRF-TOKEN': string;
+    };
+    path: {
+        /**
+         * The short value that stands for the group in addresses.
+         */
+        id: string;
+    };
+    query?: never;
+    url: '/api/v1/groups/{id}/invitations';
+};
+
+export type RenewInvitationErrors = {
+    /**
+     * auth.unauthenticated: Sign in to continue.
+     */
+    401: Problem;
+    /**
+     * auth.forbidden: This action is not allowed for the account. auth.csrf: The request has no valid anti-forgery token.
+     */
+    403: Problem;
+    /**
+     * common.not-found: The requested address does not exist.
+     */
+    404: Problem;
+    /**
+     * Any error, with the same body for every status.
+     */
+    default: Problem;
+};
+
+export type RenewInvitationError = RenewInvitationErrors[keyof RenewInvitationErrors];
+
+export type RenewInvitationResponses = {
+    /**
+     * The new invitation with its code and the moment it stops working.
+     */
+    201: InvitationResponse;
+};
+
+export type RenewInvitationResponse = RenewInvitationResponses[keyof RenewInvitationResponses];
+
+export type RevokeInvitationData = {
+    body?: never;
+    headers: {
+        /**
+         * The anti-forgery token, the value of the XSRF-TOKEN cookie that the server has given.
+         */
+        'X-XSRF-TOKEN': string;
+    };
+    path: {
+        /**
+         * The short value that stands for the group in addresses.
+         */
+        id: string;
+    };
+    query?: never;
+    url: '/api/v1/groups/{id}/invitations/current';
+};
+
+export type RevokeInvitationErrors = {
+    /**
+     * auth.unauthenticated: Sign in to continue.
+     */
+    401: Problem;
+    /**
+     * auth.forbidden: This action is not allowed for the account. auth.csrf: The request has no valid anti-forgery token.
+     */
+    403: Problem;
+    /**
+     * common.not-found: The requested address does not exist.
+     */
+    404: Problem;
+    /**
+     * Any error, with the same body for every status.
+     */
+    default: Problem;
+};
+
+export type RevokeInvitationError = RevokeInvitationErrors[keyof RevokeInvitationErrors];
+
+export type RevokeInvitationResponses = {
+    /**
+     * The invitation is revoked.
+     */
+    204: void;
+};
+
+export type RevokeInvitationResponse = RevokeInvitationResponses[keyof RevokeInvitationResponses];
+
+export type RemoveMemberData = {
+    body?: never;
+    headers: {
+        /**
+         * The anti-forgery token, the value of the XSRF-TOKEN cookie that the server has given.
+         */
+        'X-XSRF-TOKEN': string;
+    };
+    path: {
+        /**
+         * The short value that stands for the group in addresses.
+         */
+        id: string;
+        /**
+         * The short value of the learning link from the list of members.
+         */
+        memberId: string;
+    };
+    query?: never;
+    url: '/api/v1/groups/{id}/members/{memberId}';
+};
+
+export type RemoveMemberErrors = {
+    /**
+     * auth.unauthenticated: Sign in to continue.
+     */
+    401: Problem;
+    /**
+     * auth.forbidden: This action is not allowed for the account. auth.csrf: The request has no valid anti-forgery token.
+     */
+    403: Problem;
+    /**
+     * common.not-found: The requested address does not exist.
+     */
+    404: Problem;
+    /**
+     * Any error, with the same body for every status.
+     */
+    default: Problem;
+};
+
+export type RemoveMemberError = RemoveMemberErrors[keyof RemoveMemberErrors];
+
+export type RemoveMemberResponses = {
+    /**
+     * The learner is out of the group.
+     */
+    204: void;
+};
+
+export type RemoveMemberResponse = RemoveMemberResponses[keyof RemoveMemberResponses];
+
+export type LeaveData = {
+    body?: never;
+    headers: {
+        /**
+         * The anti-forgery token, the value of the XSRF-TOKEN cookie that the server has given.
+         */
+        'X-XSRF-TOKEN': string;
+    };
+    path: {
+        /**
+         * The short value that stands for the group in addresses.
+         */
+        id: string;
+    };
+    query?: never;
+    url: '/api/v1/groups/{id}/membership';
+};
+
+export type LeaveErrors = {
+    /**
+     * auth.unauthenticated: Sign in to continue.
+     */
+    401: Problem;
+    /**
+     * auth.forbidden: This action is not allowed for the account. auth.csrf: The request has no valid anti-forgery token.
+     */
+    403: Problem;
+    /**
+     * common.not-found: The requested address does not exist.
+     */
+    404: Problem;
+    /**
+     * Any error, with the same body for every status.
+     */
+    default: Problem;
+};
+
+export type LeaveError = LeaveErrors[keyof LeaveErrors];
+
+export type LeaveResponses = {
+    /**
+     * The user is out of the group.
+     */
+    204: void;
+};
+
+export type LeaveResponse = LeaveResponses[keyof LeaveResponses];
+
+export type PreviewData = {
+    body: InvitationPreviewRequest;
+    headers: {
+        /**
+         * The anti-forgery token, the value of the XSRF-TOKEN cookie that the server has given.
+         */
+        'X-XSRF-TOKEN': string;
+    };
+    path?: never;
+    query?: never;
+    url: '/api/v1/invitation-previews';
+};
+
+export type PreviewErrors = {
+    /**
+     * common.bad-request: The request cannot be processed as it was sent.
+     */
+    400: Problem;
+    /**
+     * auth.unauthenticated: Sign in to continue.
+     */
+    401: Problem;
+    /**
+     * auth.forbidden: This action is not allowed for the account. auth.csrf: The request has no valid anti-forgery token.
+     */
+    403: Problem;
+    /**
+     * invitation.expired: The time of the invitation has passed. invitation.revoked: The teacher has revoked the invitation. invitation.own-group: The teacher of the group cannot join it.
+     */
+    409: Problem;
+    /**
+     * auth.too-many-attempts: Too many attempts. Try again after a pause.
+     */
+    429: Problem;
+    /**
+     * Any error, with the same body for every status.
+     */
+    default: Problem;
+};
+
+export type PreviewError = PreviewErrors[keyof PreviewErrors];
+
+export type PreviewResponses = {
+    /**
+     * The group of the invitation with its teacher and language.
+     */
+    200: InvitationPreviewResponse;
+};
+
+export type PreviewResponse = PreviewResponses[keyof PreviewResponses];
 
 export type FindAllData = {
     body?: never;
@@ -118,7 +910,7 @@ export type FindAllData = {
 
 export type FindAllErrors = {
     /**
-     * Any error. The body is the same for every status.
+     * Any error, with the same body for every status.
      */
     default: Problem;
 };
@@ -127,12 +919,186 @@ export type FindAllError = FindAllErrors[keyof FindAllErrors];
 
 export type FindAllResponses = {
     /**
-     * OK
+     * The list of languages, sorted by name.
      */
     200: Array<LanguageResponse>;
 };
 
 export type FindAllResponse = FindAllResponses[keyof FindAllResponses];
+
+export type OwnLinksData = {
+    body?: never;
+    path?: never;
+    query?: never;
+    url: '/api/v1/learning-links';
+};
+
+export type OwnLinksErrors = {
+    /**
+     * auth.unauthenticated: Sign in to continue.
+     */
+    401: Problem;
+    /**
+     * auth.forbidden: This action is not allowed for the account.
+     */
+    403: Problem;
+    /**
+     * Any error, with the same body for every status.
+     */
+    default: Problem;
+};
+
+export type OwnLinksError = OwnLinksErrors[keyof OwnLinksErrors];
+
+export type OwnLinksResponses = {
+    /**
+     * The list of the open learning links of the user.
+     */
+    200: Array<LearningLinkResponse>;
+};
+
+export type OwnLinksResponse = OwnLinksResponses[keyof OwnLinksResponses];
+
+export type JoinData = {
+    body: MembershipRequest;
+    headers: {
+        /**
+         * The anti-forgery token, the value of the XSRF-TOKEN cookie that the server has given.
+         */
+        'X-XSRF-TOKEN': string;
+    };
+    path?: never;
+    query?: never;
+    url: '/api/v1/memberships';
+};
+
+export type JoinErrors = {
+    /**
+     * common.bad-request: The request cannot be processed as it was sent.
+     */
+    400: Problem;
+    /**
+     * auth.unauthenticated: Sign in to continue.
+     */
+    401: Problem;
+    /**
+     * auth.forbidden: This action is not allowed for the account. auth.csrf: The request has no valid anti-forgery token.
+     */
+    403: Problem;
+    /**
+     * invitation.expired: The time of the invitation has passed. invitation.revoked: The teacher has revoked the invitation. invitation.own-group: The teacher of the group cannot join it.
+     */
+    409: Problem;
+    /**
+     * auth.too-many-attempts: Too many attempts. Try again after a pause.
+     */
+    429: Problem;
+    /**
+     * Any error, with the same body for every status.
+     */
+    default: Problem;
+};
+
+export type JoinError = JoinErrors[keyof JoinErrors];
+
+export type JoinResponses = {
+    /**
+     * The user is in the group already.
+     */
+    200: MembershipResponse;
+    /**
+     * The user has joined the group.
+     */
+    201: MembershipResponse;
+};
+
+export type JoinResponse = JoinResponses[keyof JoinResponses];
+
+export type SendPasswordResetLetterData = {
+    body: PasswordResetLetterRequest;
+    headers: {
+        /**
+         * The anti-forgery token, the value of the XSRF-TOKEN cookie that the server has given.
+         */
+        'X-XSRF-TOKEN': string;
+    };
+    path?: never;
+    query?: never;
+    url: '/api/v1/password-reset-letters';
+};
+
+export type SendPasswordResetLetterErrors = {
+    /**
+     * common.bad-request: The request cannot be processed as it was sent.
+     */
+    400: Problem;
+    /**
+     * auth.csrf: The request has no valid anti-forgery token.
+     */
+    403: Problem;
+    /**
+     * auth.too-many-attempts: Too many attempts. Try again after a pause.
+     */
+    429: Problem;
+    /**
+     * Any error, with the same body for every status.
+     */
+    default: Problem;
+};
+
+export type SendPasswordResetLetterError = SendPasswordResetLetterErrors[keyof SendPasswordResetLetterErrors];
+
+export type SendPasswordResetLetterResponses = {
+    /**
+     * The request is taken, whether or not an account has the address.
+     */
+    204: void;
+};
+
+export type SendPasswordResetLetterResponse = SendPasswordResetLetterResponses[keyof SendPasswordResetLetterResponses];
+
+export type SetNewPasswordData = {
+    body: PasswordResetRequest;
+    headers: {
+        /**
+         * The anti-forgery token, the value of the XSRF-TOKEN cookie that the server has given.
+         */
+        'X-XSRF-TOKEN': string;
+    };
+    path?: never;
+    query?: never;
+    url: '/api/v1/password-resets';
+};
+
+export type SetNewPasswordErrors = {
+    /**
+     * common.bad-request: The request cannot be processed as it was sent.
+     */
+    400: Problem;
+    /**
+     * auth.csrf: The request has no valid anti-forgery token.
+     */
+    403: Problem;
+    /**
+     * auth.link-expired: The time of the link from the letter has passed. auth.link-used: The link from the letter was already used or a newer letter has replaced it.
+     */
+    409: Problem;
+    /**
+     * Any error, with the same body for every status.
+     */
+    default: Problem;
+};
+
+export type SetNewPasswordError = SetNewPasswordErrors[keyof SetNewPasswordErrors];
+
+export type SetNewPasswordResponses = {
+    /**
+     * The password is changed, and every session has ended.
+     */
+    204: void;
+};
+
+export type SetNewPasswordResponse = SetNewPasswordResponses[keyof SetNewPasswordResponses];
 
 export type FindCurrentData = {
     body?: never;
@@ -143,7 +1109,7 @@ export type FindCurrentData = {
 
 export type FindCurrentErrors = {
     /**
-     * Any error. The body is the same for every status.
+     * Any error, with the same body for every status.
      */
     default: Problem;
 };
@@ -152,7 +1118,7 @@ export type FindCurrentError = FindCurrentErrors[keyof FindCurrentErrors];
 
 export type FindCurrentResponses = {
     /**
-     * OK
+     * The policy version in force with its number, first day and text.
      */
     200: PolicyVersionResponse;
 };
@@ -163,7 +1129,7 @@ export type SignInData = {
     body: SignInRequest;
     headers: {
         /**
-         * The anti-forgery token: the value of the XSRF-TOKEN cookie that the server has given.
+         * The anti-forgery token, the value of the XSRF-TOKEN cookie that the server has given.
          */
         'X-XSRF-TOKEN': string;
     };
@@ -174,11 +1140,23 @@ export type SignInData = {
 
 export type SignInErrors = {
     /**
+     * common.bad-request: The request cannot be processed as it was sent.
+     */
+    400: Problem;
+    /**
+     * auth.invalid-credentials: The e-mail address or the password is wrong.
+     */
+    401: Problem;
+    /**
      * auth.csrf: The request has no valid anti-forgery token.
      */
     403: Problem;
     /**
-     * Any error. The body is the same for every status.
+     * auth.too-many-attempts: Too many attempts. Try again after a pause.
+     */
+    429: Problem;
+    /**
+     * Any error, with the same body for every status.
      */
     default: Problem;
 };
@@ -187,7 +1165,7 @@ export type SignInError = SignInErrors[keyof SignInErrors];
 
 export type SignInResponses = {
     /**
-     * Created
+     * The session has begun, and its cookie is set.
      */
     201: unknown;
 };
@@ -196,7 +1174,7 @@ export type SignOutData = {
     body?: never;
     headers: {
         /**
-         * The anti-forgery token: the value of the XSRF-TOKEN cookie that the server has given.
+         * The anti-forgery token, the value of the XSRF-TOKEN cookie that the server has given.
          */
         'X-XSRF-TOKEN': string;
     };
@@ -215,7 +1193,7 @@ export type SignOutErrors = {
      */
     403: Problem;
     /**
-     * Any error. The body is the same for every status.
+     * Any error, with the same body for every status.
      */
     default: Problem;
 };
@@ -224,7 +1202,7 @@ export type SignOutError = SignOutErrors[keyof SignOutErrors];
 
 export type SignOutResponses = {
     /**
-     * No Content
+     * The session has ended, and its cookie is cleared.
      */
     204: void;
 };
@@ -235,7 +1213,7 @@ export type RegisterData = {
     body: RegistrationRequest;
     headers: {
         /**
-         * The anti-forgery token: the value of the XSRF-TOKEN cookie that the server has given.
+         * The anti-forgery token, the value of the XSRF-TOKEN cookie that the server has given.
          */
         'X-XSRF-TOKEN': string;
     };
@@ -246,11 +1224,23 @@ export type RegisterData = {
 
 export type RegisterErrors = {
     /**
+     * common.bad-request: The request cannot be processed as it was sent.
+     */
+    400: Problem;
+    /**
      * auth.csrf: The request has no valid anti-forgery token.
      */
     403: Problem;
     /**
-     * Any error. The body is the same for every status.
+     * user.email-taken: An account with this e-mail address already exists.
+     */
+    409: Problem;
+    /**
+     * auth.too-many-attempts: Too many attempts. Try again after a pause.
+     */
+    429: Problem;
+    /**
+     * Any error, with the same body for every status.
      */
     default: Problem;
 };
@@ -259,7 +1249,7 @@ export type RegisterError = RegisterErrors[keyof RegisterErrors];
 
 export type RegisterResponses = {
     /**
-     * Created
+     * The account is created and the user is signed in.
      */
     201: unknown;
 };
@@ -281,7 +1271,7 @@ export type FindMeErrors = {
      */
     403: Problem;
     /**
-     * Any error. The body is the same for every status.
+     * Any error, with the same body for every status.
      */
     default: Problem;
 };
@@ -290,9 +1280,271 @@ export type FindMeError = FindMeErrors[keyof FindMeErrors];
 
 export type FindMeResponses = {
     /**
-     * OK
+     * The account of the signed-in user.
      */
     200: MeResponse;
 };
 
 export type FindMeResponse = FindMeResponses[keyof FindMeResponses];
+
+export type ChangeProfileData = {
+    body: ProfileChangeRequest;
+    headers: {
+        /**
+         * The anti-forgery token, the value of the XSRF-TOKEN cookie that the server has given.
+         */
+        'X-XSRF-TOKEN': string;
+    };
+    path?: never;
+    query?: never;
+    url: '/api/v1/users/me';
+};
+
+export type ChangeProfileErrors = {
+    /**
+     * common.bad-request: The request cannot be processed as it was sent.
+     */
+    400: Problem;
+    /**
+     * auth.unauthenticated: Sign in to continue.
+     */
+    401: Problem;
+    /**
+     * auth.forbidden: This action is not allowed for the account. auth.csrf: The request has no valid anti-forgery token.
+     */
+    403: Problem;
+    /**
+     * Any error, with the same body for every status.
+     */
+    default: Problem;
+};
+
+export type ChangeProfileError = ChangeProfileErrors[keyof ChangeProfileErrors];
+
+export type ChangeProfileResponses = {
+    /**
+     * The fields sent are saved.
+     */
+    204: void;
+};
+
+export type ChangeProfileResponse = ChangeProfileResponses[keyof ChangeProfileResponses];
+
+export type CorrectEmailData = {
+    body: EmailCorrectionRequest;
+    headers: {
+        /**
+         * The anti-forgery token, the value of the XSRF-TOKEN cookie that the server has given.
+         */
+        'X-XSRF-TOKEN': string;
+    };
+    path?: never;
+    query?: never;
+    url: '/api/v1/users/me/email';
+};
+
+export type CorrectEmailErrors = {
+    /**
+     * common.bad-request: The request cannot be processed as it was sent.
+     */
+    400: Problem;
+    /**
+     * auth.unauthenticated: Sign in to continue.
+     */
+    401: Problem;
+    /**
+     * auth.forbidden: This action is not allowed for the account. auth.csrf: The request has no valid anti-forgery token.
+     */
+    403: Problem;
+    /**
+     * user.email-taken: An account with this e-mail address already exists. user.email-already-confirmed: The e-mail address is already confirmed.
+     */
+    409: Problem;
+    /**
+     * auth.too-many-attempts: Too many attempts. Try again after a pause.
+     */
+    429: Problem;
+    /**
+     * Any error, with the same body for every status.
+     */
+    default: Problem;
+};
+
+export type CorrectEmailError = CorrectEmailErrors[keyof CorrectEmailErrors];
+
+export type CorrectEmailResponses = {
+    /**
+     * The new address is saved and waits for confirmation.
+     */
+    204: void;
+};
+
+export type CorrectEmailResponse = CorrectEmailResponses[keyof CorrectEmailResponses];
+
+export type StartLearningData = {
+    body?: never;
+    headers: {
+        /**
+         * The anti-forgery token, the value of the XSRF-TOKEN cookie that the server has given.
+         */
+        'X-XSRF-TOKEN': string;
+    };
+    path?: never;
+    query?: never;
+    url: '/api/v1/users/me/learning';
+};
+
+export type StartLearningErrors = {
+    /**
+     * auth.unauthenticated: Sign in to continue.
+     */
+    401: Problem;
+    /**
+     * auth.forbidden: This action is not allowed for the account. auth.csrf: The request has no valid anti-forgery token.
+     */
+    403: Problem;
+    /**
+     * Any error, with the same body for every status.
+     */
+    default: Problem;
+};
+
+export type StartLearningError = StartLearningErrors[keyof StartLearningErrors];
+
+export type StartLearningResponses = {
+    /**
+     * The user has the role of a learner.
+     */
+    204: void;
+};
+
+export type StartLearningResponse = StartLearningResponses[keyof StartLearningResponses];
+
+export type ChangePasswordData = {
+    body: PasswordChangeRequest;
+    headers: {
+        /**
+         * The anti-forgery token, the value of the XSRF-TOKEN cookie that the server has given.
+         */
+        'X-XSRF-TOKEN': string;
+    };
+    path?: never;
+    query?: never;
+    url: '/api/v1/users/me/password';
+};
+
+export type ChangePasswordErrors = {
+    /**
+     * common.bad-request: The request cannot be processed as it was sent.
+     */
+    400: Problem;
+    /**
+     * auth.unauthenticated: Sign in to continue.
+     */
+    401: Problem;
+    /**
+     * auth.forbidden: This action is not allowed for the account. auth.csrf: The request has no valid anti-forgery token.
+     */
+    403: Problem;
+    /**
+     * auth.too-many-attempts: Too many attempts. Try again after a pause.
+     */
+    429: Problem;
+    /**
+     * Any error, with the same body for every status.
+     */
+    default: Problem;
+};
+
+export type ChangePasswordError = ChangePasswordErrors[keyof ChangePasswordErrors];
+
+export type ChangePasswordResponses = {
+    /**
+     * The password is changed.
+     */
+    204: void;
+};
+
+export type ChangePasswordResponse = ChangePasswordResponses[keyof ChangePasswordResponses];
+
+export type AnswerAboutStatisticsData = {
+    body: StatisticsConsentRequest;
+    headers: {
+        /**
+         * The anti-forgery token, the value of the XSRF-TOKEN cookie that the server has given.
+         */
+        'X-XSRF-TOKEN': string;
+    };
+    path?: never;
+    query?: never;
+    url: '/api/v1/users/me/statistics-consent';
+};
+
+export type AnswerAboutStatisticsErrors = {
+    /**
+     * common.bad-request: The request cannot be processed as it was sent.
+     */
+    400: Problem;
+    /**
+     * auth.unauthenticated: Sign in to continue.
+     */
+    401: Problem;
+    /**
+     * auth.forbidden: This action is not allowed for the account. auth.csrf: The request has no valid anti-forgery token.
+     */
+    403: Problem;
+    /**
+     * Any error, with the same body for every status.
+     */
+    default: Problem;
+};
+
+export type AnswerAboutStatisticsError = AnswerAboutStatisticsErrors[keyof AnswerAboutStatisticsErrors];
+
+export type AnswerAboutStatisticsResponses = {
+    /**
+     * The answer is saved.
+     */
+    204: void;
+};
+
+export type AnswerAboutStatisticsResponse = AnswerAboutStatisticsResponses[keyof AnswerAboutStatisticsResponses];
+
+export type StartTeachingData = {
+    body?: never;
+    headers: {
+        /**
+         * The anti-forgery token, the value of the XSRF-TOKEN cookie that the server has given.
+         */
+        'X-XSRF-TOKEN': string;
+    };
+    path?: never;
+    query?: never;
+    url: '/api/v1/users/me/teaching';
+};
+
+export type StartTeachingErrors = {
+    /**
+     * auth.unauthenticated: Sign in to continue.
+     */
+    401: Problem;
+    /**
+     * auth.forbidden: This action is not allowed for the account. auth.csrf: The request has no valid anti-forgery token.
+     */
+    403: Problem;
+    /**
+     * Any error, with the same body for every status.
+     */
+    default: Problem;
+};
+
+export type StartTeachingError = StartTeachingErrors[keyof StartTeachingErrors];
+
+export type StartTeachingResponses = {
+    /**
+     * The user has the role of a teacher.
+     */
+    204: void;
+};
+
+export type StartTeachingResponse = StartTeachingResponses[keyof StartTeachingResponses];

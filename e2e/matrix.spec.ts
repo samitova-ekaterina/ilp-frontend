@@ -1,0 +1,694 @@
+import type { Locator, Page } from '@playwright/test';
+import type { MeResponse } from '../src/shared/models/api/index.ts';
+import type { LetterAction, OnceAtATime } from '../src/shared/services/actions.ts';
+import { expect, GUEST, learner, teacherAndLearner, test, withTheToken } from './app.ts';
+import { aLink, bob, type Held, heldBack } from './twoUsers.ts';
+
+// Each action that changes something against each event that may come between its press and its answer.
+// The rows are typed by the names of the actions: an action added without a row does not compile, so the build is red.
+
+type Answer = { status: number; json?: unknown; headers?: Record<string, string> };
+
+type Row = {
+  user: MeResponse | null;
+  path: string;
+  // The request of the action.
+  method: 'POST' | 'PUT' | 'PATCH' | 'DELETE';
+  api: string;
+  // From the page just opened to the button ready to be pressed: the fields filled in, or the question opened.
+  prepare?: (page: Page) => Promise<unknown>;
+  // The button of the action, also while it says that the action is on its way; an action without one goes by itself.
+  button?: (page: Page) => Locator;
+  // The user goes to another page and comes back to the place of the action.
+  leave: (page: Page) => Promise<unknown>;
+  comeBack: (page: Page) => Promise<unknown>;
+  // Come back to before the answer: how the place shows that the action is on its way, unless by the closed button.
+  onItsWay?: (page: Page) => Promise<unknown>;
+  // What the server does with an accepted action.
+  apply?: (user: MeResponse | null) => MeResponse | null;
+  // An action not sent yet: taken back when the user leaves, or sent once the network is back.
+  notSentYet: 'taken back' | 'goes';
+  done: (page: Page) => Locator;
+  refusal: Answer;
+  refused: (page: Page) => Locator;
+  // The result waits on the page of its own letter; any other is told wherever the user is by then.
+  toldOnItsPage?: true;
+  // After its answer the profile is read anew.
+  readsTheProfile?: true;
+  // Its result is of the next user too: it is the sign-in itself, or a letter, which belongs to no user.
+  ofAnyUser?: true;
+  // What another tab of the same user shows after it.
+  seenInAnotherTab?: (page: Page) => Locator;
+};
+
+const PASSWORD = 'a password of the test';
+const unconfirmed: MeResponse = { ...teacherAndLearner, emailConfirmed: false };
+
+const problem = (code: string, errors?: { field: string; code: string }[]) => ({
+  code,
+  requestId: 'prepared',
+  errors,
+});
+const refusedField = (field: string, code: string): Answer => ({
+  status: 400,
+  json: problem('common.validation', [{ field, code }]),
+});
+const NOT_DONE: Answer = { status: 409, json: problem('common.conflict') };
+const PAUSE: Answer = {
+  status: 429,
+  headers: { 'Retry-After': '60' },
+  json: problem('auth.too-many-attempts'),
+};
+
+const PAUSE_TEXT = /Too many attempts\. Try again in/;
+
+const text = (words: string | RegExp) => (page: Page) => page.getByText(words).first();
+const heading = (name: string) => (page: Page) => page.getByRole('heading', { level: 1, name });
+const inTheMenu = (name: string) => (page: Page) =>
+  page.getByRole('navigation').getByRole('link', { name, exact: true }).click();
+const theRow = (name: RegExp) => (page: Page) => page.getByRole('link', { name }).click();
+const submit = (page: Page) => page.locator('form button[type=submit]');
+const inTheWindow = (page: Page) => page.getByRole('dialog').getByRole('button').last();
+
+async function closeTheWindow(page: Page): Promise<void> {
+  const window = page.getByRole('dialog');
+  if (await window.isVisible()) {
+    await page.keyboard.press('Escape');
+    await expect(window).toBeHidden();
+  }
+}
+
+// A row of the profile with a screen of its own.
+const ofTheProfile = (row: RegExp) => ({
+  user: unconfirmed,
+  button: submit,
+  leave: inTheMenu('Profile'),
+  comeBack: theRow(row),
+  readsTheProfile: true as const,
+});
+
+// A button of the profile itself.
+const onTheProfile = {
+  user: unconfirmed,
+  path: '/profile',
+  leave: async (page: Page) => {
+    await closeTheWindow(page);
+    await inTheMenu('Lessons')(page);
+  },
+  comeBack: inTheMenu('Profile'),
+  notSentYet: 'goes' as const,
+  refusal: NOT_DONE,
+  refused: text('It did not work.'),
+};
+
+const consent = {
+  ...onTheProfile,
+  method: 'PUT' as const,
+  api: '**/api/v1/users/me/statistics-consent',
+  apply: (user: MeResponse | null) =>
+    user && { ...user, statisticsConsent: true, statisticsConsentQuestionPending: false },
+  readsTheProfile: true as const,
+};
+const theSwitchIsOn = (page: Page) =>
+  page.getByRole('switch', { name: 'Statistics', checked: true, disabled: false });
+
+const aRole = (kind: 'teaching' | 'learning') => {
+  const [has, row] = kind === 'teaching' ? ['learner', 'I teach'] : ['teacher', 'I learn'];
+  const added: Row = {
+    ...onTheProfile,
+    user: { ...unconfirmed, roles: [has] },
+    method: 'PUT',
+    api: `**/api/v1/users/me/${kind}`,
+    leave: async (page) => {
+      await closeTheWindow(page);
+      await inTheMenu(kind === 'teaching' ? 'Today' : 'Lessons')(page);
+    },
+    prepare: (page) => page.getByRole('button', { name: row }).click(),
+    button: inTheWindow,
+    onItsWay: async (page) => {
+      await page.getByRole('button', { name: row }).click();
+      await expect(inTheWindow(page)).toBeDisabled();
+      await closeTheWindow(page);
+    },
+    // Its window is closed with Cancel before the page is left.
+    notSentYet: 'taken back',
+    apply: (user) => user && { ...user, roles: ['teacher', 'learner'] },
+    done: text(kind === 'teaching' ? 'You can teach now.' : 'You can learn now.'),
+    readsTheProfile: true,
+    seenInAnotherTab: (page) => page.getByText(row).and(page.locator(':not(button, button *)')),
+  };
+  return added;
+};
+
+const ROWS: Record<OnceAtATime | LetterAction, Row | Record<string, Row>> = {
+  name: {
+    ...ofTheProfile(/^Name/),
+    path: '/profile/name',
+    method: 'PATCH',
+    api: '**/api/v1/users/me',
+    prepare: (page) => page.getByRole('textbox', { name: 'Name' }).fill('Nina'),
+    apply: (user) => user && { ...user, displayName: 'Nina' },
+    notSentYet: 'goes',
+    done: text('Name saved.'),
+    refusal: refusedField('displayName', 'size'),
+    refused: text('Name: At most 100 characters.'),
+    seenInAnotherTab: text('Nina'),
+  },
+  'time-zone': {
+    ...ofTheProfile(/^Time zone/),
+    path: '/profile/time-zone',
+    method: 'PATCH',
+    api: '**/api/v1/users/me',
+    prepare: (page) => page.getByLabel('Time zone').selectOption('Europe/Paris'),
+    apply: (user) => user && { ...user, timeZone: 'Europe/Paris' },
+    notSentYet: 'goes',
+    done: text('Time zone saved.'),
+    refusal: refusedField('timeZone', 'unknown'),
+    refused: text('Time zone: Check this field.'),
+    seenInAnotherTab: text('Europe/Paris'),
+  },
+  language: {
+    ...ofTheProfile(/^Language/),
+    path: '/profile/language',
+    method: 'PATCH',
+    api: '**/api/v1/users/me',
+    prepare: (page) => page.getByLabel('Language').selectOption('ru'),
+    apply: (user) => user && { ...user, interfaceLanguage: 'ru' },
+    notSentYet: 'goes',
+    done: text(/^(Язык сохранён|Language saved)\.$/),
+    refusal: refusedField('interfaceLanguage', 'unknown'),
+    refused: text('Language: Check this field.'),
+    seenInAnotherTab: heading('Профиль'),
+  },
+  email: {
+    ...ofTheProfile(/^E-mail/),
+    path: '/profile/email',
+    method: 'PUT',
+    api: '**/api/v1/users/me/email',
+    prepare: async (page) => {
+      await page.getByLabel('New e-mail').fill('new@example.com');
+      await page.getByLabel('Current password', { exact: true }).fill(PASSWORD);
+    },
+    apply: (user) => user && { ...user, email: 'new@example.com' },
+    notSentYet: 'taken back',
+    done: text('E-mail changed.'),
+    refusal: refusedField('currentPassword', 'incorrect'),
+    refused: text('E-mail: Current password is incorrect.'),
+    seenInAnotherTab: text('new@example.com'),
+  },
+  password: {
+    ...ofTheProfile(/^Change password/),
+    path: '/profile/password',
+    method: 'PUT',
+    api: '**/api/v1/users/me/password',
+    prepare: async (page) => {
+      await page.getByLabel('Current password', { exact: true }).fill(PASSWORD);
+      await page.getByLabel('New password', { exact: true }).fill(`${PASSWORD} anew`);
+    },
+    notSentYet: 'taken back',
+    done: text('Password changed. Other devices are signed out.'),
+    refusal: refusedField('currentPassword', 'incorrect'),
+    refused: text('Change password: Current password is incorrect.'),
+  },
+  'statistics-consent': {
+    'by the switch of the profile': {
+      ...consent,
+      button: (page) => page.getByRole('switch', { name: 'Statistics' }),
+      done: theSwitchIsOn,
+      toldOnItsPage: true,
+      seenInAnotherTab: theSwitchIsOn,
+    },
+    'by the question after 18': {
+      ...consent,
+      user: { ...unconfirmed, statisticsConsentQuestionPending: true },
+      prepare: (page) => page.getByRole('dialog').getByRole('switch').click(),
+      button: inTheWindow,
+      // Put off with Cancel, the question is not asked again: the switch of the profile waits for the same choice.
+      onItsWay: (page) => expect(page.getByRole('switch', { name: 'Statistics' })).toBeDisabled(),
+      notSentYet: 'taken back',
+      done: theSwitchIsOn,
+      toldOnItsPage: true,
+      seenInAnotherTab: theSwitchIsOn,
+    },
+  },
+  teaching: aRole('teaching'),
+  learning: aRole('learning'),
+  'leaving-a-group': {
+    ...onTheProfile,
+    path: '/profile/groups',
+    method: 'DELETE',
+    api: '**/api/v1/groups/*/membership',
+    prepare: (page) => page.getByRole('button', { name: 'Leave group' }).click(),
+    button: inTheWindow,
+    onItsWay: (page) => expect(page.getByRole('button', { name: 'Leave group' })).toBeDisabled(),
+    leave: async (page) => {
+      await closeTheWindow(page);
+      await inTheMenu('Profile')(page);
+    },
+    comeBack: theRow(/^My groups/),
+    notSentYet: 'taken back',
+    done: text('You left the group.'),
+  },
+  'confirmation-letter': {
+    ...onTheProfile,
+    method: 'POST',
+    api: '**/api/v1/email-confirmation-letters',
+    // The line under the heading stands on every page: the button is the same one there.
+    button: (page) => page.getByRole('button', { name: /^(Send again|Sending…)$/ }).first(),
+    done: text('Letter sent.'),
+  },
+  'sign-out': {
+    ...onTheProfile,
+    method: 'DELETE',
+    api: '**/api/v1/sessions/current',
+    button: (page) => page.getByRole('button', { name: 'Sign out' }),
+    apply: () => null,
+    done: heading('Sign in'),
+    ofAnyUser: true,
+  },
+  'sign-in': {
+    user: GUEST,
+    path: '/sign-in',
+    method: 'POST',
+    api: '**/api/v1/sessions',
+    prepare: async (page) => {
+      await page.getByLabel('E-mail').fill('anna@example.com');
+      await page.getByLabel('Password', { exact: true }).fill(PASSWORD);
+    },
+    button: submit,
+    leave: inTheMenu('Create account'),
+    comeBack: inTheMenu('Sign in'),
+    apply: () => learner,
+    notSentYet: 'taken back',
+    done: heading('Today'),
+    refusal: { status: 401, json: problem('auth.invalid-credentials') },
+    refused: text('Sign in: Incorrect e-mail or password.'),
+    readsTheProfile: true,
+    ofAnyUser: true,
+  },
+  registration: {
+    user: GUEST,
+    path: '/create-account',
+    method: 'POST',
+    api: '**/api/v1/users',
+    prepare: async (page) => {
+      await page.getByLabel('E-mail').fill('anna@example.com');
+      await page.getByLabel('Password', { exact: true }).fill(PASSWORD);
+      await page.getByLabel('Country').selectOption('LT');
+      await page.getByRole('button', { name: 'Next' }).click();
+      await page.getByLabel('Age', { exact: true }).selectOption('adult');
+      await page.getByLabel('Role').selectOption('learner');
+      const terms = page.getByRole('region', { name: 'Terms and policy' });
+      await terms.evaluate((element) => element.scrollTo(0, element.scrollHeight));
+      await page.getByRole('checkbox', { name: 'I agree to the Terms and policy' }).check();
+    },
+    button: submit,
+    leave: inTheMenu('Sign in'),
+    comeBack: inTheMenu('Create account'),
+    apply: () => learner,
+    notSentYet: 'taken back',
+    done: heading('Today'),
+    refusal: { status: 409, json: problem('user.email-taken') },
+    refused: text('Create account: An account with this e-mail already exists.'),
+    readsTheProfile: true,
+    ofAnyUser: true,
+  },
+  'password-reset-letter': {
+    user: GUEST,
+    path: '/forgot-password',
+    method: 'POST',
+    api: '**/api/v1/password-reset-letters',
+    prepare: (page) => page.getByLabel('E-mail').fill('anna@example.com'),
+    button: submit,
+    leave: inTheMenu('Sign in'),
+    comeBack: (page) => page.getByRole('link', { name: 'Forgot password?' }).click(),
+    notSentYet: 'taken back',
+    done: text('If an account with this e-mail exists'),
+    refusal: NOT_DONE,
+    refused: text('Forgot password: It did not work.'),
+  },
+  'password-reset': {
+    user: GUEST,
+    path: '/password-reset#of-the-letter',
+    method: 'POST',
+    api: '**/api/v1/password-resets',
+    prepare: (page) => page.getByLabel('New password', { exact: true }).fill(PASSWORD),
+    button: submit,
+    onItsWay: (page) => expect(text('Saving…')(page)).toBeVisible(),
+    leave: inTheMenu('Sign in'),
+    comeBack: (page) => page.goBack(),
+    notSentYet: 'taken back',
+    done: text('Password changed. Sign in with the new password.'),
+    refusal: refusedField('password', 'compromised'),
+    refused: text('Found among leaked passwords'),
+    toldOnItsPage: true,
+    ofAnyUser: true,
+  },
+  'email-confirmation': {
+    user: GUEST,
+    path: '/email-confirmation#of-the-letter',
+    method: 'POST',
+    api: '**/api/v1/email-confirmations',
+    onItsWay: (page) => expect(text('Checking the link…')(page)).toBeVisible(),
+    leave: inTheMenu('Sign in'),
+    comeBack: (page) => page.goBack(),
+    notSentYet: 'goes',
+    done: text('Your e-mail is confirmed.'),
+    refusal: { status: 409, json: problem('auth.link-expired') },
+    refused: text('The link has expired.'),
+    toldOnItsPage: true,
+    readsTheProfile: true,
+    ofAnyUser: true,
+  },
+};
+
+function isARow(row: Row | Record<string, Row>): row is Row {
+  return typeof row.path === 'string';
+}
+
+const rows = Object.entries(ROWS).flatMap(([action, row]) =>
+  isARow(row)
+    ? [{ name: action, row }]
+    : Object.entries(row).map(([how, one]) => ({ name: `${action} ${how}`, row: one })),
+);
+
+// The server of one row: whose session it is, the answer to the action and what holds it.
+class TheServer {
+  user: MeResponse | null;
+  sent = 0;
+  held: Held | null = null;
+  heldToken: Held | null = null;
+  heldProfile: Held | null = null;
+  profileFails = 0;
+  answer: Answer = { status: 204 };
+
+  row: Row;
+  apply: Row['apply'];
+
+  constructor(row: Row) {
+    this.row = row;
+    this.apply = row.apply;
+    this.user = row.user;
+  }
+
+  async serve(page: Page): Promise<void> {
+    await withTheToken(page);
+    await page.route('**/api/v1/languages', async (route) => {
+      if (this.heldToken !== null) {
+        await this.heldToken.done;
+        await withTheToken(page);
+      }
+      return route.fulfill({
+        json: [
+          { code: 'en', name: 'English' },
+          { code: 'ru', name: 'Russian' },
+        ],
+      });
+    });
+    await page.route('**/api/v1/learning-links', (route) =>
+      route.fulfill({ json: this.user === null ? [] : [aLink(this.user)] }),
+    );
+    await page.route('**/api/v1/users/me', async (route) => {
+      if (route.request().method() !== 'GET') {
+        return route.fallback();
+      }
+      const user = this.user;
+      const fails = this.profileFails > 0;
+      if (fails) {
+        this.profileFails -= 1;
+      }
+      await this.heldProfile?.done;
+      return route
+        .fulfill(
+          fails
+            ? { status: 503, json: problem('common.unavailable') }
+            : user === null
+              ? { status: 401, json: problem('auth.unauthenticated') }
+              : { json: user },
+        )
+        .catch(() => undefined);
+    });
+    await page.route(this.row.api, async (route) => {
+      if (route.request().method() !== this.row.method) {
+        return route.fallback();
+      }
+      this.sent += 1;
+      await this.held?.done;
+      if (this.answer.status < 300 && this.apply) {
+        this.user = this.apply(this.user);
+      }
+      return route.fulfill(this.answer);
+    });
+  }
+}
+
+const network = (page: Page, event: 'offline' | 'online') =>
+  page.evaluate((name) => window.dispatchEvent(new Event(name)), event);
+
+// What the page still had to send is sent before these two requests of its own are answered, one after the other.
+async function everythingHasGone(page: Page): Promise<void> {
+  await page.evaluate(async () => {
+    for (let request = 0; request < 2; request += 1) {
+      await fetch('/api/v1/languages').then((answer) => answer.text());
+      await new Promise((resolve) => setTimeout(resolve, 0));
+    }
+  });
+}
+
+// Opened, filled in and, unless the action goes by itself, not pressed yet. A letter is opened from another page,
+// so that the network or the token can be taken away before its action goes.
+async function open(page: Page, server: TheServer, before?: () => Promise<unknown>): Promise<void> {
+  const { row } = server;
+  await server.serve(page);
+  if (row.button === undefined) {
+    await page.goto('/sign-in');
+    await expect(heading('Sign in')(page)).toBeVisible();
+    await before?.();
+    await page.evaluate((address) => {
+      window.history.pushState({ idx: 1, key: 'letter', usr: null }, '', address);
+      window.dispatchEvent(new PopStateEvent('popstate', { state: window.history.state }));
+    }, row.path);
+    await expect(heading('E-mail confirmation')(page)).toBeVisible();
+    return;
+  }
+  await page.goto(row.path);
+  await row.prepare?.(page);
+  await expect(row.button(page)).toBeEnabled();
+  await before?.();
+}
+
+async function start(page: Page, server: TheServer, before?: () => Promise<unknown>) {
+  await open(page, server, before);
+  await server.row.button?.(page).click();
+}
+
+async function left(page: Page, { leave }: Row): Promise<void> {
+  const from = await page.getByRole('heading', { level: 1 }).innerText();
+  await leave(page);
+  await expect(page.getByRole('heading', { level: 1 })).not.toHaveText(from);
+}
+
+// The place of the action does not offer it a second time.
+async function expectOnItsWay(page: Page, { onItsWay, button }: Row): Promise<void> {
+  await (onItsWay?.(page) ?? expect(button!(page)).toBeDisabled());
+}
+
+test.describe.configure({ mode: 'parallel' });
+
+for (const { name, row } of rows) {
+  test.describe(name, () => {
+    test.use({ user: GUEST });
+
+    let server: TheServer;
+    test.beforeEach(() => {
+      server = new TheServer(row);
+    });
+
+    if (row.button !== undefined) {
+      test('pressed twice: goes once', async ({ page }) => {
+        server.held = heldBack();
+        await open(page, server);
+
+        await row.button!(page).dblclick();
+        await expect.poll(() => server.sent).toBe(1);
+        await everythingHasGone(page);
+
+        expect(server.sent).toBe(1);
+      });
+    }
+
+    for (const [what, how] of [
+      ['done', 'success'],
+      ['refused', 'refusal'],
+    ] as const) {
+      test(`left before the answer: the ${how} is told`, async ({ page }) => {
+        server.held = heldBack();
+        server.answer = what === 'done' ? server.answer : row.refusal;
+        await start(page, server);
+        await expect.poll(() => server.sent).toBe(1);
+        await left(page, row);
+
+        server.held.letGo();
+
+        const own = what === 'done' && row.toldOnItsPage;
+        if (own || (row.toldOnItsPage && row.user === GUEST)) {
+          await row.comeBack(page);
+        }
+        await expect(row[what](page)).toBeVisible();
+        expect(server.sent).toBe(1);
+      });
+    }
+
+    for (const wait of ['the network', 'the token'] as const) {
+      test(`left while it waits for ${wait}: ${row.notSentYet}`, async ({ page }) => {
+        const token = heldBack();
+        await start(page, server, async () => {
+          if (wait === 'the network') {
+            await network(page, 'offline');
+          } else {
+            await page.context().clearCookies();
+            server.heldToken = token;
+          }
+        });
+        await left(page, row);
+        expect(server.sent).toBe(0);
+
+        if (wait === 'the network') {
+          await network(page, 'online');
+        }
+        token.letGo();
+        await everythingHasGone(page);
+
+        await expect.poll(() => server.sent).toBe(row.notSentYet === 'goes' ? 1 : 0);
+      });
+    }
+
+    test('come back to before the answer: not offered again', async ({ page }) => {
+      server.held = heldBack();
+      await start(page, server);
+      await expect.poll(() => server.sent).toBe(1);
+      await left(page, row);
+
+      await row.comeBack(page);
+
+      await expectOnItsWay(page, row);
+      server.held.letGo();
+      await expect(row.done(page)).toBeVisible();
+      expect(server.sent).toBe(1);
+    });
+
+    test('left before a pause of the server: told and kept', async ({ page }) => {
+      server.held = heldBack();
+      server.answer = PAUSE;
+      await start(page, server);
+      await expect.poll(() => server.sent).toBe(1);
+      await left(page, row);
+
+      server.held.letGo();
+
+      if (row.toldOnItsPage && row.user === GUEST) {
+        await row.comeBack(page);
+      }
+      await expect(page.getByText(PAUSE_TEXT).first()).toBeVisible();
+      // The form opened again counts the same pause.
+      if (row.button === submit && !row.toldOnItsPage) {
+        await row.comeBack(page);
+        await expect(page.getByRole('main').getByText(PAUSE_TEXT)).toBeVisible();
+      }
+    });
+
+    if (row.readsTheProfile) {
+      test('done, and the profile does not come: Try again asks only for the profile', async ({
+        page,
+      }) => {
+        await start(page, server, () => {
+          server.profileFails = 3;
+          return Promise.resolve();
+        });
+
+        const again = page.getByRole('button', { name: /^(Try again|Повторить)$/ });
+        await expect(again).toBeVisible({ timeout: 15_000 });
+        await again.click();
+
+        await expect(again).toBeHidden();
+        await expect(page.getByRole('heading', { level: 1 })).toBeVisible();
+        await everythingHasGone(page);
+        expect(server.sent).toBe(1);
+        await expect(page.getByRole('dialog')).toBeHidden();
+      });
+
+      test('done, and come back to while the profile is read: not offered again', async ({
+        page,
+      }) => {
+        const profile = heldBack();
+        await start(page, server, () => {
+          server.heldProfile = profile;
+          return Promise.resolve();
+        });
+        await expect.poll(() => server.sent).toBe(1);
+        await left(page, row);
+
+        await row.comeBack(page);
+
+        // The result of a letter waits for no profile.
+        await (row.toldOnItsPage && row.user === GUEST
+          ? expect(row.done(page)).toBeVisible()
+          : expectOnItsWay(page, row));
+        await expect(page.getByText('did not keep the session')).toHaveCount(0);
+        profile.letGo();
+        await expect(row.done(page)).toBeVisible();
+        await expect(page.getByRole('dialog')).toBeHidden();
+        expect(server.sent).toBe(1);
+      });
+    }
+
+    if (!row.ofAnyUser && row.user !== GUEST) {
+      for (const how of ['success', 'refusal'] as const) {
+        test(`another user has signed in before the answer: nothing of the ${how} is shown`, async ({
+          page,
+        }) => {
+          server.held = heldBack();
+          server.answer = how === 'refusal' ? row.refusal : server.answer;
+          await start(page, server);
+          await expect.poll(() => server.sent).toBe(1);
+          const other = await page.context().newPage();
+          await other.goto('/');
+          server.user = { ...bob, emailConfirmed: false };
+          await other.evaluate(() => new BroadcastChannel('ilp.user').postMessage('user-changed'));
+          await expect(page.getByRole('dialog')).toBeHidden();
+          const answered = page.waitForResponse(row.api);
+
+          // The server has carried it out for the user who asked, not for the one signed in now.
+          server.apply = undefined;
+          // What is shown before the profile is read, and what is told after it.
+          const profile = heldBack();
+          server.heldProfile = profile;
+          server.held.letGo();
+          await answered;
+          await everythingHasGone(page);
+          await expect(row.done(page)).toHaveCount(0);
+          profile.letGo();
+          await everythingHasGone(page);
+
+          await expect(row.done(page)).toHaveCount(0);
+          await expect(row.refused(page)).toHaveCount(0);
+        });
+      }
+    }
+
+    if (row.seenInAnotherTab) {
+      const seen = row.seenInAnotherTab;
+      test('done: another tab of the user shows it', async ({ page }) => {
+        const other = await page.context().newPage();
+        await server.serve(other);
+        await other.goto('/profile');
+        await expect(heading('Profile')(other)).toBeVisible();
+
+        await start(page, server);
+
+        await expect(seen(other)).toBeVisible();
+        await expect(other.getByRole('dialog')).toBeHidden();
+      });
+    }
+  });
+}

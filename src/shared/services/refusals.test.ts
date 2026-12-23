@@ -50,10 +50,12 @@ it.each([
   expect(said).toBe(phrase);
 });
 
-it('does not promise a pause shorter than a second', () => {
-  const said = waitPhrase(0, 'en');
+it('takes a pause of no seconds for one second: the refusal still has to be seen', () => {
+  const error = new ApiError(429, problem(429, 'auth.too-many-attempts'), undefined, 0);
 
-  expect(said).toBe('in 1 second');
+  const refusal = refusalOf(error);
+
+  expect(refusal).toEqual({ code: 'auth.too-many-attempts', waitSeconds: 1 });
 });
 
 // No word of these phrases is in the files of interface texts: a new language needs no change of the code.
@@ -84,16 +86,16 @@ it.each([
   ['auth.forbidden', 'No access.', 'Нет доступа.'],
   ['auth.csrf', 'It did not work.', 'Не получилось.'],
 ])('has a text for the reason %s in English and in Russian', async (code, english, russian) => {
-  const inEnglish = refusalText({ code, waitSeconds: null }, i18n.t, 'en');
+  const inEnglish = refusalText({ code, waitSeconds: null }, i18n.t);
   await i18n.changeLanguage('ru');
-  const inRussian = refusalText({ code, waitSeconds: null }, i18n.t, 'ru');
+  const inRussian = refusalText({ code, waitSeconds: null }, i18n.t);
 
   expect(inEnglish).toBe(english);
   expect(inRussian).toBe(russian);
 });
 
 it('gives the spare text to a reason that has no text of its own', () => {
-  const text = refusalText({ code: 'material.not-found', waitSeconds: null }, i18n.t, 'en');
+  const text = refusalText({ code: 'material.not-found', waitSeconds: null }, i18n.t);
 
   expect(text).toBe('It did not work.');
 });
@@ -101,16 +103,16 @@ it('gives the spare text to a reason that has no text of its own', () => {
 it('adds the time to wait to the text of a pause', async () => {
   const refusal = { code: 'auth.too-many-attempts', waitSeconds: 58 };
 
-  const inEnglish = refusalText(refusal, i18n.t, 'en');
+  const inEnglish = refusalText(refusal, i18n.t);
   await i18n.changeLanguage('ru');
-  const inRussian = refusalText(refusal, i18n.t, 'ru');
+  const inRussian = refusalText(refusal, i18n.t);
 
   expect(inEnglish).toBe('Too many attempts. Try again in 58 seconds.');
   expect(inRussian).toBe('Слишком много попыток. Попробуйте через 58 секунд.');
 });
 
 it('adds the time to wait to the spare text when the server names no reason', () => {
-  const text = refusalText({ code: null, waitSeconds: 90 }, i18n.t, 'en');
+  const text = refusalText({ code: null, waitSeconds: 90 }, i18n.t);
 
   expect(text).toBe('It did not work. Try again in 2 minutes.');
 });

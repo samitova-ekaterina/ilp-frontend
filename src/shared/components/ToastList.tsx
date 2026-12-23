@@ -1,31 +1,54 @@
 import { X } from 'lucide-react';
+import { useLayoutEffect, useRef } from 'react';
+import { createPortal } from 'react-dom';
 import { useTranslation } from 'react-i18next';
 import { refusalText } from '../services/refusals';
 import { useToasts } from '../services/toasts';
 import styles from './ToastList.module.css';
+import { useToastHost } from '../services/toastHost';
 
-export function ToastList() {
-  const { t, i18n } = useTranslation();
-  const toasts = useToasts((state) => state.toasts);
-  const dismiss = useToasts((state) => state.dismiss);
-  // Both regions stand on the page before any message, so a screen reader announces what appears in them.
+type Shown = ReturnType<typeof useToasts.getState>['toasts'];
+
+// A message may go while its button has the focus, pressed or with the end of a pause: a user of the keyboard goes on
+// from the window or from the content of the page, not from the beginning.
+function CloseButton({ label, onClose }: { label: string; onClose: () => void }) {
+  const button = useRef<HTMLButtonElement>(null);
+  useLayoutEffect(() => {
+    const own = button.current;
+    return () => {
+      if (own !== null && own === document.activeElement) {
+        const window = own.closest('dialog');
+        (window ?? document).querySelector<HTMLElement>(window ? 'button' : 'main')?.focus();
+      }
+    };
+  }, []);
   return (
-    <section aria-label={t('toasts.label')} className={styles.list}>
+    <button
+      ref={button}
+      type="button"
+      aria-label={label}
+      className={styles.close}
+      onClick={onClose}
+    >
+      <X aria-hidden className={styles.closeIcon} />
+    </button>
+  );
+}
+
+function Regions({ toasts }: { toasts: Shown }) {
+  const { t } = useTranslation();
+  const dismiss = useToasts((state) => state.dismiss);
+  return (
+    <>
       <div role="alert" className={styles.region}>
         {toasts.map((toast) =>
           toast.kind === 'error' ? (
             <div key={toast.id} className={`${styles.toast} ${styles.error}`}>
               <p className={styles.text}>
-                {toast.refusal ? refusalText(toast.refusal, t, i18n.language) : t(toast.message)}
+                {toast.text?.() ??
+                  (toast.refusal ? refusalText(toast.refusal, t) : t(toast.message))}
               </p>
-              <button
-                type="button"
-                aria-label={t('toasts.close')}
-                className={styles.close}
-                onClick={() => dismiss(toast.id)}
-              >
-                <X aria-hidden className={styles.closeIcon} />
-              </button>
+              <CloseButton label={t('toasts.close')} onClose={() => dismiss(toast.id)} />
             </div>
           ) : null,
         )}
@@ -39,6 +62,31 @@ export function ToastList() {
           ) : null,
         )}
       </div>
-    </section>
+    </>
+  );
+}
+
+export function ToastList() {
+  const { t } = useTranslation();
+  const toasts = useToasts((state) => state.toasts);
+  const { host, opening } = useToastHost();
+  // A message of an action of the open window stands in it; any other message waits on the page behind it.
+  const ofTheWindow = opening === null ? [] : toasts.filter((toast) => toast.window === opening);
+  const ofThePage = toasts.filter((toast) => !ofTheWindow.includes(toast));
+  // Both regions stand on the page before any message, so a screen reader announces what appears in them.
+  return (
+    <>
+      <section aria-label={t('toasts.label')} className={styles.list}>
+        <Regions toasts={ofThePage} />
+      </section>
+      {host === null
+        ? null
+        : createPortal(
+            <div className={styles.list}>
+              <Regions toasts={ofTheWindow} />
+            </div>,
+            host,
+          )}
+    </>
   );
 }

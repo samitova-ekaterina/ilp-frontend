@@ -1,6 +1,7 @@
 import type { LucideIcon } from 'lucide-react';
-import { Book, Calendar, ChartNoAxesColumn, UserRound, UsersRound } from 'lucide-react';
+import { Calendar, ChartNoAxesColumn, UserRound, UsersRound } from 'lucide-react';
 import { type Role, ROLES } from '../shared/models/role';
+import { isUnder } from '../shared/services/thePage';
 
 export type Section = {
   path: string;
@@ -10,14 +11,14 @@ export type Section = {
 
 const lessons: Section = { path: '/lessons', title: 'menu.lessons', icon: Calendar };
 const students: Section = { path: '/students', title: 'menu.students', icon: UsersRound };
-const library: Section = { path: '/library', title: 'menu.library', icon: Book };
 const today: Section = { path: '/today', title: 'menu.today', icon: Calendar };
 const level: Section = { path: '/level', title: 'menu.level', icon: ChartNoAxesColumn };
 const profile: Section = { path: '/profile', title: 'menu.profile', icon: UserRound };
 
+// Only the sections that work: the branch of each other section adds it here with its pages.
 export const MENU: Record<Role, readonly Section[]> = {
-  teacher: [lessons, students, library, profile],
-  learner: [today, library, level, profile],
+  teacher: [lessons, profile],
+  learner: [today, profile],
 };
 
 const OWN_SECTIONS: Record<Role, readonly Section[]> = {
@@ -26,11 +27,16 @@ const OWN_SECTIONS: Record<Role, readonly Section[]> = {
 };
 
 function isInside(pathname: string, section: Section): boolean {
-  return pathname === section.path || pathname.startsWith(`${section.path}/`);
+  return isUnder(pathname, section.path);
 }
 
 export function roleOfPath(pathname: string): Role | null {
   return (
     ROLES.find((role) => OWN_SECTIONS[role].some((section) => isInside(pathname, section))) ?? null
   );
+}
+
+// The section of the menu of the role that the page belongs to, if the menu has one.
+export function sectionOf(pathname: string, role: Role): Section | undefined {
+  return MENU[role].find((section) => isInside(pathname, section));
 }

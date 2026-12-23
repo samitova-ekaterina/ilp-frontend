@@ -1,11 +1,19 @@
 import type { MeResponse } from '../shared/models/api';
 import type { Role } from '../shared/models/role';
+import { currentRoleOf, HOME_OF_ROLE, type RoleMemory } from '../shared/services/currentRole';
 import { rolesOf } from '../shared/services/me';
+import { RETURN_PARAMETER } from '../shared/services/returnAddress';
+import { SIGN_IN_PATH } from '../shared/services/session';
+import { MENU } from './sections';
 
-export const SIGN_IN_PATH = '/sign-in';
-export const RETURN_PARAMETER = 'from';
+export { SIGN_IN_PATH };
+export {
+  EMAIL_CONFIRMATION_PATH,
+  FORGOT_PASSWORD_PATH,
+  PASSWORD_RESET_PATH,
+} from '../features/auth/paths';
+export const CREATE_ACCOUNT_PATH = '/create-account';
 
-const HOME: Record<Role, string> = { teacher: '/lessons', learner: '/today' };
 const HOME_WITHOUT_A_ROLE = '/profile';
 
 export type OpenedPage = {
@@ -13,12 +21,20 @@ export type OpenedPage = {
   search: string;
   hash: string;
   forGuest: boolean;
+  forEveryone: boolean;
   role: Role | null;
 };
 
-export function homeOf(person: MeResponse): string {
-  const [role] = rolesOf(person);
-  return role === undefined ? HOME_WITHOUT_A_ROLE : HOME[role];
+// A user with both roles comes back to the section of the last time, if the menu of the current role has it.
+export function homeOf(user: MeResponse, memory: RoleMemory): string {
+  const role = currentRoleOf(user, memory.role);
+  if (role === null) {
+    return HOME_WITHOUT_A_ROLE;
+  }
+  const remembered = MENU[role].find((section) => section.path === memory.section);
+  return remembered !== undefined && rolesOf(user).length > 1
+    ? remembered.path
+    : HOME_OF_ROLE[role];
 }
 
 // The address is judged as the browser reads it: only an address inside the application is taken.
@@ -42,13 +58,20 @@ function signInFrom(page: OpenedPage): string {
   return `${SIGN_IN_PATH}?${new URLSearchParams({ [RETURN_PARAMETER]: address })}`;
 }
 
-// The one place that decides who may see a page. Null: the page is shown; an address: the person is sent there.
-export function redirectFor(person: MeResponse | null, page: OpenedPage): string | null {
-  if (person === null) {
+// The one place that decides who may see a page. Null: the page is shown; an address: the user is sent there.
+export function redirectFor(
+  user: MeResponse | null,
+  page: OpenedPage,
+  memory: RoleMemory,
+): string | null {
+  if (page.forEveryone) {
+    return null;
+  }
+  if (user === null) {
     return page.forGuest ? null : signInFrom(page);
   }
   if (page.forGuest) {
-    return addressToReturnTo(page.search) ?? homeOf(person);
+    return addressToReturnTo(page.search) ?? homeOf(user, memory);
   }
-  return page.role !== null && !rolesOf(person).includes(page.role) ? homeOf(person) : null;
+  return page.role !== null && !rolesOf(user).includes(page.role) ? homeOf(user, memory) : null;
 }

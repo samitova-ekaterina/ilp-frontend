@@ -91,3 +91,32 @@ it('keeps a button inside the field', () => {
 
   expect(screen.getByRole('button', { name: 'Show password' })).toBeVisible();
 });
+
+it('is marked invalid by a line under another field that is about it too, as a refused sign-in', () => {
+  render(
+    <>
+      <TextField label="E-mail" markedBy="refusal" />
+      <p id="refusal">Incorrect e-mail or password.</p>
+    </>,
+  );
+
+  const input = screen.getByRole('textbox', { name: 'E-mail' });
+
+  expect(input).toHaveAttribute('aria-invalid', 'true');
+  expect(input).toHaveAccessibleDescription('Incorrect e-mail or password.');
+});
+
+it('is described by its own error and by the line about it', () => {
+  render(
+    <>
+      <TextField label="E-mail" error="Enter an e-mail address" markedBy="refusal" />
+      <p id="refusal">Incorrect e-mail or password.</p>
+    </>,
+  );
+
+  const input = screen.getByRole('textbox', { name: 'E-mail' });
+
+  expect(input).toHaveAccessibleDescription(
+    'Enter an e-mail address Incorrect e-mail or password.',
+  );
+});

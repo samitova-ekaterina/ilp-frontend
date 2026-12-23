@@ -7,6 +7,7 @@
             "type" : "string"
           },
           "consentAge" : {
+            "description" : "The age in years from which a user of this country may register.",
             "format" : "int32",
             "type" : "integer"
           },
@@ -15,6 +16,160 @@
           }
         },
         "required" : [ "code", "consentAge", "name" ],
+        "type" : "object"
+      },
+      "EmailConfirmationRequest" : {
+        "properties" : {
+          "value" : {
+            "description" : "The value from the link in the letter, and an unknown value is refused with the reason unknown.",
+            "maxLength" : 100,
+            "minLength" : 0,
+            "type" : "string"
+          }
+        },
+        "required" : [ "value" ],
+        "type" : "object"
+      },
+      "EmailCorrectionRequest" : {
+        "properties" : {
+          "currentPassword" : {
+            "description" : "A wrong current password is refused with the reason incorrect.",
+            "minLength" : 1,
+            "type" : "string"
+          },
+          "email" : {
+            "format" : "email",
+            "maxLength" : 254,
+            "minLength" : 0,
+            "type" : "string"
+          }
+        },
+        "required" : [ "currentPassword", "email" ],
+        "type" : "object"
+      },
+      "GroupCreationRequest" : {
+        "properties" : {
+          "displayName" : {
+            "description" : "The teacher's name learners see, needed while the account has no name, not blank and at most 100 characters.",
+            "type" : "string"
+          },
+          "name" : {
+            "description" : "Not blank and at most 100 characters.",
+            "type" : "string"
+          },
+          "studyLanguage" : {
+            "description" : "The code of a language from the list of languages.",
+            "type" : "string"
+          }
+        },
+        "type" : "object"
+      },
+      "GroupInListResponse" : {
+        "properties" : {
+          "id" : {
+            "description" : "The short value that stands for the group in addresses.",
+            "type" : "string"
+          },
+          "memberCount" : {
+            "description" : "How many learners are in the group now.",
+            "format" : "int64",
+            "type" : "integer"
+          },
+          "name" : {
+            "type" : "string"
+          },
+          "studyLanguage" : {
+            "description" : "The code of a language from the list of languages.",
+            "type" : "string"
+          }
+        },
+        "required" : [ "id", "memberCount", "name", "studyLanguage" ],
+        "type" : "object"
+      },
+      "GroupNameChangeRequest" : {
+        "properties" : {
+          "name" : {
+            "description" : "Not blank and at most 100 characters.",
+            "type" : "string"
+          }
+        },
+        "type" : "object"
+      },
+      "GroupResponse" : {
+        "properties" : {
+          "createdAt" : {
+            "description" : "The moment of creation, in UTC.",
+            "format" : "date-time",
+            "type" : "string"
+          },
+          "id" : {
+            "description" : "The short value that stands for the group in addresses.",
+            "type" : "string"
+          },
+          "invitation" : {
+            "anyOf" : [ {
+              "$ref" : "#/components/schemas/InvitationResponse"
+            }, {
+              "type" : "null"
+            } ],
+            "description" : "The invitation that is not revoked, also one whose time has passed, or null when it is revoked."
+          },
+          "members" : {
+            "description" : "The learners in the group now, by the time they joined.",
+            "items" : {
+              "$ref" : "#/components/schemas/MemberResponse"
+            },
+            "type" : "array"
+          },
+          "name" : {
+            "type" : "string"
+          },
+          "studyLanguage" : {
+            "description" : "The code of a language from the list of languages.",
+            "type" : "string"
+          }
+        },
+        "required" : [ "createdAt", "id", "invitation", "members", "name", "studyLanguage" ],
+        "type" : "object"
+      },
+      "InvitationPreviewRequest" : {
+        "properties" : {
+          "code" : {
+            "description" : "Eight characters, read without spaces and hyphens and in capitals, and an unknown code is refused with the reason unknown.",
+            "type" : "string"
+          }
+        },
+        "type" : "object"
+      },
+      "InvitationPreviewResponse" : {
+        "properties" : {
+          "groupName" : {
+            "type" : "string"
+          },
+          "studyLanguage" : {
+            "description" : "The code of a language from the list of languages.",
+            "type" : "string"
+          },
+          "teacherName" : {
+            "type" : "string"
+          }
+        },
+        "required" : [ "groupName", "studyLanguage", "teacherName" ],
+        "type" : "object"
+      },
+      "InvitationResponse" : {
+        "properties" : {
+          "code" : {
+            "description" : "Eight characters, without the hyphen the screen shows in the middle.",
+            "type" : "string"
+          },
+          "validUntil" : {
+            "description" : "The moment the code stops working, in UTC.",
+            "format" : "date-time",
+            "type" : "string"
+          }
+        },
+        "required" : [ "code", "validUntil" ],
         "type" : "object"
       },
       "LanguageResponse" : {
@@ -29,10 +184,61 @@
         "required" : [ "code", "name" ],
         "type" : "object"
       },
+      "LearningLinkResponse" : {
+        "properties" : {
+          "groups" : {
+            "description" : "The groups the link is in now, by the time of joining.",
+            "items" : {
+              "$ref" : "#/components/schemas/LinkGroupResponse"
+            },
+            "type" : "array"
+          },
+          "id" : {
+            "description" : "The short value that stands for the learning link in addresses.",
+            "type" : "string"
+          },
+          "kind" : {
+            "description" : "with_teacher or self_directed.",
+            "type" : "string"
+          },
+          "startedAt" : {
+            "description" : "The moment the link began, in UTC.",
+            "format" : "date-time",
+            "type" : "string"
+          },
+          "studyLanguage" : {
+            "description" : "The code of a language from the list of languages.",
+            "type" : "string"
+          },
+          "teacherName" : {
+            "description" : "Null for a self_directed link.",
+            "type" : [ "string", "null" ]
+          }
+        },
+        "required" : [ "groups", "id", "kind", "startedAt", "studyLanguage", "teacherName" ],
+        "type" : "object"
+      },
+      "LinkGroupResponse" : {
+        "properties" : {
+          "id" : {
+            "description" : "The short value that stands for the group in addresses.",
+            "type" : "string"
+          },
+          "name" : {
+            "type" : "string"
+          }
+        },
+        "required" : [ "id", "name" ],
+        "type" : "object"
+      },
       "MeResponse" : {
         "properties" : {
+          "ageGroup" : {
+            "description" : "14-17 or adult, and a user who has come of age becomes adult at the next sign-in.",
+            "type" : "string"
+          },
           "displayName" : {
-            "description" : "Null until the person has entered a name.",
+            "description" : "Null until the user has entered a name.",
             "type" : [ "string", "null" ]
           },
           "email" : {
@@ -42,27 +248,133 @@
             "type" : "boolean"
           },
           "interfaceLanguage" : {
+            "description" : "The code of a language from the list of languages.",
             "type" : "string"
           },
           "roles" : {
+            "description" : "The words learner and teacher.",
             "items" : {
               "type" : "string"
             },
             "type" : "array"
           },
+          "statisticsConsent" : {
+            "description" : "Whether the consent to statistics is in force now.",
+            "type" : "boolean"
+          },
           "statisticsConsentQuestionPending" : {
+            "description" : "True when the user has come of age and is asked about the consent to statistics anew.",
             "type" : "boolean"
           },
           "timeZone" : {
+            "description" : "The name of a time zone, such as Europe/Vilnius.",
             "type" : "string"
           }
         },
-        "required" : [ "displayName", "email", "emailConfirmed", "interfaceLanguage", "roles", "statisticsConsentQuestionPending", "timeZone" ],
+        "required" : [ "ageGroup", "displayName", "email", "emailConfirmed", "interfaceLanguage", "roles", "statisticsConsent", "statisticsConsentQuestionPending", "timeZone" ],
+        "type" : "object"
+      },
+      "MemberResponse" : {
+        "properties" : {
+          "displayName" : {
+            "description" : "Null while the learner has no name.",
+            "type" : [ "string", "null" ]
+          },
+          "id" : {
+            "description" : "The short value of the learning link, which names the member in the address of removal.",
+            "type" : "string"
+          },
+          "joinedAt" : {
+            "description" : "The moment of joining, in UTC.",
+            "format" : "date-time",
+            "type" : "string"
+          }
+        },
+        "required" : [ "displayName", "id", "joinedAt" ],
+        "type" : "object"
+      },
+      "MembershipRequest" : {
+        "properties" : {
+          "code" : {
+            "description" : "Eight characters, read without spaces and hyphens and in capitals, and an unknown code is refused with the reason unknown.",
+            "type" : "string"
+          },
+          "displayName" : {
+            "description" : "The name the teacher sees, needed while the account has no name, not blank and at most 100 characters.",
+            "type" : "string"
+          }
+        },
+        "type" : "object"
+      },
+      "MembershipResponse" : {
+        "properties" : {
+          "groupId" : {
+            "description" : "The short value that stands for the group in addresses.",
+            "type" : "string"
+          },
+          "groupName" : {
+            "type" : "string"
+          },
+          "learningLinkId" : {
+            "description" : "The short value that stands for the learning link in addresses.",
+            "type" : "string"
+          },
+          "teacherName" : {
+            "type" : "string"
+          }
+        },
+        "required" : [ "groupId", "groupName", "learningLinkId", "teacherName" ],
+        "type" : "object"
+      },
+      "PasswordChangeRequest" : {
+        "properties" : {
+          "currentPassword" : {
+            "description" : "A wrong current password is refused with the reason incorrect.",
+            "minLength" : 1,
+            "type" : "string"
+          },
+          "password" : {
+            "description" : "From 15 to 128 characters, and a password from known leaks is refused.",
+            "minLength" : 1,
+            "type" : "string"
+          }
+        },
+        "required" : [ "currentPassword", "password" ],
+        "type" : "object"
+      },
+      "PasswordResetLetterRequest" : {
+        "properties" : {
+          "email" : {
+            "format" : "email",
+            "maxLength" : 254,
+            "minLength" : 0,
+            "type" : "string"
+          }
+        },
+        "required" : [ "email" ],
+        "type" : "object"
+      },
+      "PasswordResetRequest" : {
+        "properties" : {
+          "password" : {
+            "description" : "From 15 to 128 characters, and a password from known leaks is refused.",
+            "minLength" : 1,
+            "type" : "string"
+          },
+          "value" : {
+            "description" : "The value from the link in the letter, and an unknown value is refused with the reason unknown.",
+            "maxLength" : 100,
+            "minLength" : 0,
+            "type" : "string"
+          }
+        },
+        "required" : [ "password", "value" ],
         "type" : "object"
       },
       "PolicyVersionResponse" : {
         "properties" : {
           "effectiveFrom" : {
+            "description" : "The first day in force, by UTC.",
             "format" : "date",
             "type" : "string"
           },
@@ -70,6 +382,7 @@
             "type" : "string"
           },
           "versionNumber" : {
+            "description" : "Sent at registration as acceptedPolicyVersion.",
             "type" : "string"
           }
         },
@@ -86,7 +399,7 @@
             "type" : "string"
           },
           "errors" : {
-            "description" : "Only when the input is invalid: what to correct.",
+            "description" : "What to correct, only when the input is invalid.",
             "items" : {
               "properties" : {
                 "code" : {
@@ -121,25 +434,47 @@
         "required" : [ "code", "detail", "requestId", "status", "title" ],
         "type" : "object"
       },
+      "ProfileChangeRequest" : {
+        "properties" : {
+          "displayName" : {
+            "description" : "The name other users see, not blank and at most 100 characters.",
+            "type" : "string"
+          },
+          "interfaceLanguage" : {
+            "description" : "The code of a language from the list of languages.",
+            "type" : "string"
+          },
+          "timeZone" : {
+            "description" : "The name of a time zone, such as Europe/Vilnius.",
+            "type" : "string"
+          }
+        },
+        "type" : "object"
+      },
       "RegistrationRequest" : {
         "properties" : {
           "acceptedPolicyVersion" : {
+            "description" : "The number of the policy version in force, and an outdated number is refused.",
             "minLength" : 1,
             "type" : "string"
           },
           "ageGroup" : {
+            "description" : "14-17 or adult, and the value below-consent-age is refused with a reason of the same name.",
             "minLength" : 1,
             "type" : "string"
           },
           "birthMonth" : {
+            "description" : "Needed only for the group 14-17 and not read for adults.",
             "format" : "int32",
             "type" : "integer"
           },
           "birthYear" : {
+            "description" : "Needed only for the group 14-17 and not read for adults.",
             "format" : "int32",
             "type" : "integer"
           },
           "countryCode" : {
+            "description" : "The code of a country from the list of countries.",
             "minLength" : 1,
             "type" : "string"
           },
@@ -150,14 +485,17 @@
             "type" : "string"
           },
           "interfaceLanguage" : {
+            "description" : "The code of a language from the list of languages.",
             "minLength" : 1,
             "type" : "string"
           },
           "password" : {
+            "description" : "From 15 to 128 characters, and a password from known leaks is refused.",
             "minLength" : 1,
             "type" : "string"
           },
           "role" : {
+            "description" : "learner or teacher, and a user from the group 14-17 does not register as a teacher.",
             "minLength" : 1,
             "type" : "string"
           },
@@ -165,6 +503,7 @@
             "type" : "boolean"
           },
           "timeZone" : {
+            "description" : "The name of a time zone, such as Europe/Vilnius, and an offset such as +02:00 is not accepted.",
             "minLength" : 1,
             "type" : "string"
           }
@@ -179,17 +518,28 @@
             "type" : "string"
           },
           "password" : {
+            "description" : "A password longer than 128 characters is refused with the reason size.",
             "minLength" : 1,
             "type" : "string"
           }
         },
         "required" : [ "email", "password" ],
         "type" : "object"
+      },
+      "StatisticsConsentRequest" : {
+        "properties" : {
+          "given" : {
+            "description" : "true gives the consent, false withdraws it.",
+            "type" : "boolean"
+          }
+        },
+        "required" : [ "given" ],
+        "type" : "object"
       }
     }
   },
   "info" : {
-    "description" : "Interactive learning from PDF materials: exercises and adaptive spaced repetition.",
+    "description" : "Interactive learning from PDF materials, with exercises and adaptive spaced repetition.",
     "title" : "ILP API",
     "version" : "v1"
   },
@@ -197,6 +547,7 @@
   "paths" : {
     "/api/v1/countries" : {
       "get" : {
+        "description" : "Returns the countries to choose from at registration.",
         "operationId" : "findAllCountries",
         "responses" : {
           "200" : {
@@ -210,10 +561,10 @@
                 }
               }
             },
-            "description" : "OK",
+            "description" : "The list of countries, sorted by name.",
             "headers" : {
               "X-Request-Id" : {
-                "description" : "The number the server gave to this request. The log lines of the request carry it too.",
+                "description" : "The number the server gave to this request.",
                 "required" : true,
                 "schema" : {
                   "type" : "string"
@@ -229,10 +580,10 @@
                 }
               }
             },
-            "description" : "Any error. The body is the same for every status.",
+            "description" : "Any error, with the same body for every status.",
             "headers" : {
               "X-Request-Id" : {
-                "description" : "The number the server gave to this request. The log lines of the request carry it too.",
+                "description" : "The number the server gave to this request.",
                 "required" : true,
                 "schema" : {
                   "type" : "string"
@@ -241,11 +592,1374 @@
             }
           }
         },
-        "tags" : [ "country-controller" ]
+        "summary" : "List the countries",
+        "tags" : [ "Countries" ]
+      }
+    },
+    "/api/v1/email-confirmation-letters" : {
+      "post" : {
+        "description" : "Sends a new confirmation letter to the signed-in user whose address is not confirmed. The earlier links stop working.",
+        "operationId" : "sendConfirmationLetterAgain",
+        "parameters" : [ {
+          "description" : "The anti-forgery token, the value of the XSRF-TOKEN cookie that the server has given.",
+          "in" : "header",
+          "name" : "X-XSRF-TOKEN",
+          "required" : true,
+          "schema" : {
+            "type" : "string"
+          }
+        } ],
+        "responses" : {
+          "204" : {
+            "description" : "A new letter is on its way.",
+            "headers" : {
+              "X-Request-Id" : {
+                "description" : "The number the server gave to this request.",
+                "required" : true,
+                "schema" : {
+                  "type" : "string"
+                }
+              }
+            }
+          },
+          "401" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "auth.unauthenticated: Sign in to continue.",
+            "headers" : {
+              "X-Request-Id" : {
+                "description" : "The number the server gave to this request.",
+                "required" : true,
+                "schema" : {
+                  "type" : "string"
+                }
+              }
+            }
+          },
+          "403" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "auth.forbidden: This action is not allowed for the account. auth.csrf: The request has no valid anti-forgery token.",
+            "headers" : {
+              "X-Request-Id" : {
+                "description" : "The number the server gave to this request.",
+                "required" : true,
+                "schema" : {
+                  "type" : "string"
+                }
+              }
+            }
+          },
+          "409" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "user.email-already-confirmed: The e-mail address is already confirmed.",
+            "headers" : {
+              "X-Request-Id" : {
+                "description" : "The number the server gave to this request.",
+                "required" : true,
+                "schema" : {
+                  "type" : "string"
+                }
+              }
+            }
+          },
+          "429" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "auth.too-many-attempts: Too many attempts. Try again after a pause.",
+            "headers" : {
+              "Retry-After" : {
+                "description" : "The number of whole seconds to wait before the next attempt.",
+                "required" : true,
+                "schema" : {
+                  "type" : "integer"
+                }
+              },
+              "X-Request-Id" : {
+                "description" : "The number the server gave to this request.",
+                "required" : true,
+                "schema" : {
+                  "type" : "string"
+                }
+              }
+            }
+          },
+          "default" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "Any error, with the same body for every status.",
+            "headers" : {
+              "X-Request-Id" : {
+                "description" : "The number the server gave to this request.",
+                "required" : true,
+                "schema" : {
+                  "type" : "string"
+                }
+              }
+            }
+          }
+        },
+        "summary" : "Send the confirmation letter again",
+        "tags" : [ "E-mail confirmation" ]
+      }
+    },
+    "/api/v1/email-confirmations" : {
+      "post" : {
+        "description" : "Confirms the address of the account by the value from the link in the letter. A link works once. No sign-in is needed.",
+        "operationId" : "confirmEmail",
+        "parameters" : [ {
+          "description" : "The anti-forgery token, the value of the XSRF-TOKEN cookie that the server has given.",
+          "in" : "header",
+          "name" : "X-XSRF-TOKEN",
+          "required" : true,
+          "schema" : {
+            "type" : "string"
+          }
+        } ],
+        "requestBody" : {
+          "content" : {
+            "application/json" : {
+              "schema" : {
+                "$ref" : "#/components/schemas/EmailConfirmationRequest"
+              }
+            }
+          },
+          "required" : true
+        },
+        "responses" : {
+          "204" : {
+            "description" : "The address is confirmed.",
+            "headers" : {
+              "X-Request-Id" : {
+                "description" : "The number the server gave to this request.",
+                "required" : true,
+                "schema" : {
+                  "type" : "string"
+                }
+              }
+            }
+          },
+          "400" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "common.bad-request: The request cannot be processed as it was sent.",
+            "headers" : {
+              "X-Request-Id" : {
+                "description" : "The number the server gave to this request.",
+                "required" : true,
+                "schema" : {
+                  "type" : "string"
+                }
+              }
+            }
+          },
+          "403" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "auth.csrf: The request has no valid anti-forgery token.",
+            "headers" : {
+              "X-Request-Id" : {
+                "description" : "The number the server gave to this request.",
+                "required" : true,
+                "schema" : {
+                  "type" : "string"
+                }
+              }
+            }
+          },
+          "409" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "auth.link-expired: The time of the link from the letter has passed. auth.link-used: The link from the letter was already used or a newer letter has replaced it.",
+            "headers" : {
+              "X-Request-Id" : {
+                "description" : "The number the server gave to this request.",
+                "required" : true,
+                "schema" : {
+                  "type" : "string"
+                }
+              }
+            }
+          },
+          "default" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "Any error, with the same body for every status.",
+            "headers" : {
+              "X-Request-Id" : {
+                "description" : "The number the server gave to this request.",
+                "required" : true,
+                "schema" : {
+                  "type" : "string"
+                }
+              }
+            }
+          }
+        },
+        "summary" : "Confirm the e-mail address",
+        "tags" : [ "E-mail confirmation" ]
+      }
+    },
+    "/api/v1/groups" : {
+      "get" : {
+        "description" : "Returns the groups of the signed-in teacher, the oldest first, all in one answer without pages. Only teachers may use it.",
+        "operationId" : "ownGroups",
+        "responses" : {
+          "200" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "items" : {
+                    "$ref" : "#/components/schemas/GroupInListResponse"
+                  },
+                  "type" : "array"
+                }
+              }
+            },
+            "description" : "The list of the teacher's groups.",
+            "headers" : {
+              "X-Request-Id" : {
+                "description" : "The number the server gave to this request.",
+                "required" : true,
+                "schema" : {
+                  "type" : "string"
+                }
+              }
+            }
+          },
+          "401" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "auth.unauthenticated: Sign in to continue.",
+            "headers" : {
+              "X-Request-Id" : {
+                "description" : "The number the server gave to this request.",
+                "required" : true,
+                "schema" : {
+                  "type" : "string"
+                }
+              }
+            }
+          },
+          "403" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "auth.forbidden: This action is not allowed for the account.",
+            "headers" : {
+              "X-Request-Id" : {
+                "description" : "The number the server gave to this request.",
+                "required" : true,
+                "schema" : {
+                  "type" : "string"
+                }
+              }
+            }
+          },
+          "default" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "Any error, with the same body for every status.",
+            "headers" : {
+              "X-Request-Id" : {
+                "description" : "The number the server gave to this request.",
+                "required" : true,
+                "schema" : {
+                  "type" : "string"
+                }
+              }
+            }
+          }
+        },
+        "summary" : "Show my groups",
+        "tags" : [ "Groups" ]
+      },
+      "post" : {
+        "description" : "Creates a group of the signed-in teacher with its first invitation. The invitation works for the time set on the server. A name sent in the form is saved to the account. Only teachers may use it.",
+        "operationId" : "create",
+        "parameters" : [ {
+          "description" : "The anti-forgery token, the value of the XSRF-TOKEN cookie that the server has given.",
+          "in" : "header",
+          "name" : "X-XSRF-TOKEN",
+          "required" : true,
+          "schema" : {
+            "type" : "string"
+          }
+        } ],
+        "requestBody" : {
+          "content" : {
+            "application/json" : {
+              "schema" : {
+                "$ref" : "#/components/schemas/GroupCreationRequest"
+              }
+            }
+          },
+          "required" : true
+        },
+        "responses" : {
+          "201" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/GroupResponse"
+                }
+              }
+            },
+            "description" : "The group is created with its invitation.",
+            "headers" : {
+              "X-Request-Id" : {
+                "description" : "The number the server gave to this request.",
+                "required" : true,
+                "schema" : {
+                  "type" : "string"
+                }
+              }
+            }
+          },
+          "400" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "common.bad-request: The request cannot be processed as it was sent.",
+            "headers" : {
+              "X-Request-Id" : {
+                "description" : "The number the server gave to this request.",
+                "required" : true,
+                "schema" : {
+                  "type" : "string"
+                }
+              }
+            }
+          },
+          "401" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "auth.unauthenticated: Sign in to continue.",
+            "headers" : {
+              "X-Request-Id" : {
+                "description" : "The number the server gave to this request.",
+                "required" : true,
+                "schema" : {
+                  "type" : "string"
+                }
+              }
+            }
+          },
+          "403" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "auth.forbidden: This action is not allowed for the account. auth.csrf: The request has no valid anti-forgery token.",
+            "headers" : {
+              "X-Request-Id" : {
+                "description" : "The number the server gave to this request.",
+                "required" : true,
+                "schema" : {
+                  "type" : "string"
+                }
+              }
+            }
+          },
+          "default" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "Any error, with the same body for every status.",
+            "headers" : {
+              "X-Request-Id" : {
+                "description" : "The number the server gave to this request.",
+                "required" : true,
+                "schema" : {
+                  "type" : "string"
+                }
+              }
+            }
+          }
+        },
+        "summary" : "Create a group",
+        "tags" : [ "Groups" ]
+      }
+    },
+    "/api/v1/groups/{id}" : {
+      "get" : {
+        "description" : "Returns a group of the signed-in teacher with its invitation and members. Only the teacher's own groups are found. Only teachers may use it.",
+        "operationId" : "ownGroup",
+        "parameters" : [ {
+          "description" : "The short value that stands for the group in addresses.",
+          "in" : "path",
+          "name" : "id",
+          "required" : true,
+          "schema" : {
+            "type" : "string"
+          }
+        } ],
+        "responses" : {
+          "200" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/GroupResponse"
+                }
+              }
+            },
+            "description" : "The group with its invitation and members.",
+            "headers" : {
+              "X-Request-Id" : {
+                "description" : "The number the server gave to this request.",
+                "required" : true,
+                "schema" : {
+                  "type" : "string"
+                }
+              }
+            }
+          },
+          "401" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "auth.unauthenticated: Sign in to continue.",
+            "headers" : {
+              "X-Request-Id" : {
+                "description" : "The number the server gave to this request.",
+                "required" : true,
+                "schema" : {
+                  "type" : "string"
+                }
+              }
+            }
+          },
+          "403" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "auth.forbidden: This action is not allowed for the account.",
+            "headers" : {
+              "X-Request-Id" : {
+                "description" : "The number the server gave to this request.",
+                "required" : true,
+                "schema" : {
+                  "type" : "string"
+                }
+              }
+            }
+          },
+          "404" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "common.not-found: The requested address does not exist.",
+            "headers" : {
+              "X-Request-Id" : {
+                "description" : "The number the server gave to this request.",
+                "required" : true,
+                "schema" : {
+                  "type" : "string"
+                }
+              }
+            }
+          },
+          "default" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "Any error, with the same body for every status.",
+            "headers" : {
+              "X-Request-Id" : {
+                "description" : "The number the server gave to this request.",
+                "required" : true,
+                "schema" : {
+                  "type" : "string"
+                }
+              }
+            }
+          }
+        },
+        "summary" : "Show a group",
+        "tags" : [ "Groups" ]
+      },
+      "patch" : {
+        "description" : "Gives the group a new name. Only the teacher's own groups are found. Only teachers may use it.",
+        "operationId" : "rename",
+        "parameters" : [ {
+          "description" : "The short value that stands for the group in addresses.",
+          "in" : "path",
+          "name" : "id",
+          "required" : true,
+          "schema" : {
+            "type" : "string"
+          }
+        }, {
+          "description" : "The anti-forgery token, the value of the XSRF-TOKEN cookie that the server has given.",
+          "in" : "header",
+          "name" : "X-XSRF-TOKEN",
+          "required" : true,
+          "schema" : {
+            "type" : "string"
+          }
+        } ],
+        "requestBody" : {
+          "content" : {
+            "application/json" : {
+              "schema" : {
+                "$ref" : "#/components/schemas/GroupNameChangeRequest"
+              }
+            }
+          },
+          "required" : true
+        },
+        "responses" : {
+          "204" : {
+            "description" : "The group has the new name.",
+            "headers" : {
+              "X-Request-Id" : {
+                "description" : "The number the server gave to this request.",
+                "required" : true,
+                "schema" : {
+                  "type" : "string"
+                }
+              }
+            }
+          },
+          "400" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "common.bad-request: The request cannot be processed as it was sent.",
+            "headers" : {
+              "X-Request-Id" : {
+                "description" : "The number the server gave to this request.",
+                "required" : true,
+                "schema" : {
+                  "type" : "string"
+                }
+              }
+            }
+          },
+          "401" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "auth.unauthenticated: Sign in to continue.",
+            "headers" : {
+              "X-Request-Id" : {
+                "description" : "The number the server gave to this request.",
+                "required" : true,
+                "schema" : {
+                  "type" : "string"
+                }
+              }
+            }
+          },
+          "403" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "auth.forbidden: This action is not allowed for the account. auth.csrf: The request has no valid anti-forgery token.",
+            "headers" : {
+              "X-Request-Id" : {
+                "description" : "The number the server gave to this request.",
+                "required" : true,
+                "schema" : {
+                  "type" : "string"
+                }
+              }
+            }
+          },
+          "404" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "common.not-found: The requested address does not exist.",
+            "headers" : {
+              "X-Request-Id" : {
+                "description" : "The number the server gave to this request.",
+                "required" : true,
+                "schema" : {
+                  "type" : "string"
+                }
+              }
+            }
+          },
+          "default" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "Any error, with the same body for every status.",
+            "headers" : {
+              "X-Request-Id" : {
+                "description" : "The number the server gave to this request.",
+                "required" : true,
+                "schema" : {
+                  "type" : "string"
+                }
+              }
+            }
+          }
+        },
+        "summary" : "Rename a group",
+        "tags" : [ "Groups" ]
+      }
+    },
+    "/api/v1/groups/{id}/invitations" : {
+      "post" : {
+        "description" : "Gives the group a new invitation code and revokes the earlier one at once. The new code works for the time set on the server. Only the teacher's own groups are found. Only teachers may use it.",
+        "operationId" : "renewInvitation",
+        "parameters" : [ {
+          "description" : "The short value that stands for the group in addresses.",
+          "in" : "path",
+          "name" : "id",
+          "required" : true,
+          "schema" : {
+            "type" : "string"
+          }
+        }, {
+          "description" : "The anti-forgery token, the value of the XSRF-TOKEN cookie that the server has given.",
+          "in" : "header",
+          "name" : "X-XSRF-TOKEN",
+          "required" : true,
+          "schema" : {
+            "type" : "string"
+          }
+        } ],
+        "responses" : {
+          "201" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/InvitationResponse"
+                }
+              }
+            },
+            "description" : "The new invitation with its code and the moment it stops working.",
+            "headers" : {
+              "X-Request-Id" : {
+                "description" : "The number the server gave to this request.",
+                "required" : true,
+                "schema" : {
+                  "type" : "string"
+                }
+              }
+            }
+          },
+          "401" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "auth.unauthenticated: Sign in to continue.",
+            "headers" : {
+              "X-Request-Id" : {
+                "description" : "The number the server gave to this request.",
+                "required" : true,
+                "schema" : {
+                  "type" : "string"
+                }
+              }
+            }
+          },
+          "403" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "auth.forbidden: This action is not allowed for the account. auth.csrf: The request has no valid anti-forgery token.",
+            "headers" : {
+              "X-Request-Id" : {
+                "description" : "The number the server gave to this request.",
+                "required" : true,
+                "schema" : {
+                  "type" : "string"
+                }
+              }
+            }
+          },
+          "404" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "common.not-found: The requested address does not exist.",
+            "headers" : {
+              "X-Request-Id" : {
+                "description" : "The number the server gave to this request.",
+                "required" : true,
+                "schema" : {
+                  "type" : "string"
+                }
+              }
+            }
+          },
+          "default" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "Any error, with the same body for every status.",
+            "headers" : {
+              "X-Request-Id" : {
+                "description" : "The number the server gave to this request.",
+                "required" : true,
+                "schema" : {
+                  "type" : "string"
+                }
+              }
+            }
+          }
+        },
+        "summary" : "Renew the invitation",
+        "tags" : [ "Groups" ]
+      }
+    },
+    "/api/v1/groups/{id}/invitations/current" : {
+      "delete" : {
+        "description" : "Stops the invitation code of the group from working. When the invitation is revoked already, nothing changes and the answer is the same. Only the teacher's own groups are found. Only teachers may use it.",
+        "operationId" : "revokeInvitation",
+        "parameters" : [ {
+          "description" : "The short value that stands for the group in addresses.",
+          "in" : "path",
+          "name" : "id",
+          "required" : true,
+          "schema" : {
+            "type" : "string"
+          }
+        }, {
+          "description" : "The anti-forgery token, the value of the XSRF-TOKEN cookie that the server has given.",
+          "in" : "header",
+          "name" : "X-XSRF-TOKEN",
+          "required" : true,
+          "schema" : {
+            "type" : "string"
+          }
+        } ],
+        "responses" : {
+          "204" : {
+            "description" : "The invitation is revoked.",
+            "headers" : {
+              "X-Request-Id" : {
+                "description" : "The number the server gave to this request.",
+                "required" : true,
+                "schema" : {
+                  "type" : "string"
+                }
+              }
+            }
+          },
+          "401" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "auth.unauthenticated: Sign in to continue.",
+            "headers" : {
+              "X-Request-Id" : {
+                "description" : "The number the server gave to this request.",
+                "required" : true,
+                "schema" : {
+                  "type" : "string"
+                }
+              }
+            }
+          },
+          "403" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "auth.forbidden: This action is not allowed for the account. auth.csrf: The request has no valid anti-forgery token.",
+            "headers" : {
+              "X-Request-Id" : {
+                "description" : "The number the server gave to this request.",
+                "required" : true,
+                "schema" : {
+                  "type" : "string"
+                }
+              }
+            }
+          },
+          "404" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "common.not-found: The requested address does not exist.",
+            "headers" : {
+              "X-Request-Id" : {
+                "description" : "The number the server gave to this request.",
+                "required" : true,
+                "schema" : {
+                  "type" : "string"
+                }
+              }
+            }
+          },
+          "default" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "Any error, with the same body for every status.",
+            "headers" : {
+              "X-Request-Id" : {
+                "description" : "The number the server gave to this request.",
+                "required" : true,
+                "schema" : {
+                  "type" : "string"
+                }
+              }
+            }
+          }
+        },
+        "summary" : "Revoke the invitation",
+        "tags" : [ "Groups" ]
+      }
+    },
+    "/api/v1/groups/{id}/members/{memberId}" : {
+      "delete" : {
+        "description" : "Takes the learner out of the group. When it was the last group of the teacher in this language for that learner, the learning link ends. Only the teacher's own groups are found. Only teachers may use it.",
+        "operationId" : "removeMember",
+        "parameters" : [ {
+          "description" : "The short value that stands for the group in addresses.",
+          "in" : "path",
+          "name" : "id",
+          "required" : true,
+          "schema" : {
+            "type" : "string"
+          }
+        }, {
+          "description" : "The short value of the learning link from the list of members.",
+          "in" : "path",
+          "name" : "memberId",
+          "required" : true,
+          "schema" : {
+            "type" : "string"
+          }
+        }, {
+          "description" : "The anti-forgery token, the value of the XSRF-TOKEN cookie that the server has given.",
+          "in" : "header",
+          "name" : "X-XSRF-TOKEN",
+          "required" : true,
+          "schema" : {
+            "type" : "string"
+          }
+        } ],
+        "responses" : {
+          "204" : {
+            "description" : "The learner is out of the group.",
+            "headers" : {
+              "X-Request-Id" : {
+                "description" : "The number the server gave to this request.",
+                "required" : true,
+                "schema" : {
+                  "type" : "string"
+                }
+              }
+            }
+          },
+          "401" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "auth.unauthenticated: Sign in to continue.",
+            "headers" : {
+              "X-Request-Id" : {
+                "description" : "The number the server gave to this request.",
+                "required" : true,
+                "schema" : {
+                  "type" : "string"
+                }
+              }
+            }
+          },
+          "403" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "auth.forbidden: This action is not allowed for the account. auth.csrf: The request has no valid anti-forgery token.",
+            "headers" : {
+              "X-Request-Id" : {
+                "description" : "The number the server gave to this request.",
+                "required" : true,
+                "schema" : {
+                  "type" : "string"
+                }
+              }
+            }
+          },
+          "404" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "common.not-found: The requested address does not exist.",
+            "headers" : {
+              "X-Request-Id" : {
+                "description" : "The number the server gave to this request.",
+                "required" : true,
+                "schema" : {
+                  "type" : "string"
+                }
+              }
+            }
+          },
+          "default" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "Any error, with the same body for every status.",
+            "headers" : {
+              "X-Request-Id" : {
+                "description" : "The number the server gave to this request.",
+                "required" : true,
+                "schema" : {
+                  "type" : "string"
+                }
+              }
+            }
+          }
+        },
+        "summary" : "Remove a learner from a group",
+        "tags" : [ "Groups" ]
+      }
+    },
+    "/api/v1/groups/{id}/membership" : {
+      "delete" : {
+        "description" : "Takes the signed-in user out of the group. When it was the last group of the teacher in this language, the learning link ends. The work done in it stays. Only a group the user is in is found.",
+        "operationId" : "leave",
+        "parameters" : [ {
+          "description" : "The short value that stands for the group in addresses.",
+          "in" : "path",
+          "name" : "id",
+          "required" : true,
+          "schema" : {
+            "type" : "string"
+          }
+        }, {
+          "description" : "The anti-forgery token, the value of the XSRF-TOKEN cookie that the server has given.",
+          "in" : "header",
+          "name" : "X-XSRF-TOKEN",
+          "required" : true,
+          "schema" : {
+            "type" : "string"
+          }
+        } ],
+        "responses" : {
+          "204" : {
+            "description" : "The user is out of the group.",
+            "headers" : {
+              "X-Request-Id" : {
+                "description" : "The number the server gave to this request.",
+                "required" : true,
+                "schema" : {
+                  "type" : "string"
+                }
+              }
+            }
+          },
+          "401" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "auth.unauthenticated: Sign in to continue.",
+            "headers" : {
+              "X-Request-Id" : {
+                "description" : "The number the server gave to this request.",
+                "required" : true,
+                "schema" : {
+                  "type" : "string"
+                }
+              }
+            }
+          },
+          "403" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "auth.forbidden: This action is not allowed for the account. auth.csrf: The request has no valid anti-forgery token.",
+            "headers" : {
+              "X-Request-Id" : {
+                "description" : "The number the server gave to this request.",
+                "required" : true,
+                "schema" : {
+                  "type" : "string"
+                }
+              }
+            }
+          },
+          "404" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "common.not-found: The requested address does not exist.",
+            "headers" : {
+              "X-Request-Id" : {
+                "description" : "The number the server gave to this request.",
+                "required" : true,
+                "schema" : {
+                  "type" : "string"
+                }
+              }
+            }
+          },
+          "default" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "Any error, with the same body for every status.",
+            "headers" : {
+              "X-Request-Id" : {
+                "description" : "The number the server gave to this request.",
+                "required" : true,
+                "schema" : {
+                  "type" : "string"
+                }
+              }
+            }
+          }
+        },
+        "summary" : "Leave a group",
+        "tags" : [ "Joining a group" ]
+      }
+    },
+    "/api/v1/invitation-previews" : {
+      "post" : {
+        "description" : "Returns the group, its teacher and its language by the code of an invitation, before joining.",
+        "operationId" : "preview",
+        "parameters" : [ {
+          "description" : "The anti-forgery token, the value of the XSRF-TOKEN cookie that the server has given.",
+          "in" : "header",
+          "name" : "X-XSRF-TOKEN",
+          "required" : true,
+          "schema" : {
+            "type" : "string"
+          }
+        } ],
+        "requestBody" : {
+          "content" : {
+            "application/json" : {
+              "schema" : {
+                "$ref" : "#/components/schemas/InvitationPreviewRequest"
+              }
+            }
+          },
+          "required" : true
+        },
+        "responses" : {
+          "200" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/InvitationPreviewResponse"
+                }
+              }
+            },
+            "description" : "The group of the invitation with its teacher and language.",
+            "headers" : {
+              "X-Request-Id" : {
+                "description" : "The number the server gave to this request.",
+                "required" : true,
+                "schema" : {
+                  "type" : "string"
+                }
+              }
+            }
+          },
+          "400" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "common.bad-request: The request cannot be processed as it was sent.",
+            "headers" : {
+              "X-Request-Id" : {
+                "description" : "The number the server gave to this request.",
+                "required" : true,
+                "schema" : {
+                  "type" : "string"
+                }
+              }
+            }
+          },
+          "401" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "auth.unauthenticated: Sign in to continue.",
+            "headers" : {
+              "X-Request-Id" : {
+                "description" : "The number the server gave to this request.",
+                "required" : true,
+                "schema" : {
+                  "type" : "string"
+                }
+              }
+            }
+          },
+          "403" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "auth.forbidden: This action is not allowed for the account. auth.csrf: The request has no valid anti-forgery token.",
+            "headers" : {
+              "X-Request-Id" : {
+                "description" : "The number the server gave to this request.",
+                "required" : true,
+                "schema" : {
+                  "type" : "string"
+                }
+              }
+            }
+          },
+          "409" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "invitation.expired: The time of the invitation has passed. invitation.revoked: The teacher has revoked the invitation. invitation.own-group: The teacher of the group cannot join it.",
+            "headers" : {
+              "X-Request-Id" : {
+                "description" : "The number the server gave to this request.",
+                "required" : true,
+                "schema" : {
+                  "type" : "string"
+                }
+              }
+            }
+          },
+          "429" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "auth.too-many-attempts: Too many attempts. Try again after a pause.",
+            "headers" : {
+              "Retry-After" : {
+                "description" : "The number of whole seconds to wait before the next attempt.",
+                "required" : true,
+                "schema" : {
+                  "type" : "integer"
+                }
+              },
+              "X-Request-Id" : {
+                "description" : "The number the server gave to this request.",
+                "required" : true,
+                "schema" : {
+                  "type" : "string"
+                }
+              }
+            }
+          },
+          "default" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "Any error, with the same body for every status.",
+            "headers" : {
+              "X-Request-Id" : {
+                "description" : "The number the server gave to this request.",
+                "required" : true,
+                "schema" : {
+                  "type" : "string"
+                }
+              }
+            }
+          }
+        },
+        "summary" : "Show an invitation",
+        "tags" : [ "Joining a group" ]
       }
     },
     "/api/v1/languages" : {
       "get" : {
+        "description" : "Returns the languages of the screen to choose from at registration and in the settings.",
         "operationId" : "findAll",
         "responses" : {
           "200" : {
@@ -259,10 +1973,10 @@
                 }
               }
             },
-            "description" : "OK",
+            "description" : "The list of languages, sorted by name.",
             "headers" : {
               "X-Request-Id" : {
-                "description" : "The number the server gave to this request. The log lines of the request carry it too.",
+                "description" : "The number the server gave to this request.",
                 "required" : true,
                 "schema" : {
                   "type" : "string"
@@ -278,10 +1992,10 @@
                 }
               }
             },
-            "description" : "Any error. The body is the same for every status.",
+            "description" : "Any error, with the same body for every status.",
             "headers" : {
               "X-Request-Id" : {
-                "description" : "The number the server gave to this request. The log lines of the request carry it too.",
+                "description" : "The number the server gave to this request.",
                 "required" : true,
                 "schema" : {
                   "type" : "string"
@@ -290,11 +2004,531 @@
             }
           }
         },
-        "tags" : [ "language-controller" ]
+        "summary" : "List the languages",
+        "tags" : [ "Languages" ]
+      }
+    },
+    "/api/v1/learning-links" : {
+      "get" : {
+        "description" : "Returns the open learning links of the signed-in user, the oldest first, each with its teacher and groups. Links that have ended are not shown.",
+        "operationId" : "ownLinks",
+        "responses" : {
+          "200" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "items" : {
+                    "$ref" : "#/components/schemas/LearningLinkResponse"
+                  },
+                  "type" : "array"
+                }
+              }
+            },
+            "description" : "The list of the open learning links of the user.",
+            "headers" : {
+              "X-Request-Id" : {
+                "description" : "The number the server gave to this request.",
+                "required" : true,
+                "schema" : {
+                  "type" : "string"
+                }
+              }
+            }
+          },
+          "401" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "auth.unauthenticated: Sign in to continue.",
+            "headers" : {
+              "X-Request-Id" : {
+                "description" : "The number the server gave to this request.",
+                "required" : true,
+                "schema" : {
+                  "type" : "string"
+                }
+              }
+            }
+          },
+          "403" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "auth.forbidden: This action is not allowed for the account.",
+            "headers" : {
+              "X-Request-Id" : {
+                "description" : "The number the server gave to this request.",
+                "required" : true,
+                "schema" : {
+                  "type" : "string"
+                }
+              }
+            }
+          },
+          "default" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "Any error, with the same body for every status.",
+            "headers" : {
+              "X-Request-Id" : {
+                "description" : "The number the server gave to this request.",
+                "required" : true,
+                "schema" : {
+                  "type" : "string"
+                }
+              }
+            }
+          }
+        },
+        "summary" : "Show my learning links",
+        "tags" : [ "Learning links" ]
+      }
+    },
+    "/api/v1/memberships" : {
+      "post" : {
+        "description" : "Joins the group of the invitation and makes the user a learner. A user who comes back to the teacher goes on with the same learning link. This session gets the role at once, and the other sessions at their next request. A name sent in the form is saved to the account.",
+        "operationId" : "join",
+        "parameters" : [ {
+          "description" : "The anti-forgery token, the value of the XSRF-TOKEN cookie that the server has given.",
+          "in" : "header",
+          "name" : "X-XSRF-TOKEN",
+          "required" : true,
+          "schema" : {
+            "type" : "string"
+          }
+        } ],
+        "requestBody" : {
+          "content" : {
+            "application/json" : {
+              "schema" : {
+                "$ref" : "#/components/schemas/MembershipRequest"
+              }
+            }
+          },
+          "required" : true
+        },
+        "responses" : {
+          "200" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/MembershipResponse"
+                }
+              }
+            },
+            "description" : "The user is in the group already.",
+            "headers" : {
+              "X-Request-Id" : {
+                "description" : "The number the server gave to this request.",
+                "required" : true,
+                "schema" : {
+                  "type" : "string"
+                }
+              }
+            }
+          },
+          "201" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/MembershipResponse"
+                }
+              }
+            },
+            "description" : "The user has joined the group.",
+            "headers" : {
+              "X-Request-Id" : {
+                "description" : "The number the server gave to this request.",
+                "required" : true,
+                "schema" : {
+                  "type" : "string"
+                }
+              }
+            }
+          },
+          "400" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "common.bad-request: The request cannot be processed as it was sent.",
+            "headers" : {
+              "X-Request-Id" : {
+                "description" : "The number the server gave to this request.",
+                "required" : true,
+                "schema" : {
+                  "type" : "string"
+                }
+              }
+            }
+          },
+          "401" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "auth.unauthenticated: Sign in to continue.",
+            "headers" : {
+              "X-Request-Id" : {
+                "description" : "The number the server gave to this request.",
+                "required" : true,
+                "schema" : {
+                  "type" : "string"
+                }
+              }
+            }
+          },
+          "403" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "auth.forbidden: This action is not allowed for the account. auth.csrf: The request has no valid anti-forgery token.",
+            "headers" : {
+              "X-Request-Id" : {
+                "description" : "The number the server gave to this request.",
+                "required" : true,
+                "schema" : {
+                  "type" : "string"
+                }
+              }
+            }
+          },
+          "409" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "invitation.expired: The time of the invitation has passed. invitation.revoked: The teacher has revoked the invitation. invitation.own-group: The teacher of the group cannot join it.",
+            "headers" : {
+              "X-Request-Id" : {
+                "description" : "The number the server gave to this request.",
+                "required" : true,
+                "schema" : {
+                  "type" : "string"
+                }
+              }
+            }
+          },
+          "429" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "auth.too-many-attempts: Too many attempts. Try again after a pause.",
+            "headers" : {
+              "Retry-After" : {
+                "description" : "The number of whole seconds to wait before the next attempt.",
+                "required" : true,
+                "schema" : {
+                  "type" : "integer"
+                }
+              },
+              "X-Request-Id" : {
+                "description" : "The number the server gave to this request.",
+                "required" : true,
+                "schema" : {
+                  "type" : "string"
+                }
+              }
+            }
+          },
+          "default" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "Any error, with the same body for every status.",
+            "headers" : {
+              "X-Request-Id" : {
+                "description" : "The number the server gave to this request.",
+                "required" : true,
+                "schema" : {
+                  "type" : "string"
+                }
+              }
+            }
+          }
+        },
+        "summary" : "Join a group",
+        "tags" : [ "Joining a group" ]
+      }
+    },
+    "/api/v1/password-reset-letters" : {
+      "post" : {
+        "description" : "Requests a letter with a link to set a new password. The letter goes only to a confirmed address of an account. The answer is the same for any address and does not tell whether an account has it. The answer does not wait for the letter.",
+        "operationId" : "sendPasswordResetLetter",
+        "parameters" : [ {
+          "description" : "The anti-forgery token, the value of the XSRF-TOKEN cookie that the server has given.",
+          "in" : "header",
+          "name" : "X-XSRF-TOKEN",
+          "required" : true,
+          "schema" : {
+            "type" : "string"
+          }
+        } ],
+        "requestBody" : {
+          "content" : {
+            "application/json" : {
+              "schema" : {
+                "$ref" : "#/components/schemas/PasswordResetLetterRequest"
+              }
+            }
+          },
+          "required" : true
+        },
+        "responses" : {
+          "204" : {
+            "description" : "The request is taken, whether or not an account has the address.",
+            "headers" : {
+              "X-Request-Id" : {
+                "description" : "The number the server gave to this request.",
+                "required" : true,
+                "schema" : {
+                  "type" : "string"
+                }
+              }
+            }
+          },
+          "400" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "common.bad-request: The request cannot be processed as it was sent.",
+            "headers" : {
+              "X-Request-Id" : {
+                "description" : "The number the server gave to this request.",
+                "required" : true,
+                "schema" : {
+                  "type" : "string"
+                }
+              }
+            }
+          },
+          "403" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "auth.csrf: The request has no valid anti-forgery token.",
+            "headers" : {
+              "X-Request-Id" : {
+                "description" : "The number the server gave to this request.",
+                "required" : true,
+                "schema" : {
+                  "type" : "string"
+                }
+              }
+            }
+          },
+          "429" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "auth.too-many-attempts: Too many attempts. Try again after a pause.",
+            "headers" : {
+              "Retry-After" : {
+                "description" : "The number of whole seconds to wait before the next attempt.",
+                "required" : true,
+                "schema" : {
+                  "type" : "integer"
+                }
+              },
+              "X-Request-Id" : {
+                "description" : "The number the server gave to this request.",
+                "required" : true,
+                "schema" : {
+                  "type" : "string"
+                }
+              }
+            }
+          },
+          "default" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "Any error, with the same body for every status.",
+            "headers" : {
+              "X-Request-Id" : {
+                "description" : "The number the server gave to this request.",
+                "required" : true,
+                "schema" : {
+                  "type" : "string"
+                }
+              }
+            }
+          }
+        },
+        "summary" : "Ask for a letter to reset a forgotten password",
+        "tags" : [ "Password reset" ]
+      }
+    },
+    "/api/v1/password-resets" : {
+      "post" : {
+        "description" : "Changes the password of the account that the link was sent for. A link works once, and no sign-in is needed. Every session of the user ends, and the pause of sign-in is lifted. A letter about the change goes to the address of the account.",
+        "operationId" : "setNewPassword",
+        "parameters" : [ {
+          "description" : "The anti-forgery token, the value of the XSRF-TOKEN cookie that the server has given.",
+          "in" : "header",
+          "name" : "X-XSRF-TOKEN",
+          "required" : true,
+          "schema" : {
+            "type" : "string"
+          }
+        } ],
+        "requestBody" : {
+          "content" : {
+            "application/json" : {
+              "schema" : {
+                "$ref" : "#/components/schemas/PasswordResetRequest"
+              }
+            }
+          },
+          "required" : true
+        },
+        "responses" : {
+          "204" : {
+            "description" : "The password is changed, and every session has ended.",
+            "headers" : {
+              "X-Request-Id" : {
+                "description" : "The number the server gave to this request.",
+                "required" : true,
+                "schema" : {
+                  "type" : "string"
+                }
+              }
+            }
+          },
+          "400" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "common.bad-request: The request cannot be processed as it was sent.",
+            "headers" : {
+              "X-Request-Id" : {
+                "description" : "The number the server gave to this request.",
+                "required" : true,
+                "schema" : {
+                  "type" : "string"
+                }
+              }
+            }
+          },
+          "403" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "auth.csrf: The request has no valid anti-forgery token.",
+            "headers" : {
+              "X-Request-Id" : {
+                "description" : "The number the server gave to this request.",
+                "required" : true,
+                "schema" : {
+                  "type" : "string"
+                }
+              }
+            }
+          },
+          "409" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "auth.link-expired: The time of the link from the letter has passed. auth.link-used: The link from the letter was already used or a newer letter has replaced it.",
+            "headers" : {
+              "X-Request-Id" : {
+                "description" : "The number the server gave to this request.",
+                "required" : true,
+                "schema" : {
+                  "type" : "string"
+                }
+              }
+            }
+          },
+          "default" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "Any error, with the same body for every status.",
+            "headers" : {
+              "X-Request-Id" : {
+                "description" : "The number the server gave to this request.",
+                "required" : true,
+                "schema" : {
+                  "type" : "string"
+                }
+              }
+            }
+          }
+        },
+        "summary" : "Set a new password by the link from the letter",
+        "tags" : [ "Password reset" ]
       }
     },
     "/api/v1/policy-versions/current" : {
       "get" : {
+        "description" : "Returns the policy version in force today by UTC.",
         "operationId" : "findCurrent",
         "responses" : {
           "200" : {
@@ -305,10 +2539,10 @@
                 }
               }
             },
-            "description" : "OK",
+            "description" : "The policy version in force with its number, first day and text.",
             "headers" : {
               "X-Request-Id" : {
-                "description" : "The number the server gave to this request. The log lines of the request carry it too.",
+                "description" : "The number the server gave to this request.",
                 "required" : true,
                 "schema" : {
                   "type" : "string"
@@ -324,10 +2558,10 @@
                 }
               }
             },
-            "description" : "Any error. The body is the same for every status.",
+            "description" : "Any error, with the same body for every status.",
             "headers" : {
               "X-Request-Id" : {
-                "description" : "The number the server gave to this request. The log lines of the request carry it too.",
+                "description" : "The number the server gave to this request.",
                 "required" : true,
                 "schema" : {
                   "type" : "string"
@@ -336,14 +2570,16 @@
             }
           }
         },
-        "tags" : [ "policy-version-controller" ]
+        "summary" : "Show the policy version in force",
+        "tags" : [ "Policy versions" ]
       }
     },
     "/api/v1/sessions" : {
       "post" : {
+        "description" : "Signs the user in with the e-mail address and the password and starts a session. The earlier session of this browser ends, and the anti-forgery token is replaced. A user who has come of age is moved to the adults. The consent to statistics given before is withdrawn and asked anew.",
         "operationId" : "signIn",
         "parameters" : [ {
-          "description" : "The anti-forgery token: the value of the XSRF-TOKEN cookie that the server has given.",
+          "description" : "The anti-forgery token, the value of the XSRF-TOKEN cookie that the server has given.",
           "in" : "header",
           "name" : "X-XSRF-TOKEN",
           "required" : true,
@@ -363,10 +2599,48 @@
         },
         "responses" : {
           "201" : {
-            "description" : "Created",
+            "description" : "The session has begun, and its cookie is set.",
             "headers" : {
               "X-Request-Id" : {
-                "description" : "The number the server gave to this request. The log lines of the request carry it too.",
+                "description" : "The number the server gave to this request.",
+                "required" : true,
+                "schema" : {
+                  "type" : "string"
+                }
+              }
+            }
+          },
+          "400" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "common.bad-request: The request cannot be processed as it was sent.",
+            "headers" : {
+              "X-Request-Id" : {
+                "description" : "The number the server gave to this request.",
+                "required" : true,
+                "schema" : {
+                  "type" : "string"
+                }
+              }
+            }
+          },
+          "401" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "auth.invalid-credentials: The e-mail address or the password is wrong.",
+            "headers" : {
+              "X-Request-Id" : {
+                "description" : "The number the server gave to this request.",
                 "required" : true,
                 "schema" : {
                   "type" : "string"
@@ -385,7 +2659,33 @@
             "description" : "auth.csrf: The request has no valid anti-forgery token.",
             "headers" : {
               "X-Request-Id" : {
-                "description" : "The number the server gave to this request. The log lines of the request carry it too.",
+                "description" : "The number the server gave to this request.",
+                "required" : true,
+                "schema" : {
+                  "type" : "string"
+                }
+              }
+            }
+          },
+          "429" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "auth.too-many-attempts: Too many attempts. Try again after a pause.",
+            "headers" : {
+              "Retry-After" : {
+                "description" : "The number of whole seconds to wait before the next attempt.",
+                "required" : true,
+                "schema" : {
+                  "type" : "integer"
+                }
+              },
+              "X-Request-Id" : {
+                "description" : "The number the server gave to this request.",
                 "required" : true,
                 "schema" : {
                   "type" : "string"
@@ -401,10 +2701,10 @@
                 }
               }
             },
-            "description" : "Any error. The body is the same for every status.",
+            "description" : "Any error, with the same body for every status.",
             "headers" : {
               "X-Request-Id" : {
-                "description" : "The number the server gave to this request. The log lines of the request carry it too.",
+                "description" : "The number the server gave to this request.",
                 "required" : true,
                 "schema" : {
                   "type" : "string"
@@ -413,14 +2713,16 @@
             }
           }
         },
-        "tags" : [ "session-controller" ]
+        "summary" : "Sign in",
+        "tags" : [ "Sessions" ]
       }
     },
     "/api/v1/sessions/current" : {
       "delete" : {
+        "description" : "Ends the session of this request and replaces the anti-forgery token. The other devices of the user stay signed in.",
         "operationId" : "signOut",
         "parameters" : [ {
-          "description" : "The anti-forgery token: the value of the XSRF-TOKEN cookie that the server has given.",
+          "description" : "The anti-forgery token, the value of the XSRF-TOKEN cookie that the server has given.",
           "in" : "header",
           "name" : "X-XSRF-TOKEN",
           "required" : true,
@@ -430,10 +2732,10 @@
         } ],
         "responses" : {
           "204" : {
-            "description" : "No Content",
+            "description" : "The session has ended, and its cookie is cleared.",
             "headers" : {
               "X-Request-Id" : {
-                "description" : "The number the server gave to this request. The log lines of the request carry it too.",
+                "description" : "The number the server gave to this request.",
                 "required" : true,
                 "schema" : {
                   "type" : "string"
@@ -452,7 +2754,7 @@
             "description" : "auth.unauthenticated: Sign in to continue.",
             "headers" : {
               "X-Request-Id" : {
-                "description" : "The number the server gave to this request. The log lines of the request carry it too.",
+                "description" : "The number the server gave to this request.",
                 "required" : true,
                 "schema" : {
                   "type" : "string"
@@ -471,7 +2773,7 @@
             "description" : "auth.forbidden: This action is not allowed for the account. auth.csrf: The request has no valid anti-forgery token.",
             "headers" : {
               "X-Request-Id" : {
-                "description" : "The number the server gave to this request. The log lines of the request carry it too.",
+                "description" : "The number the server gave to this request.",
                 "required" : true,
                 "schema" : {
                   "type" : "string"
@@ -487,10 +2789,10 @@
                 }
               }
             },
-            "description" : "Any error. The body is the same for every status.",
+            "description" : "Any error, with the same body for every status.",
             "headers" : {
               "X-Request-Id" : {
-                "description" : "The number the server gave to this request. The log lines of the request carry it too.",
+                "description" : "The number the server gave to this request.",
                 "required" : true,
                 "schema" : {
                   "type" : "string"
@@ -499,14 +2801,16 @@
             }
           }
         },
-        "tags" : [ "session-controller" ]
+        "summary" : "Sign out",
+        "tags" : [ "Sessions" ]
       }
     },
     "/api/v1/users" : {
       "post" : {
+        "description" : "Creates the account with its consents and signs the user in at once. The earlier session of this browser ends, and the anti-forgery token is replaced. A letter with the confirmation link follows. When the address is taken, its owner gets a letter about the attempt.",
         "operationId" : "register",
         "parameters" : [ {
-          "description" : "The anti-forgery token: the value of the XSRF-TOKEN cookie that the server has given.",
+          "description" : "The anti-forgery token, the value of the XSRF-TOKEN cookie that the server has given.",
           "in" : "header",
           "name" : "X-XSRF-TOKEN",
           "required" : true,
@@ -526,10 +2830,29 @@
         },
         "responses" : {
           "201" : {
-            "description" : "Created",
+            "description" : "The account is created and the user is signed in.",
             "headers" : {
               "X-Request-Id" : {
-                "description" : "The number the server gave to this request. The log lines of the request carry it too.",
+                "description" : "The number the server gave to this request.",
+                "required" : true,
+                "schema" : {
+                  "type" : "string"
+                }
+              }
+            }
+          },
+          "400" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "common.bad-request: The request cannot be processed as it was sent.",
+            "headers" : {
+              "X-Request-Id" : {
+                "description" : "The number the server gave to this request.",
                 "required" : true,
                 "schema" : {
                   "type" : "string"
@@ -548,7 +2871,52 @@
             "description" : "auth.csrf: The request has no valid anti-forgery token.",
             "headers" : {
               "X-Request-Id" : {
-                "description" : "The number the server gave to this request. The log lines of the request carry it too.",
+                "description" : "The number the server gave to this request.",
+                "required" : true,
+                "schema" : {
+                  "type" : "string"
+                }
+              }
+            }
+          },
+          "409" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "user.email-taken: An account with this e-mail address already exists.",
+            "headers" : {
+              "X-Request-Id" : {
+                "description" : "The number the server gave to this request.",
+                "required" : true,
+                "schema" : {
+                  "type" : "string"
+                }
+              }
+            }
+          },
+          "429" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "auth.too-many-attempts: Too many attempts. Try again after a pause.",
+            "headers" : {
+              "Retry-After" : {
+                "description" : "The number of whole seconds to wait before the next attempt.",
+                "required" : true,
+                "schema" : {
+                  "type" : "integer"
+                }
+              },
+              "X-Request-Id" : {
+                "description" : "The number the server gave to this request.",
                 "required" : true,
                 "schema" : {
                   "type" : "string"
@@ -564,10 +2932,10 @@
                 }
               }
             },
-            "description" : "Any error. The body is the same for every status.",
+            "description" : "Any error, with the same body for every status.",
             "headers" : {
               "X-Request-Id" : {
-                "description" : "The number the server gave to this request. The log lines of the request carry it too.",
+                "description" : "The number the server gave to this request.",
                 "required" : true,
                 "schema" : {
                   "type" : "string"
@@ -576,11 +2944,13 @@
             }
           }
         },
-        "tags" : [ "user-controller" ]
+        "summary" : "Register",
+        "tags" : [ "Users" ]
       }
     },
     "/api/v1/users/me" : {
       "get" : {
+        "description" : "Returns the e-mail address and its confirmation, the name, the roles, the age group and the settings.",
         "operationId" : "findMe",
         "responses" : {
           "200" : {
@@ -591,10 +2961,10 @@
                 }
               }
             },
-            "description" : "OK",
+            "description" : "The account of the signed-in user.",
             "headers" : {
               "X-Request-Id" : {
-                "description" : "The number the server gave to this request. The log lines of the request carry it too.",
+                "description" : "The number the server gave to this request.",
                 "required" : true,
                 "schema" : {
                   "type" : "string"
@@ -613,7 +2983,7 @@
             "description" : "auth.unauthenticated: Sign in to continue.",
             "headers" : {
               "X-Request-Id" : {
-                "description" : "The number the server gave to this request. The log lines of the request carry it too.",
+                "description" : "The number the server gave to this request.",
                 "required" : true,
                 "schema" : {
                   "type" : "string"
@@ -632,7 +3002,7 @@
             "description" : "auth.forbidden: This action is not allowed for the account.",
             "headers" : {
               "X-Request-Id" : {
-                "description" : "The number the server gave to this request. The log lines of the request carry it too.",
+                "description" : "The number the server gave to this request.",
                 "required" : true,
                 "schema" : {
                   "type" : "string"
@@ -648,10 +3018,10 @@
                 }
               }
             },
-            "description" : "Any error. The body is the same for every status.",
+            "description" : "Any error, with the same body for every status.",
             "headers" : {
               "X-Request-Id" : {
-                "description" : "The number the server gave to this request. The log lines of the request carry it too.",
+                "description" : "The number the server gave to this request.",
                 "required" : true,
                 "schema" : {
                   "type" : "string"
@@ -660,7 +3030,721 @@
             }
           }
         },
-        "tags" : [ "user-controller" ]
+        "summary" : "Show the signed-in user",
+        "tags" : [ "Users" ]
+      },
+      "patch" : {
+        "description" : "Changes only the fields that are sent, and the others stay as they were.",
+        "operationId" : "changeProfile",
+        "parameters" : [ {
+          "description" : "The anti-forgery token, the value of the XSRF-TOKEN cookie that the server has given.",
+          "in" : "header",
+          "name" : "X-XSRF-TOKEN",
+          "required" : true,
+          "schema" : {
+            "type" : "string"
+          }
+        } ],
+        "requestBody" : {
+          "content" : {
+            "application/json" : {
+              "schema" : {
+                "$ref" : "#/components/schemas/ProfileChangeRequest"
+              }
+            }
+          },
+          "required" : true
+        },
+        "responses" : {
+          "204" : {
+            "description" : "The fields sent are saved.",
+            "headers" : {
+              "X-Request-Id" : {
+                "description" : "The number the server gave to this request.",
+                "required" : true,
+                "schema" : {
+                  "type" : "string"
+                }
+              }
+            }
+          },
+          "400" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "common.bad-request: The request cannot be processed as it was sent.",
+            "headers" : {
+              "X-Request-Id" : {
+                "description" : "The number the server gave to this request.",
+                "required" : true,
+                "schema" : {
+                  "type" : "string"
+                }
+              }
+            }
+          },
+          "401" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "auth.unauthenticated: Sign in to continue.",
+            "headers" : {
+              "X-Request-Id" : {
+                "description" : "The number the server gave to this request.",
+                "required" : true,
+                "schema" : {
+                  "type" : "string"
+                }
+              }
+            }
+          },
+          "403" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "auth.forbidden: This action is not allowed for the account. auth.csrf: The request has no valid anti-forgery token.",
+            "headers" : {
+              "X-Request-Id" : {
+                "description" : "The number the server gave to this request.",
+                "required" : true,
+                "schema" : {
+                  "type" : "string"
+                }
+              }
+            }
+          },
+          "default" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "Any error, with the same body for every status.",
+            "headers" : {
+              "X-Request-Id" : {
+                "description" : "The number the server gave to this request.",
+                "required" : true,
+                "schema" : {
+                  "type" : "string"
+                }
+              }
+            }
+          }
+        },
+        "summary" : "Change the name, the language or the time zone",
+        "tags" : [ "Account settings" ]
+      }
+    },
+    "/api/v1/users/me/email" : {
+      "put" : {
+        "description" : "Replaces the e-mail address of the account while it is not confirmed. A confirmation letter goes to the new address, and the earlier links stop working. The session of this request goes on, and the other sessions end.",
+        "operationId" : "correctEmail",
+        "parameters" : [ {
+          "description" : "The anti-forgery token, the value of the XSRF-TOKEN cookie that the server has given.",
+          "in" : "header",
+          "name" : "X-XSRF-TOKEN",
+          "required" : true,
+          "schema" : {
+            "type" : "string"
+          }
+        } ],
+        "requestBody" : {
+          "content" : {
+            "application/json" : {
+              "schema" : {
+                "$ref" : "#/components/schemas/EmailCorrectionRequest"
+              }
+            }
+          },
+          "required" : true
+        },
+        "responses" : {
+          "204" : {
+            "description" : "The new address is saved and waits for confirmation.",
+            "headers" : {
+              "X-Request-Id" : {
+                "description" : "The number the server gave to this request.",
+                "required" : true,
+                "schema" : {
+                  "type" : "string"
+                }
+              }
+            }
+          },
+          "400" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "common.bad-request: The request cannot be processed as it was sent.",
+            "headers" : {
+              "X-Request-Id" : {
+                "description" : "The number the server gave to this request.",
+                "required" : true,
+                "schema" : {
+                  "type" : "string"
+                }
+              }
+            }
+          },
+          "401" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "auth.unauthenticated: Sign in to continue.",
+            "headers" : {
+              "X-Request-Id" : {
+                "description" : "The number the server gave to this request.",
+                "required" : true,
+                "schema" : {
+                  "type" : "string"
+                }
+              }
+            }
+          },
+          "403" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "auth.forbidden: This action is not allowed for the account. auth.csrf: The request has no valid anti-forgery token.",
+            "headers" : {
+              "X-Request-Id" : {
+                "description" : "The number the server gave to this request.",
+                "required" : true,
+                "schema" : {
+                  "type" : "string"
+                }
+              }
+            }
+          },
+          "409" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "user.email-taken: An account with this e-mail address already exists. user.email-already-confirmed: The e-mail address is already confirmed.",
+            "headers" : {
+              "X-Request-Id" : {
+                "description" : "The number the server gave to this request.",
+                "required" : true,
+                "schema" : {
+                  "type" : "string"
+                }
+              }
+            }
+          },
+          "429" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "auth.too-many-attempts: Too many attempts. Try again after a pause.",
+            "headers" : {
+              "Retry-After" : {
+                "description" : "The number of whole seconds to wait before the next attempt.",
+                "required" : true,
+                "schema" : {
+                  "type" : "integer"
+                }
+              },
+              "X-Request-Id" : {
+                "description" : "The number the server gave to this request.",
+                "required" : true,
+                "schema" : {
+                  "type" : "string"
+                }
+              }
+            }
+          },
+          "default" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "Any error, with the same body for every status.",
+            "headers" : {
+              "X-Request-Id" : {
+                "description" : "The number the server gave to this request.",
+                "required" : true,
+                "schema" : {
+                  "type" : "string"
+                }
+              }
+            }
+          }
+        },
+        "summary" : "Correct an unconfirmed e-mail address",
+        "tags" : [ "Account settings" ]
+      }
+    },
+    "/api/v1/users/me/learning" : {
+      "put" : {
+        "description" : "Gives the role of a learner to the signed-in user of any age group. A second request changes nothing. This session gets the role at once, and the other sessions at their next request.",
+        "operationId" : "startLearning",
+        "parameters" : [ {
+          "description" : "The anti-forgery token, the value of the XSRF-TOKEN cookie that the server has given.",
+          "in" : "header",
+          "name" : "X-XSRF-TOKEN",
+          "required" : true,
+          "schema" : {
+            "type" : "string"
+          }
+        } ],
+        "responses" : {
+          "204" : {
+            "description" : "The user has the role of a learner.",
+            "headers" : {
+              "X-Request-Id" : {
+                "description" : "The number the server gave to this request.",
+                "required" : true,
+                "schema" : {
+                  "type" : "string"
+                }
+              }
+            }
+          },
+          "401" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "auth.unauthenticated: Sign in to continue.",
+            "headers" : {
+              "X-Request-Id" : {
+                "description" : "The number the server gave to this request.",
+                "required" : true,
+                "schema" : {
+                  "type" : "string"
+                }
+              }
+            }
+          },
+          "403" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "auth.forbidden: This action is not allowed for the account. auth.csrf: The request has no valid anti-forgery token.",
+            "headers" : {
+              "X-Request-Id" : {
+                "description" : "The number the server gave to this request.",
+                "required" : true,
+                "schema" : {
+                  "type" : "string"
+                }
+              }
+            }
+          },
+          "default" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "Any error, with the same body for every status.",
+            "headers" : {
+              "X-Request-Id" : {
+                "description" : "The number the server gave to this request.",
+                "required" : true,
+                "schema" : {
+                  "type" : "string"
+                }
+              }
+            }
+          }
+        },
+        "summary" : "Start learning",
+        "tags" : [ "Account settings" ]
+      }
+    },
+    "/api/v1/users/me/password" : {
+      "put" : {
+        "description" : "Changes the password of the signed-in user after a check of the current one. The session of this request goes on, and the other sessions end. A letter about the change goes to the address of the account.",
+        "operationId" : "changePassword",
+        "parameters" : [ {
+          "description" : "The anti-forgery token, the value of the XSRF-TOKEN cookie that the server has given.",
+          "in" : "header",
+          "name" : "X-XSRF-TOKEN",
+          "required" : true,
+          "schema" : {
+            "type" : "string"
+          }
+        } ],
+        "requestBody" : {
+          "content" : {
+            "application/json" : {
+              "schema" : {
+                "$ref" : "#/components/schemas/PasswordChangeRequest"
+              }
+            }
+          },
+          "required" : true
+        },
+        "responses" : {
+          "204" : {
+            "description" : "The password is changed.",
+            "headers" : {
+              "X-Request-Id" : {
+                "description" : "The number the server gave to this request.",
+                "required" : true,
+                "schema" : {
+                  "type" : "string"
+                }
+              }
+            }
+          },
+          "400" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "common.bad-request: The request cannot be processed as it was sent.",
+            "headers" : {
+              "X-Request-Id" : {
+                "description" : "The number the server gave to this request.",
+                "required" : true,
+                "schema" : {
+                  "type" : "string"
+                }
+              }
+            }
+          },
+          "401" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "auth.unauthenticated: Sign in to continue.",
+            "headers" : {
+              "X-Request-Id" : {
+                "description" : "The number the server gave to this request.",
+                "required" : true,
+                "schema" : {
+                  "type" : "string"
+                }
+              }
+            }
+          },
+          "403" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "auth.forbidden: This action is not allowed for the account. auth.csrf: The request has no valid anti-forgery token.",
+            "headers" : {
+              "X-Request-Id" : {
+                "description" : "The number the server gave to this request.",
+                "required" : true,
+                "schema" : {
+                  "type" : "string"
+                }
+              }
+            }
+          },
+          "429" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "auth.too-many-attempts: Too many attempts. Try again after a pause.",
+            "headers" : {
+              "Retry-After" : {
+                "description" : "The number of whole seconds to wait before the next attempt.",
+                "required" : true,
+                "schema" : {
+                  "type" : "integer"
+                }
+              },
+              "X-Request-Id" : {
+                "description" : "The number the server gave to this request.",
+                "required" : true,
+                "schema" : {
+                  "type" : "string"
+                }
+              }
+            }
+          },
+          "default" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "Any error, with the same body for every status.",
+            "headers" : {
+              "X-Request-Id" : {
+                "description" : "The number the server gave to this request.",
+                "required" : true,
+                "schema" : {
+                  "type" : "string"
+                }
+              }
+            }
+          }
+        },
+        "summary" : "Change the password",
+        "tags" : [ "Account settings" ]
+      }
+    },
+    "/api/v1/users/me/statistics-consent" : {
+      "put" : {
+        "description" : "Saves the answer of the signed-in user about the consent to statistics. The consent is given to the policy version in force now. A consent in force already stays as it is. Either answer closes the question asked anew when the user comes of age.",
+        "operationId" : "answerAboutStatistics",
+        "parameters" : [ {
+          "description" : "The anti-forgery token, the value of the XSRF-TOKEN cookie that the server has given.",
+          "in" : "header",
+          "name" : "X-XSRF-TOKEN",
+          "required" : true,
+          "schema" : {
+            "type" : "string"
+          }
+        } ],
+        "requestBody" : {
+          "content" : {
+            "application/json" : {
+              "schema" : {
+                "$ref" : "#/components/schemas/StatisticsConsentRequest"
+              }
+            }
+          },
+          "required" : true
+        },
+        "responses" : {
+          "204" : {
+            "description" : "The answer is saved.",
+            "headers" : {
+              "X-Request-Id" : {
+                "description" : "The number the server gave to this request.",
+                "required" : true,
+                "schema" : {
+                  "type" : "string"
+                }
+              }
+            }
+          },
+          "400" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "common.bad-request: The request cannot be processed as it was sent.",
+            "headers" : {
+              "X-Request-Id" : {
+                "description" : "The number the server gave to this request.",
+                "required" : true,
+                "schema" : {
+                  "type" : "string"
+                }
+              }
+            }
+          },
+          "401" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "auth.unauthenticated: Sign in to continue.",
+            "headers" : {
+              "X-Request-Id" : {
+                "description" : "The number the server gave to this request.",
+                "required" : true,
+                "schema" : {
+                  "type" : "string"
+                }
+              }
+            }
+          },
+          "403" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "auth.forbidden: This action is not allowed for the account. auth.csrf: The request has no valid anti-forgery token.",
+            "headers" : {
+              "X-Request-Id" : {
+                "description" : "The number the server gave to this request.",
+                "required" : true,
+                "schema" : {
+                  "type" : "string"
+                }
+              }
+            }
+          },
+          "default" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "Any error, with the same body for every status.",
+            "headers" : {
+              "X-Request-Id" : {
+                "description" : "The number the server gave to this request.",
+                "required" : true,
+                "schema" : {
+                  "type" : "string"
+                }
+              }
+            }
+          }
+        },
+        "summary" : "Give or withdraw the statistics consent",
+        "tags" : [ "Account settings" ]
+      }
+    },
+    "/api/v1/users/me/teaching" : {
+      "put" : {
+        "description" : "Gives the role of a teacher to the signed-in user. Only an adult can get this role. A second request changes nothing. This session gets the role at once, and the other sessions at their next request.",
+        "operationId" : "startTeaching",
+        "parameters" : [ {
+          "description" : "The anti-forgery token, the value of the XSRF-TOKEN cookie that the server has given.",
+          "in" : "header",
+          "name" : "X-XSRF-TOKEN",
+          "required" : true,
+          "schema" : {
+            "type" : "string"
+          }
+        } ],
+        "responses" : {
+          "204" : {
+            "description" : "The user has the role of a teacher.",
+            "headers" : {
+              "X-Request-Id" : {
+                "description" : "The number the server gave to this request.",
+                "required" : true,
+                "schema" : {
+                  "type" : "string"
+                }
+              }
+            }
+          },
+          "401" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "auth.unauthenticated: Sign in to continue.",
+            "headers" : {
+              "X-Request-Id" : {
+                "description" : "The number the server gave to this request.",
+                "required" : true,
+                "schema" : {
+                  "type" : "string"
+                }
+              }
+            }
+          },
+          "403" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "auth.forbidden: This action is not allowed for the account. auth.csrf: The request has no valid anti-forgery token.",
+            "headers" : {
+              "X-Request-Id" : {
+                "description" : "The number the server gave to this request.",
+                "required" : true,
+                "schema" : {
+                  "type" : "string"
+                }
+              }
+            }
+          },
+          "default" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "Any error, with the same body for every status.",
+            "headers" : {
+              "X-Request-Id" : {
+                "description" : "The number the server gave to this request.",
+                "required" : true,
+                "schema" : {
+                  "type" : "string"
+                }
+              }
+            }
+          }
+        },
+        "summary" : "Start teaching",
+        "tags" : [ "Account settings" ]
       }
     }
   }

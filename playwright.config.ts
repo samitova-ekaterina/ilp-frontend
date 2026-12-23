@@ -6,9 +6,33 @@ const PHONE = { width: 360, height: 740 };
 const COMPUTER = { width: 1280, height: 800 };
 
 // Every test runs in three browser engines and in two window sizes: a phone 360 px wide and a computer.
+// The table of the actions and the events tests the logic, the same in all of them, so it runs in one.
+const THE_TABLE = 'matrix.spec.ts';
+
+// Firefox ignores a press in the first moments of a page, and a test is faster than a user.
+const takesEveryPress = (browserName: string) =>
+  browserName === 'firefox'
+    ? {
+        launchOptions: {
+          firefoxUserPrefs: {
+            'dom.input_events.security.minNumTicks': 0,
+            'dom.input_events.security.minTimeElapsedInMS': 0,
+          },
+        },
+      }
+    : {};
+
 const projects = (['chromium', 'firefox', 'webkit'] as const).flatMap((browserName) => [
-  { name: `${browserName}-phone`, use: { browserName, viewport: PHONE } },
-  { name: `${browserName}-computer`, use: { browserName, viewport: COMPUTER } },
+  {
+    name: `${browserName}-phone`,
+    use: { browserName, viewport: PHONE, ...takesEveryPress(browserName) },
+    testIgnore: browserName === 'chromium' ? [] : THE_TABLE,
+  },
+  {
+    name: `${browserName}-computer`,
+    use: { browserName, viewport: COMPUTER, ...takesEveryPress(browserName) },
+    testIgnore: THE_TABLE,
+  },
 ]);
 
 export default defineConfig({

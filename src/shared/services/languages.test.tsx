@@ -41,3 +41,22 @@ it('reports a failure of the server as a state and does not break the page', asy
 
   expect(result.current.error).toMatchObject({ status: 404 });
 });
+
+it.each([
+  ['a page that shows the failure in its own place', { failureShownByThePage: true }, true],
+  ['any other page', {}, false],
+])(
+  'marks the request of %s for the common handler of failures',
+  async (_, options, shownByThePage) => {
+    const requests = newRequests();
+    const { result } = renderHook(() => useLanguages(options), {
+      wrapper: ({ children }) => withRequests(children, requests),
+    });
+
+    await waitFor(() => expect(result.current.isSuccess).toBe(true));
+
+    expect(requests.getQueryCache().find({ queryKey: ['languages'] })?.meta).toEqual({
+      failureShownByThePage: shownByThePage,
+    });
+  },
+);

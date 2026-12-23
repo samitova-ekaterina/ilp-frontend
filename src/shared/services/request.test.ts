@@ -1,7 +1,17 @@
 import { http, HttpResponse } from 'msw';
-import { expect, it } from 'vitest';
+import { expect, it, vi } from 'vitest';
 import { LANGUAGES_PATH, languages, problem, server } from '../testing/server';
-import { ApiError, isApiError, NETWORK_FAILURE, request } from './request';
+import {
+  AnswerOfAnEarlierSession,
+  ApiError,
+  currentSession,
+  failureKey,
+  isAnswerOfAnEarlierSession,
+  isApiError,
+  NETWORK_FAILURE,
+  request,
+  startAnotherSession,
+} from './request';
 
 const PATH = '/api/v1/things';
 
@@ -28,6 +38,30 @@ it('returns nothing when the answer has no body', async () => {
   const body = await request<void>(PATH, { method: 'DELETE' });
 
   expect(body).toBeUndefined();
+});
+
+it('returns nothing when a created answer has no body, as the answer to a sign-in', async () => {
+  server.use(http.post(PATH, () => new HttpResponse(null, { status: 201 })));
+
+  const body = await request<void>(PATH, { method: 'POST' });
+
+  expect(body).toBeUndefined();
+});
+
+it('returns the body of a created answer that has one', async () => {
+  server.use(http.post(PATH, () => HttpResponse.json({ id: 7 }, { status: 201 })));
+
+  const body = await request<{ id: number }>(PATH, { method: 'POST' });
+
+  expect(body).toEqual({ id: 7 });
+});
+
+it('reports a successful answer whose body is not JSON', async () => {
+  server.use(http.get(PATH, () => new HttpResponse('not JSON')));
+
+  const failure = await failureOf(request(PATH));
+
+  expect(failure).toBeInstanceOf(SyntaxError);
 });
 
 it('asks for JSON when the caller names no format', async () => {
@@ -428,4 +462,239 @@ it('keeps no time to wait in an error that is made without it', () => {
   const error = new ApiError(500, null);
 
   expect(error.retryAfterSeconds).toBeNull();
+});
+
+it('names the words of a failure: no connection, a failed server, anything else', () => {
+  expect(failureKey(new ApiError(0, null))).toBe('errors.network');
+  expect(failureKey(new ApiError(500, null))).toBe('errors.server');
+  expect(failureKey(new ApiError(499, null))).toBe('errors.unexpected');
+  expect(failureKey(new Error('broken'))).toBe('errors.unexpected');
+});
+
+// The server holds its answer until the test lets it go, so the user can change in the meantime.
+function anAnswerHeldBack(answer: () => Response) {
+  let letItGo = () => {};
+  const untilLetGo = new Promise<void>((resolve) => {
+    letItGo = resolve;
+  });
+  let asked = false;
+  server.use(
+    http.all(PATH, async () => {
+      asked = true;
+      await untilLetGo;
+      return answer();
+    }),
+  );
+  return { letItGo, asked: () => asked };
+}
+
+it.each([
+  ['a successful answer', () => HttpResponse.json({ name: 'Anna' })],
+  [
+    'the answer 401',
+    () => HttpResponse.json(problem(401, 'auth.unauthenticated'), { status: 401 }),
+  ],
+  ['no answer at all', () => HttpResponse.error()],
+])(
+  'gives %s that comes after the user has changed as an answer of an earlier session',
+  async (_, answer) => {
+    const held = anAnswerHeldBack(answer);
+    const asked = failureOf(request(PATH));
+    await vi.waitFor(() => expect(held.asked()).toBe(true));
+
+    startAnotherSession();
+    held.letItGo();
+
+    const error = await asked;
+    expect(error).toBeInstanceOf(AnswerOfAnEarlierSession);
+    expect(isAnswerOfAnEarlierSession(error)).toBe(true);
+    expect(isApiError(error)).toBe(false);
+  },
+);
+
+it('gives the answer to a request asked after the user has changed as it is', async () => {
+  startAnotherSession();
+  server.use(http.get(PATH, () => HttpResponse.json({ name: 'Bob' })));
+
+  const body = await request<{ name: string }>(PATH);
+
+  expect(body).toEqual({ name: 'Bob' });
+});
+
+it('does not take an error of a request for an answer of an earlier session', () => {
+  expect(isAnswerOfAnEarlierSession(new ApiError(401, null))).toBe(false);
+  expect(new AnswerOfAnEarlierSession()).toMatchObject({
+    name: 'AnswerOfAnEarlierSession',
+    message: 'The answer came after the user had changed.',
+  });
+});
+
+// The request for the token waits until the test lets it go, so the user can change between the token and the request.
+function theTokenHeldBack(token: string) {
+  let letItGo = () => {};
+  const untilLetGo = new Promise<void>((resolve) => {
+    letItGo = resolve;
+  });
+  let asked = false;
+  server.use(
+    http.get(LANGUAGES_PATH, async () => {
+      asked = true;
+      await untilLetGo;
+      theBrowserHolds(`XSRF-TOKEN=${token}`);
+      return HttpResponse.json(languages);
+    }),
+  );
+  return { letItGo, asked: () => asked };
+}
+
+it('sends nothing for an owner whose session has ended before the request', async () => {
+  const owner = currentSession();
+  theBrowserHolds('XSRF-TOKEN=token-of-the-cookie');
+  const tokens = theServerRemembersTheTokens();
+  startAnotherSession();
+
+  const error = await failureOf(request(PATH, { method: 'PATCH' }, { owner }));
+
+  expect(error).toBeInstanceOf(AnswerOfAnEarlierSession);
+  expect(tokens).toEqual([]);
+});
+
+it('sends the request of the owner whose session is still there', async () => {
+  const owner = currentSession();
+  theBrowserHolds('XSRF-TOKEN=token-of-the-cookie');
+  const tokens = theServerRemembersTheTokens();
+
+  await request(PATH, { method: 'PATCH' }, { owner });
+
+  expect(tokens).toEqual(['token-of-the-cookie']);
+});
+
+it('does not send a changing request when the user changes while the token is asked for', async () => {
+  const held = theTokenHeldBack('token-of-the-next-user');
+  const tokens = theServerRemembersTheTokens();
+  const sent = failureOf(request(PATH, { method: 'PATCH' }, { owner: currentSession() }));
+  await vi.waitFor(() => expect(held.asked()).toBe(true));
+
+  startAnotherSession();
+  held.letItGo();
+
+  expect(await sent).toBeInstanceOf(AnswerOfAnEarlierSession);
+  expect(tokens).toEqual([]);
+});
+
+it('does not send a refused request again when the user changes while a new token is asked for', async () => {
+  theBrowserHolds('XSRF-TOKEN=refused');
+  const held = theTokenHeldBack('token-of-the-next-user');
+  const tokens = theServerRemembersTheTokens(() => refusal(403, 'auth.csrf'));
+  const sent = failureOf(request(PATH, { method: 'PATCH' }, { owner: currentSession() }));
+  await vi.waitFor(() => expect(held.asked()).toBe(true));
+
+  startAnotherSession();
+  held.letItGo();
+
+  expect(await sent).toBeInstanceOf(AnswerOfAnEarlierSession);
+  expect(tokens).toEqual(['refused']);
+});
+
+it('gives the answer that sets the cookie also when the user has changed while it was on its way', async () => {
+  const held = anAnswerHeldBack(() => new HttpResponse(null, { status: 201 }));
+  const sent = request<void>(
+    PATH,
+    { method: 'GET' },
+    { owner: currentSession(), keptAfterAChange: true },
+  );
+  await vi.waitFor(() => expect(held.asked()).toBe(true));
+
+  startAnotherSession();
+  held.letItGo();
+
+  await expect(sent).resolves.toBeUndefined();
+});
+
+it('gives a refusal of a request that sets the cookie, after the user has changed, as an answer of an earlier session', async () => {
+  const held = anAnswerHeldBack(() =>
+    HttpResponse.json(problem(401, 'auth.invalid-credentials'), { status: 401 }),
+  );
+  const sent = failureOf(
+    request<void>(PATH, { method: 'GET' }, { owner: currentSession(), keptAfterAChange: true }),
+  );
+  await vi.waitFor(() => expect(held.asked()).toBe(true));
+
+  startAnotherSession();
+  held.letItGo();
+
+  expect(await sent).toBeInstanceOf(AnswerOfAnEarlierSession);
+});
+
+it('checks before each sending of a change, the second try after a refused token too', async () => {
+  theBrowserHolds('XSRF-TOKEN=refused');
+  theServerGivesTheToken('token-of-the-same-user');
+  const tokens = theServerRemembersTheTokens(() => refusal(403, 'auth.csrf'));
+  const checks: string[] = [];
+
+  await failureOf(
+    request(
+      PATH,
+      { method: 'PATCH' },
+      {
+        owner: currentSession(),
+        beforeSending: () => {
+          checks.push(`before ${tokens.length}`);
+          return Promise.resolve();
+        },
+      },
+    ),
+  );
+
+  expect(checks).toEqual(['before 0', 'before 1']);
+  expect(tokens).toEqual(['refused', 'token-of-the-same-user']);
+});
+
+it('sends no second try when the check finds another user after the token was refused', async () => {
+  theBrowserHolds('XSRF-TOKEN=refused');
+  theServerGivesTheToken('token-of-the-next-user');
+  const tokens = theServerRemembersTheTokens(() => refusal(403, 'auth.csrf'));
+  let checked = 0;
+
+  const error = await failureOf(
+    request(
+      PATH,
+      { method: 'PATCH' },
+      {
+        owner: currentSession(),
+        beforeSending: () => {
+          checked += 1;
+          if (checked === 2) {
+            startAnotherSession();
+          }
+          return Promise.resolve();
+        },
+      },
+    ),
+  );
+
+  expect(error).toBeInstanceOf(AnswerOfAnEarlierSession);
+  expect(tokens).toEqual(['refused']);
+});
+
+it('sends nothing when the check before a change fails', async () => {
+  theBrowserHolds('XSRF-TOKEN=token-of-the-cookie');
+  const tokens = theServerRemembersTheTokens();
+  const refused = new Error('Another user is signed in.');
+
+  const error = await failureOf(
+    request(PATH, { method: 'PATCH' }, { beforeSending: () => Promise.reject(refused) }),
+  );
+
+  expect(error).toBe(refused);
+  expect(tokens).toEqual([]);
+});
+
+it('makes no check before reading', async () => {
+  server.use(http.get(PATH, () => HttpResponse.json({ name: 'a thing' })));
+  const check = vi.fn(() => Promise.resolve());
+
+  await request(PATH, undefined, { beforeSending: check });
+
+  expect(check).not.toHaveBeenCalled();
 });

@@ -9,7 +9,11 @@ import { MemoryRouter } from 'react-router';
 import { z } from 'zod';
 import { BackLink } from '../../src/shared/components/BackLink';
 import { Button } from '../../src/shared/components/Button';
+import { ButtonLink } from '../../src/shared/components/ButtonLink';
+import { Checkbox } from '../../src/shared/components/Checkbox';
+import { EmptyText } from '../../src/shared/components/EmptyText';
 import { IconButton } from '../../src/shared/components/IconButton';
+import { FormRefusal } from '../../src/shared/components/FormRefusal';
 import { LanguageSwitcher } from '../../src/shared/components/LanguageSwitcher';
 import { LoadingPlaceholder } from '../../src/shared/components/LoadingPlaceholder';
 import { MainActions } from '../../src/shared/components/MainActions';
@@ -17,6 +21,7 @@ import { NewPasswordField } from '../../src/shared/components/NewPasswordField';
 import { PageHeading } from '../../src/shared/components/PageHeading';
 import { PasswordField } from '../../src/shared/components/PasswordField';
 import { QuestionDialog } from '../../src/shared/components/QuestionDialog';
+import { RoleIcons } from '../../src/shared/components/RoleSwitch';
 import { Select } from '../../src/shared/components/Select';
 import {
   SettingsAction,
@@ -25,17 +30,21 @@ import {
   SettingsList,
 } from '../../src/shared/components/Settings';
 import { SwitchRow } from '../../src/shared/components/SwitchRow';
+import { TermsBox } from '../../src/shared/components/TermsBox';
 import { TextButton } from '../../src/shared/components/TextButton';
 import { TextField } from '../../src/shared/components/TextField';
 import { TextLink } from '../../src/shared/components/TextLink';
 import { ToastList } from '../../src/shared/components/ToastList';
 import { Tooltip } from '../../src/shared/components/Tooltip';
 import { startI18n } from '../../src/shared/i18n/i18n';
+import type { PolicyVersionResponse } from '../../src/shared/models/api';
 import type { Language } from '../../src/shared/models/language';
+import { CURRENT_POLICY_KEY } from '../../src/shared/services/policy';
 import { useToasts } from '../../src/shared/services/toasts';
 import '../../src/shared/styles/tokens.css';
 import '../../src/shared/styles/base.css';
 import { SHOWCASE_MARK } from './mark';
+import { POLICY, SHORT_POLICY } from './policy';
 import styles from './showcase.module.css';
 
 const nothing = () => {};
@@ -55,6 +64,27 @@ const LIST_OF_LANGUAGES: Language[] = [
 ];
 const listClient = new QueryClient();
 listClient.setQueryData(['languages'], LIST_OF_LANGUAGES);
+
+// The terms are put in beforehand too, and never asked again: the showcase has no server.
+function withTerms(policy: PolicyVersionResponse): QueryClient {
+  const client = new QueryClient({ defaultOptions: { queries: { staleTime: Infinity } } });
+  client.setQueryData(CURRENT_POLICY_KEY, policy);
+  return client;
+}
+queryClient.setQueryData(CURRENT_POLICY_KEY, POLICY);
+const shortTermsClient = withTerms(SHORT_POLICY);
+// A request for the terms that failed: the box shows its failure and does not ask again by itself.
+const failedTermsClient = new QueryClient({
+  defaultOptions: { queries: { retry: false, retryOnMount: false, staleTime: Infinity } },
+});
+failedTermsClient
+  .getQueryCache()
+  .build(failedTermsClient, { queryKey: CURRENT_POLICY_KEY })
+  .setState({
+    status: 'error',
+    error: new Error('The showcase has no server.'),
+    fetchStatus: 'idle',
+  });
 
 // A trial form, as a screen will write it: the rules in Zod, the fields given to React Hook Form.
 const fieldRules = z.object({
@@ -105,6 +135,23 @@ function Fields() {
   );
 }
 
+// A refusal of the whole form: the line stands under the password, the frames of both fields are red.
+function RefusedForm() {
+  return (
+    <form noValidate onSubmit={(event) => event.preventDefault()} className={styles.fields}>
+      <TextField label="E-mail" type="email" defaultValue="liza@example.com" markedBy="refusal" />
+      <div className={styles.refused}>
+        <PasswordField label="Password" markedBy="refusal" />
+        <FormRefusal id="refusal" text="Incorrect e-mail or password." />
+      </div>
+      <FormRefusal
+        text="If an account with this e-mail exists, a letter with a link is on its way."
+        done
+      />
+    </form>
+  );
+}
+
 function Settings() {
   const [statistics, setStatistics] = useState(false);
   return (
@@ -114,6 +161,8 @@ function Settings() {
       <SwitchRow label="Statistics" on={statistics} onChange={setStatistics} />
       <SettingsLink to="/profile/language" label="Language" value="English" />
       <SettingsAction onClick={nothing}>Start teaching</SettingsAction>
+      <SettingsInfo label="I learn" value="On" checkMark />
+      <SwitchRow label="Daily reminder" on onChange={nothing} disabled />
     </SettingsList>
   );
 }
@@ -158,6 +207,54 @@ function Questions() {
           Terms
         </TextLink>
       </QuestionDialog>
+    </>
+  );
+}
+
+// The second screen of the registration in short: the checkboxes open once the text is read to the end.
+function Terms() {
+  const [read, setRead] = useState(false);
+  const [agreed, setAgreed] = useState(false);
+  const [statistics, setStatistics] = useState(false);
+  return (
+    <>
+      <TermsBox onReadToEnd={() => setRead(true)} />
+      <section aria-label="Consents" className={styles.checkboxes}>
+        <Checkbox
+          label="I agree to the Terms and policy"
+          checked={agreed}
+          onChange={setAgreed}
+          disabled={!read}
+        />
+        <Checkbox
+          label="Statistics"
+          checked={statistics}
+          onChange={setStatistics}
+          disabled={!read}
+        />
+      </section>
+    </>
+  );
+}
+
+// Every state of a checkbox side by side: ticked, not ticked, unavailable and with an error.
+function Checkboxes() {
+  const [ticked, setTicked] = useState(true);
+  const [empty, setEmpty] = useState(false);
+  const [wrong, setWrong] = useState(false);
+  return (
+    <>
+      <section aria-label="Checkbox states" className={styles.checkboxes}>
+        <Checkbox label="Ticked" checked={ticked} onChange={setTicked} />
+        <Checkbox label="Not ticked" checked={empty} onChange={setEmpty} />
+        <Checkbox label="Unavailable" checked={false} onChange={nothing} disabled />
+      </section>
+      <Checkbox
+        label="With an error"
+        checked={wrong}
+        onChange={setWrong}
+        error={wrong ? undefined : 'Tick it to go on.'}
+      />
     </>
   );
 }
@@ -251,6 +348,18 @@ function Showcase() {
         </h2>
         <LoadingPlaceholder />
         <LoadingPlaceholder shape="control" />
+        <LoadingPlaceholder label="Checking the link…" />
+        <EmptyText>Nothing to practise yet</EmptyText>
+      </section>
+
+      <section aria-labelledby="roles" className={styles.card}>
+        <h2 id="roles" className={styles.heading}>
+          Icons of the roles: the current one pressed
+        </h2>
+        <div className={styles.row}>
+          <RoleIcons current="teacher" onChoose={nothing} />
+          <RoleIcons current="learner" onChoose={nothing} />
+        </div>
       </section>
 
       <section aria-labelledby="language" className={styles.card}>
@@ -276,6 +385,23 @@ function Showcase() {
         <Fields />
       </section>
 
+      <section aria-labelledby="refused-form" className={styles.card}>
+        <h2 id="refused-form" className={styles.heading}>
+          A refusal of the whole form
+        </h2>
+        <RefusedForm />
+      </section>
+
+      <section aria-labelledby="button-link" className={styles.card}>
+        <h2 id="button-link" className={styles.heading}>
+          A move in the look of a button
+        </h2>
+        <ButtonLink to="/create-account">Create account</ButtonLink>
+        <ButtonLink to="/sign-in" main>
+          Sign in
+        </ButtonLink>
+      </section>
+
       <section aria-labelledby="settings" className={styles.card}>
         <h2 id="settings" className={styles.heading}>
           Settings
@@ -295,6 +421,29 @@ function Showcase() {
           Question before an action
         </h2>
         <Questions />
+      </section>
+
+      <section aria-labelledby="terms" className={styles.card}>
+        <h2 id="terms" className={styles.heading}>
+          Terms and checkboxes
+        </h2>
+        <Terms />
+      </section>
+
+      <section aria-labelledby="checkboxes" className={styles.card}>
+        <h2 id="checkboxes" className={styles.heading}>
+          Checkboxes
+        </h2>
+        <Checkboxes />
+      </section>
+
+      <section aria-labelledby="terms-failed" className={styles.card}>
+        <h2 id="terms-failed" className={styles.heading}>
+          Terms that did not load
+        </h2>
+        <QueryClientProvider client={failedTermsClient}>
+          <TermsBox onReadToEnd={nothing} />
+        </QueryClientProvider>
       </section>
 
       <section aria-labelledby="main-button" className={styles.card}>
@@ -371,12 +520,22 @@ function TooClose() {
           Sixth
         </button>
       </div>
+      {/* Lines with a checkbox that touch outside a named list: the check has to find them. */}
+      <div className={styles.checkboxes}>
+        <Checkbox label="Seventh" checked={false} onChange={nothing} />
+        <Checkbox label="Eighth" checked={false} onChange={nothing} />
+      </div>
     </main>
   );
 }
 
 const LONG_NAME = 'AleksandraAleksandraAleksandra';
 const LONG_FILE = 'English_grammar_present_perfect_and_past_simple_worksheet.pdf';
+// An address with no place to break, as the server could give it in the terms.
+const longTermsClient = withTerms({
+  ...POLICY,
+  policyText: `Contact address: ${LONG_NAME}${LONG_NAME}@example.com.\n\n${POLICY.policyText}`,
+});
 
 // Values longer than their place, as a user can give them: each has to break inside its card, window or message.
 function LongTexts() {
@@ -399,6 +558,9 @@ function LongTexts() {
           Show a long message
         </Button>
       </div>
+      <QueryClientProvider client={longTermsClient}>
+        <TermsBox onReadToEnd={nothing} />
+      </QueryClientProvider>
       <QuestionDialog
         open={asked}
         question="Do you have the rights to this material?"
@@ -470,7 +632,20 @@ function CloudInABlock() {
   );
 }
 
+// Terms shorter than their box: the checkboxes open at once, with nothing to scroll.
+function ShortTerms() {
+  return (
+    <main data-showcase={SHOWCASE_MARK} className={styles.page}>
+      <h1 className={styles.title}>Short terms</h1>
+      <QueryClientProvider client={shortTermsClient}>
+        <Terms />
+      </QueryClientProvider>
+    </main>
+  );
+}
+
 const SAMPLES: Record<string, () => JSX.Element> = {
+  'short-terms': ShortTerms,
   'small-buttons': TooSmall,
   'close-buttons': TooClose,
   'long-texts': LongTexts,

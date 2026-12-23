@@ -1,10 +1,17 @@
 import '@testing-library/jest-dom/vitest';
 import { cleanup, configure } from '@testing-library/react';
 import i18n from 'i18next';
-import { afterAll, afterEach, beforeAll, expect } from 'vitest';
+import { afterAll, afterEach, beforeAll, expect, vi } from 'vitest';
 import { startI18n } from '../i18n/i18n';
+import { rememberTheAcceptedAction } from '../services/acceptedAction';
+import { forgetTheCorrections } from '../services/me';
+import { forgetTheActions } from '../services/actions';
+import { forgetThePauses } from '../services/shownRefusal';
+import { useCurrentRole } from '../services/currentRole';
 import { useToasts } from '../services/toasts';
+import { installScreenWidth, setWideScreen } from './screenWidth';
 import { server } from './server';
+import { installSight } from './sight';
 
 // A slow machine gets time to draw a page; a fast one does not wait: the tests go on as soon as the page is there.
 configure({ asyncUtilTimeout: 2000 });
@@ -22,7 +29,26 @@ if (!('showModal' in HTMLDialogElement.prototype)) {
   });
 }
 
+// jsdom draws nothing, so there is nowhere to scroll: the end-to-end tests measure what the page brings into sight.
+Element.prototype.scrollIntoView ??= () => {};
+
+installScreenWidth();
+installSight();
+
 let unpreparedRequests: string[] = [];
+
+// Requests a test has sent that have not had their answer yet.
+const unanswered = new Set<string>();
+const LONGEST_WAIT_MS = 2000;
+const STEP_MS = 10;
+
+// A request a test left on its way still gets the answer that test prepared, instead of failing the next test.
+async function untilEveryRequestIsAnswered(): Promise<void> {
+  await new Promise((resolve) => setTimeout(resolve, 0));
+  for (let waited = 0; unanswered.size > 0 && waited < LONGEST_WAIT_MS; waited += STEP_MS) {
+    await new Promise((resolve) => setTimeout(resolve, STEP_MS));
+  }
+}
 
 beforeAll(async () => {
   server.listen({
@@ -31,18 +57,28 @@ beforeAll(async () => {
       defaults.error();
     },
   });
+  server.events.on('request:start', ({ requestId }) => unanswered.add(requestId));
+  server.events.on('request:end', ({ requestId }) => unanswered.delete(requestId));
   await startI18n();
 });
 
 afterEach(async () => {
+  vi.useRealTimers();
   cleanup();
+  await untilEveryRequestIsAnswered();
   server.resetHandlers();
-  // What one test has put into the browser does not reach the next test: the remembered language, the cookies, the messages and their timers.
+  // What one test has put into the browser does not reach the next test: the remembered language and role, the cookies, the messages and their timers.
   localStorage.clear();
   for (const cookie of document.cookie.split('; ')) {
     document.cookie = `${cookie.split('=')[0]}=; Max-Age=0; Path=/`;
   }
   useToasts.getState().clear();
+  useCurrentRole.setState({ role: null, section: null });
+  rememberTheAcceptedAction(null);
+  forgetTheActions();
+  forgetThePauses();
+  forgetTheCorrections();
+  setWideScreen(false);
   await i18n.changeLanguage('en');
   // A request no test has prepared an answer for fails the test, also a test that expects a failure of the network.
   const unprepared = unpreparedRequests;

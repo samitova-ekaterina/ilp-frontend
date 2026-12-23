@@ -1,9 +1,10 @@
-import { act, render, screen } from '@testing-library/react';
+import { act, render, screen, waitFor } from '@testing-library/react';
 import type { MeResponse } from '../shared/models/api';
 import { createMemoryRouter } from 'react-router';
 import { RouterProvider } from 'react-router/dom';
-import { beforeEach, expect, it } from 'vitest';
-import { withRequests } from '../shared/testing/render';
+import { expect, it } from 'vitest';
+import { useCurrentRole } from '../shared/services/currentRole';
+import { newRequests, withRequests } from '../shared/testing/render';
 import {
   learner,
   nobodySignedIn,
@@ -13,7 +14,6 @@ import {
   teacherAndLearner,
 } from '../shared/testing/server';
 import { MainMenu } from './MainMenu';
-import { useMenuRole } from './menuRole';
 
 // The routes of the test name the role of a page the way the list of routes of the application does.
 const ROUTES = [
@@ -23,8 +23,8 @@ const ROUTES = [
   { path: '*' },
 ].map((route) => ({ ...route, Component: MainMenu }));
 
-async function renderMenuAt(path: string, person: MeResponse = teacherAndLearner) {
-  server.use(signedInAs(person));
+async function renderMenuAt(path: string, user: MeResponse = teacherAndLearner) {
+  server.use(signedInAs(user));
   const router = createMemoryRouter(ROUTES, { initialEntries: [path] });
   render(withRequests(<RouterProvider router={router} />));
   await screen.findByRole('navigation');
@@ -35,68 +35,91 @@ function addresses(): (string | null)[] {
   return screen.getAllByRole('link').map((link) => link.getAttribute('href'));
 }
 
-beforeEach(() => {
-  useMenuRole.setState({ role: 'teacher' });
-});
-
 it('is a named list of sections without the name of the product', async () => {
   await renderMenuAt('/lessons');
 
   const menu = screen.getByRole('navigation', { name: 'Sections' });
 
   expect(menu).not.toHaveTextContent('ILP');
-  expect(screen.getAllByRole('listitem')).toHaveLength(4);
+  expect(screen.getAllByRole('listitem')).toHaveLength(2);
 });
 
-it('shows the sections of a teacher on a page of a teacher', async () => {
-  await renderMenuAt('/students/7');
+it('shows a teacher only the sections that work: the lessons and the profile', async () => {
+  await renderMenuAt('/lessons');
 
   const links = screen.getAllByRole('link');
 
-  expect(addresses()).toEqual(['/lessons', '/students', '/library', '/profile']);
+  expect(addresses()).toEqual(['/lessons', '/profile']);
   expect(links[0]).toHaveAccessibleName('Lessons');
-  expect(links[3]).toHaveAccessibleName('Profile');
+  expect(links[1]).toHaveAccessibleName('Profile');
 });
 
-it('shows the sections of a learner on a page of a learner', async () => {
+it('shows a learner only the sections that work: today and the profile', async () => {
   await renderMenuAt('/today');
 
   const links = screen.getAllByRole('link');
 
-  expect(addresses()).toEqual(['/today', '/library', '/level', '/profile']);
-  expect(links[2]).toHaveAccessibleName('Level');
+  expect(addresses()).toEqual(['/today', '/profile']);
+  expect(links[0]).toHaveAccessibleName('Today');
 });
 
 it('marks the section the open page belongs to', async () => {
-  await renderMenuAt('/students/7');
+  await renderMenuAt('/lessons/5');
 
-  const [lessons, students] = screen.getAllByRole('link');
+  const [lessons, profile] = screen.getAllByRole('link');
 
-  expect(students).toHaveAttribute('aria-current', 'page');
-  expect(lessons).not.toHaveAttribute('aria-current');
+  expect(lessons).toHaveAttribute('aria-current', 'page');
+  expect(profile).not.toHaveAttribute('aria-current');
 });
 
-it('shows the sections of a teacher on a page both roles share when nothing was opened before', async () => {
-  await renderMenuAt('/library');
+it('shows the sections of a teacher on a page both roles share on a new device', async () => {
+  await renderMenuAt('/profile');
 
-  expect(addresses()).toEqual(['/lessons', '/students', '/library', '/profile']);
+  expect(addresses()).toEqual(['/lessons', '/profile']);
 });
 
 it('keeps the sections of a learner when a learner opens a page both roles share', async () => {
   const router = await renderMenuAt('/today');
 
-  await act(() => router.navigate('/library'));
+  await act(() => router.navigate('/profile'));
 
-  expect(addresses()).toEqual(['/today', '/library', '/level', '/profile']);
+  expect(addresses()).toEqual(['/today', '/profile']);
+});
+
+it('makes the role of a page opened by an address the current role', async () => {
+  useCurrentRole.setState({ role: 'teacher' });
+
+  await renderMenuAt('/today/tasks/4');
+
+  expect(addresses()).toEqual(['/today', '/profile']);
+  expect(useCurrentRole.getState().role).toBe('learner');
+});
+
+it.each(['/today/tasks/4', '/TODAY', '/today/'])(
+  'remembers on the device the current role and the section of %s, as the router opens it',
+  async (address) => {
+    await renderMenuAt(address);
+
+    expect(localStorage.getItem('ilp.role')).toBe('learner');
+    expect(localStorage.getItem('ilp.section')).toBe('/today');
+  },
+);
+
+it('keeps the remembered section when the page is in no section of the menu', async () => {
+  useCurrentRole.setState({ role: 'learner', section: '/profile' });
+
+  await renderMenuAt('/students/7');
+
+  expect(useCurrentRole.getState()).toMatchObject({ role: 'teacher', section: '/profile' });
 });
 
 it.each([
-  ['a teacher', teacher, ['/lessons', '/students', '/library', '/profile']],
-  ['a learner', learner, ['/today', '/library', '/level', '/profile']],
-])('shows %s the sections of the only role on a page both roles share', async (_, person, own) => {
-  useMenuRole.setState({ role: person === teacher ? 'learner' : 'teacher' });
+  ['a teacher', teacher, ['/lessons', '/profile']],
+  ['a learner', learner, ['/today', '/profile']],
+])('shows %s the sections of the only role on a page both roles share', async (_, user, own) => {
+  useCurrentRole.setState({ role: user === teacher ? 'learner' : 'teacher' });
 
-  await renderMenuAt('/library', person);
+  await renderMenuAt('/profile', user);
 
   expect(addresses()).toEqual(own);
 });
@@ -104,7 +127,7 @@ it.each([
 it('shows a learner the sections of a learner even on a page of a teacher', async () => {
   await renderMenuAt('/lessons', learner);
 
-  expect(addresses()).toEqual(['/today', '/library', '/level', '/profile']);
+  expect(addresses()).toEqual(['/today', '/profile']);
 });
 
 it('shows no menu when nobody has signed in', async () => {
@@ -113,11 +136,13 @@ it('shows no menu when nobody has signed in', async () => {
     [{ path: '*', Component: () => [<MainMenu key="menu" />, <p key="page">The page</p>] }],
     { initialEntries: ['/library'] },
   );
-  const requests = withRequests(<RouterProvider router={router} />);
+  const requests = newRequests();
 
-  render(requests);
+  render(withRequests(<RouterProvider router={router} />, requests));
 
   expect(await screen.findByText('The page')).toBeVisible();
-  await act(() => new Promise((resolve) => setTimeout(resolve, 50)));
+  // The answer must have reached the menu before the test looks: no menu before it proves nothing.
+  await waitFor(() => expect(requests.getQueryData(['me'])).toBeNull());
+  await act(() => Promise.resolve());
   expect(screen.queryByRole('navigation')).not.toBeInTheDocument();
 });
