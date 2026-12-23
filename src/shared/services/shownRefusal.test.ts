@@ -134,6 +134,7 @@ it('holds every link of the same kind for a pause of one of them, and no other k
   const { result } = renderHook(() => ({
     second: useShownRefusal(ofTheLink('password-reset', 'second')),
     confirmation: useShownRefusal(ofTheLink('email-confirmation', 'second')),
+    password: useShownRefusal('password'),
   }));
 
   act(() =>
@@ -145,6 +146,7 @@ it('holds every link of the same kind for a pause of one of them, and no other k
 
   expect(result.current.second.waiting).toBe(true);
   expect(result.current.confirmation.waiting).toBe(false);
+  expect(result.current.password.waiting).toBe(false);
 });
 
 it.each([

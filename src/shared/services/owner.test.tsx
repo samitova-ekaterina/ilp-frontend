@@ -488,6 +488,54 @@ it('takes a waiting action back on the way to the next page, while the page left
   expect(requests.getMutationCache().getAll()).toEqual([]);
 });
 
+it('leaves alone what waits for the network and is no action of a user', async () => {
+  const requests = newRequests();
+  const { unmount } = aPageWithAnAction(requests);
+  const other = renderHook(() => useMutation({ mutationFn: () => Promise.resolve('sent') }), {
+    wrapper: ({ children }) => withRequests(children, requests),
+  });
+  onlineManager.setOnline(false);
+  act(() => other.result.current.mutate());
+  await waitFor(() => expect(other.result.current.isPaused).toBe(true));
+
+  unmount();
+  onlineManager.setOnline(true);
+
+  await waitFor(() => expect(other.result.current.data).toBe('sent'));
+});
+
+it('passes on a refusal with a pause of an action without a name', async () => {
+  theServerCountsTheChanges();
+  server.use(
+    http.patch(PATH, () =>
+      HttpResponse.json(problem(429, 'auth.too-many-attempts'), {
+        status: 429,
+        headers: { 'Retry-After': '120' },
+      }),
+    ),
+  );
+  const { result } = anAction();
+
+  act(() => result.current.mutate('Anna'));
+
+  await waitFor(() => expect(result.current.error).toMatchObject({ status: 429 }));
+});
+
+it('takes no pause from a failure that is no answer of the server', async () => {
+  theServerCountsTheChanges();
+  const requests = newRequests();
+  const { result } = renderHook(
+    () => useMutation(owned(() => Promise.reject(new Error('no answer')), { action: 'sign-in' })),
+    { wrapper: ({ children }) => withRequests(children, requests) },
+  );
+
+  act(() => result.current.mutate());
+
+  await waitFor(() => expect(result.current.error).toMatchObject({ message: 'no answer' }));
+  const { result: shown } = renderHook(() => useShownRefusal('sign-in'));
+  expect(shown.current).toMatchObject({ refusal: null, waiting: false });
+});
+
 it('takes back nothing of a page closed before', async () => {
   const changes = theServerCountsTheChanges();
   const requests = newRequests();

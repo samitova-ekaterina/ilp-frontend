@@ -92,10 +92,8 @@ async function makesRequestsWait(page: Page, wait: (typeof WAITS)[number]) {
     if (begun) {
       asked = true;
       await token.done;
-      return route.fulfill({
-        json: [],
-        headers: { 'Set-Cookie': 'XSRF-TOKEN=prepared; Path=/' },
-      });
+      await withTheToken(page);
+      return route.fulfill({ json: [] });
     }
     return route.fallback();
   });
@@ -465,10 +463,8 @@ test.describe('a new password asked for again after it was taken back', () => {
           return route.fulfill({ status });
         }
       }
-      return route.fulfill({
-        json: [],
-        headers: { 'Set-Cookie': 'XSRF-TOKEN=prepared; Path=/' },
-      });
+      await withTheToken(page);
+      return route.fulfill({ json: [] });
     });
     return first;
   }

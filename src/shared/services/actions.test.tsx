@@ -124,6 +124,10 @@ it('keeps the record of a new asking when the one taken back before it ends late
 it('names no link whose action waits since the user before, only one sent already', () => {
   const waiting = ofTheLink('email-confirmation', 'waiting');
   const sent = ofTheLink('email-confirmation', 'sent');
+  // What is left of an action taken back names nothing.
+  const taken = ofTheLink('email-confirmation', 'taken');
+  askOnce(taken, 'a-value');
+  takeBack(taken);
   askOnce(waiting, 'a-value');
   askOnce(sent, 'another-value');
   goingOut(sent, numberOf(sent));

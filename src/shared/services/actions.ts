@@ -198,7 +198,8 @@ export function useResultOfTheLink(
   action: LetterAction,
   link: string | null,
 ): ResultOfALink | null {
-  const last = actions((state) => state[ofTheLink(action, link ?? '')]);
+  // A page without a link finds nothing: no link is named "null".
+  const last = actions((state) => state[ofTheLink(action, String(link))]);
   return last === undefined
     ? null
     : {
