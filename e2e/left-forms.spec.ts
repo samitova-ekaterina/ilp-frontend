@@ -1,6 +1,6 @@
 import type { Page } from '@playwright/test';
 import type { MeResponse } from '../src/shared/models/api/index.ts';
-import { expect, GUEST, learner, test, withTheToken } from './app.ts';
+import { expect, GUEST, learner, openWithHistory, test, withTheToken } from './app.ts';
 import { aLink, anna, heldBack, Server, signIn } from './twoUsers.ts';
 
 const PASSWORD = 'a password of the test';
@@ -508,20 +508,10 @@ test.describe('a page left before its own answer', () => {
       page,
     }) => {
       const server = new Server();
-      server.signedIn = unconfirmed;
-      await server.serve(page);
-      await page.goto('/profile/email');
-      await inTheMenu(page, 'Profile').click();
-      await expect(heading(page, 'Profile')).toBeVisible();
-      await page
-        .getByRole('main')
-        .getByRole('link', { name: /e-mail/i })
-        .first()
-        .click();
-      await expect(page.getByLabel('New e-mail')).toBeVisible();
       server.signedIn = anna;
+      await server.serve(page);
       const profile = await heldPage(page, 'ProfilePage');
-      await page.reload();
+      await openWithHistory(page, ['/profile/email', '/profile', '/profile/email']);
       await expect.poll(profile.asked).toBe(true);
 
       if (way === 'Skip to content') {

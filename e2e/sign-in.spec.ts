@@ -161,6 +161,9 @@ test.describe('a learner', () => {
   });
 });
 
+const MONTH =
+  /^(January|February|March|April|May|June|July|August|September|October|November|December) \d{4}$/;
+
 // The texts are in English and in Russian: a browser in another language reads the English ones.
 for (const locale of ['lt-LT', 'pl-PL']) {
   test.describe(`a guest whose browser is in ${locale}`, () => {
@@ -195,9 +198,10 @@ for (const locale of ['lt-LT', 'pl-PL']) {
       const months = page.getByLabel('Birth month and year').getByRole('option');
 
       await expect(months.filter({ hasText: /^January \d{4}$/ }).first()).toBeAttached();
-      expect((await months.allTextContents()).slice(1).join(' ')).toMatch(
-        /^((January|February|March|April|May|June|July|August|September|October|November|December) \d{4} ?)+$/,
-      );
+      // Firefox of Playwright crashes when code run in the page reads an element found by its label: only checks here.
+      // Only the first line, which asks to choose, is not a month in English.
+      await expect(months.filter({ hasNotText: MONTH })).toHaveCount(1);
+      await expect(months.first()).not.toHaveText(MONTH);
     });
   });
 }

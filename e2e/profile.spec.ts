@@ -1,5 +1,5 @@
 import type { Page } from '@playwright/test';
-import { expect, GUEST, learner, test, withTheToken } from './app.ts';
+import { expect, GUEST, learner, openWithHistory, test, withTheToken } from './app.ts';
 import { bob, heldBack, Server, signIn } from './twoUsers.ts';
 
 test.use({ user: learner });
@@ -204,19 +204,14 @@ test.describe('Back and Forward pressed while the sign-in page is loading', () =
       });
       const files = heldBack();
       const asked = new Set<string>();
-      await page.goto('/lessons');
-      await page
-        .getByRole('navigation', { name: 'Sections' })
-        .getByRole('link', { name: 'Profile' })
-        .click();
-      await expect(page.getByRole('heading', { level: 1, name: 'Profile' })).toBeVisible();
-      await page.reload();
-      await expect(page.getByRole('heading', { level: 1, name: 'Profile' })).toBeVisible();
+      // WebKit takes a file loaded before from its memory, past this answer: neither page has been opened here.
       await page.route(/\/assets\/(SignInPage|LessonsPage)-.*\.js$/, async (route) => {
         asked.add(route.request().url());
         await files.done;
         return route.continue();
       });
+      await openWithHistory(page, ['/lessons', '/profile']);
+      await expect(page.getByRole('heading', { level: 1, name: 'Profile' })).toBeVisible();
 
       await leave(page);
       await expect.poll(() => asked.size).toBe(1);

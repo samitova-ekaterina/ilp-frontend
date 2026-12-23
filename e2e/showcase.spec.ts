@@ -605,7 +605,10 @@ for (const { opener, question, places } of QUESTION_WINDOWS) {
     await page.keyboard.press('Shift+Tab');
     const backward = await walkWithKey(page, 'Shift+Tab');
     const stops = [...new Set([...forward.stops, ...backward.stops])];
-    const buttons = await page.getByRole('dialog').getByRole('button').allTextContents();
+    const buttons: (string | null)[] = [];
+    for (const button of await page.getByRole('dialog').getByRole('button').all()) {
+      buttons.push(await button.textContent());
+    }
 
     // WebKit, as Safari, takes Tab past a link, so the link Terms is not a stop there.
     expect(places).toEqual(expect.arrayContaining(stops));

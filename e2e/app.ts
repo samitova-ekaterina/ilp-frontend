@@ -97,6 +97,30 @@ const PAGES_FOR_EVERYONE = [
   { path: '/email-confirmation', heading: 'E-mail confirmation' },
 ] as const;
 
+// Opens the last address with the others behind it in the history, as after a reload; their files are not loaded yet.
+export async function openWithHistory(page: Page, addresses: string[]): Promise<void> {
+  const last = addresses.at(-1) ?? '/';
+  expect(last, 'the last address is only a path').not.toMatch(/[?#]/);
+  await page.addInitScript(
+    ({ all, opened }) => {
+      // Only a tab just opened has no state: the router gives each entry its own.
+      if (window.location.pathname !== opened || window.history.state !== null) {
+        return;
+      }
+      all.forEach((address, idx) => {
+        const state = { usr: null, key: `entry-${idx}`, idx };
+        if (idx === 0) {
+          window.history.replaceState(state, '', address);
+        } else {
+          window.history.pushState(state, '', address);
+        }
+      });
+    },
+    { all: addresses, opened: last },
+  );
+  await page.goto(last);
+}
+
 export const GUEST_PAGES = [
   { path: '/sign-in', heading: 'Sign in' },
   { path: '/create-account', heading: 'Create account' },
