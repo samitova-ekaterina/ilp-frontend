@@ -29,6 +29,9 @@ if (!('showModal' in HTMLDialogElement.prototype)) {
   });
 }
 
+// jsdom draws nothing, so there is nowhere to scroll: the end-to-end tests measure what the page brings into sight.
+Element.prototype.scrollIntoView ??= () => {};
+
 installScreenWidth();
 installSight();
 

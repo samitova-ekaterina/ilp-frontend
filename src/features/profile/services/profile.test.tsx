@@ -1,7 +1,7 @@
 import { act, renderHook, waitFor } from '@testing-library/react';
 import i18n from 'i18next';
 import { http, HttpResponse } from 'msw';
-import { beforeAll, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 import { anAnswerHeldBack } from '../../../shared/testing/heldAnswer';
 import { silenceTheErrorLog } from '../../../shared/testing/log';
 import { sentForTheNextUser } from '../../../shared/testing/waitingAction';
@@ -18,10 +18,12 @@ import { takeBack } from '../../../shared/services/actions';
 import { askWhoAmIAnew } from '../../../shared/services/me';
 import { useLearningLinks } from '../../../shared/services/learningLinks';
 import {
+  ApiError,
   AnswerOfAnEarlierSession,
   currentSession,
   startAnotherSession,
 } from '../../../shared/services/request';
+import { languageOfTheTexts } from '../../../shared/i18n/i18n';
 import { askOnce, useOnItsWay } from '../../../shared/services/actions';
 import { anotherTab } from '../../../shared/testing/otherTab';
 import * as otherTabs from '../../../shared/services/otherTabs';
@@ -239,12 +241,14 @@ it.each([
 });
 
 it.each([
-  ['the profile', (() => useChangeProfile('name')) as Sending],
-  ['the e-mail', (() => useCorrectEmail()) as Sending],
-  ['the password', (() => useChangePassword()) as Sending],
+  ['name', (() => useChangeProfile('name')) as Sending],
+  ['timeZone', (() => useChangeProfile('time-zone')) as Sending],
+  ['language', (() => useChangeProfile('language')) as Sending],
+  ['email', (() => useCorrectEmail()) as Sending],
+  ['password', (() => useChangePassword()) as Sending],
 ])(
-  'marks a change of %s as shown by its form and asks nothing anew after a refusal',
-  async (_, hook) => {
+  'marks a change of the row %s as shown by its form, names the form and asks nothing anew after a refusal',
+  async (row, hook) => {
     silenceTheErrorLog();
     let asked = 0;
     server.use(
@@ -266,7 +270,10 @@ it.each([
 
     await act(() => result.current.mutateAsync({}).catch(() => undefined));
 
-    expect(requests.getMutationCache().getAll()[0]?.meta).toEqual({ refusalShownByForm: true });
+    expect(requests.getMutationCache().getAll()[0]?.meta).toMatchObject({
+      refusalShownByForm: true,
+      nameOfTheForm: `profile:rows.${row}`,
+    });
     expect(asked).toBe(0);
   },
 );
@@ -689,5 +696,88 @@ describe('the own address corrected here', () => {
     expect(currentSession()).not.toBe(session);
     expect(other.heard).not.toContainEqual({ address: NEW, state: 'sent' });
     other.close();
+  });
+});
+
+it.each([
+  ['user.email-already-confirmed', true],
+  ['user.email-taken', false],
+])(
+  'marks the refusal %s of an e-mail as one its form does not show again: %s',
+  async (code, may) => {
+    silenceTheErrorLog();
+    const refused = problem(409, code);
+    server.use(
+      http.put('/api/v1/users/me/email', () => HttpResponse.json(refused, { status: 409 })),
+      http.get(ME_PATH, () => HttpResponse.json(learner)),
+    );
+    const requests = newRequests();
+    const { result } = renderHook((() => useCorrectEmail()) as Sending, {
+      wrapper: ({ children }) => withRequests(children, requests),
+    });
+
+    await act(() => result.current.mutateAsync({}).catch(() => undefined));
+
+    const meta = requests.getMutationCache().getAll()[0]?.meta;
+    expect(meta?.mayBeOnAnotherScreen?.(new ApiError(409, refused))).toBe(may);
+  },
+);
+
+describe('the language of the screen after a change', () => {
+  afterEach(() => i18n.changeLanguage('en'));
+
+  function changing(me: () => Response, action: 'name' | 'language' = 'language') {
+    server.use(
+      http.patch(ME_PATH, () => new HttpResponse(null, { status: 204 })),
+      http.get(ME_PATH, me),
+    );
+    return renderHook((() => useChangeProfile(action)) as Sending, {
+      wrapper: ({ children }) => withRequests(children),
+    }).result;
+  }
+
+  it('is the one the profile names, when another tab has saved it since', async () => {
+    const result = changing(() => HttpResponse.json({ ...learner, interfaceLanguage: 'ru' }));
+
+    await act(() => result.current.mutateAsync({ interfaceLanguage: 'en' }));
+
+    expect(languageOfTheTexts()).toBe('ru');
+  });
+
+  it('is the one chosen when the profile cannot be read', async () => {
+    silenceTheErrorLog();
+    const result = changing(() =>
+      HttpResponse.json(problem(503, 'common.unavailable'), { status: 503 }),
+    );
+
+    await act(() => result.current.mutateAsync({ interfaceLanguage: 'ru' }));
+
+    expect(languageOfTheTexts()).toBe('ru');
+  });
+
+  it('stays after a change of another row, whatever the profile names', async () => {
+    const result = changing(
+      () => HttpResponse.json({ ...learner, interfaceLanguage: 'ru' }),
+      'name',
+    );
+
+    await act(() => result.current.mutateAsync({ displayName: 'Nina' }));
+
+    expect(languageOfTheTexts()).toBe('en');
+  });
+
+  it('is not turned for the next user', async () => {
+    let changed = false;
+    const result = changing(() => {
+      if (!changed) {
+        changed = true;
+        startAnotherSession();
+      }
+      return HttpResponse.json({ ...learner, interfaceLanguage: 'ru' });
+    });
+
+    await act(() => result.current.mutateAsync({ interfaceLanguage: 'ru' }).catch(() => undefined));
+
+    expect(languageOfTheTexts()).toBe('en');
   });
 });

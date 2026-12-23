@@ -1,8 +1,11 @@
 import { useEffect, useState } from 'react';
 import { create } from 'zustand';
-import type { ActionKey } from './actions';
+import { type ActionKey, nameOf } from './actions';
+import { openAddress } from './openAddress';
 import type { Refusal } from './refusals';
 import { currentSession } from './request';
+import { isTheSameAddress } from './thePage';
+import { useToasts } from './toasts';
 
 const SECOND = 1000;
 
@@ -13,8 +16,47 @@ type Pause = { refusal: Refusal; since: number; until: number; session: symbol }
 // and so does the form of another link of the same kind.
 const pauses = create<Record<string, Pause | undefined>>(() => ({}));
 
-function nameOf(action: ActionKey): string {
-  return action.split(':')[0];
+// The forms on the screen now, by their actions, each with its address: each opening is a form of its own.
+const openForms = new Map<string, Map<symbol, string | null>>();
+
+// The form an action is asked from, or nothing for a switch, a row or a question window.
+export function formOf(action: ActionKey): symbol | null {
+  return [...(openForms.get(nameOf(action))?.keys() ?? [])].at(-1) ?? null;
+}
+
+// Where the form stands, also while the router is at the next page already.
+export function addressOfTheForm(action: ActionKey, form: symbol): string | null {
+  return openForms.get(nameOf(action))?.get(form) ?? null;
+}
+
+export function isFormOpen(action: ActionKey, form: symbol): boolean {
+  return openForms.get(nameOf(action))?.has(form) ?? false;
+}
+
+// The user has given up the way to another page or come back from it before it was drawn: a form still on the
+// screen at its own address shows its refusals itself.
+export function letTheOpenFormsTell(): void {
+  const open = openAddress() ?? '';
+  for (const forms of openForms.values()) {
+    for (const [form, address] of forms) {
+      if (isTheSameAddress(open, address ?? '')) {
+        useToasts.getState().leaveTheRefusalToTheForm(form);
+      }
+    }
+  }
+}
+
+function useOpenForm(action: ActionKey): void {
+  const name = nameOf(action);
+  useEffect(() => {
+    const form = Symbol(name);
+    const forms = openForms.get(name) ?? new Map<symbol, string | null>();
+    openForms.set(name, forms.set(form, openAddress()));
+    useToasts.getState().leaveThePauseToTheForm(name);
+    return () => {
+      forms.delete(form);
+    };
+  }, [name]);
 }
 
 function secondsLeft(until: number, now: number): number {
@@ -40,8 +82,15 @@ export function forgetThePauses(): void {
   pauses.setState({}, true);
 }
 
+// The server has lifted the pause, or may have: the next try asks the server itself.
+export function forgetThePauseOf(action: ActionKey): void {
+  pauses.setState({ [nameOf(action)]: undefined });
+  useToasts.getState().forgetTheRefusals(nameOf(action));
+}
+
 // A refusal of a form stays until the next try; a pause is counted from the answer and ends by itself.
 export function useShownRefusal(action: ActionKey) {
+  useOpenForm(action);
   const [refusal, setRefusal] = useState<Refusal | null>(null);
   // The time of the last count, so that the shown number follows the clock.
   const [counted, setNow] = useState(() => Date.now());

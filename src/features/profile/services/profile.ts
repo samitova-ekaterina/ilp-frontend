@@ -1,5 +1,7 @@
 import { useMutation } from '@tanstack/react-query';
+import i18n from 'i18next';
 import { useTranslation } from 'react-i18next';
+import { chooseLanguage } from '../../../shared/i18n/i18n';
 import type {
   EmailCorrectionRequest,
   LearningLinkResponse,
@@ -7,14 +9,23 @@ import type {
   ProfileChangeRequest,
 } from '../../../shared/models/api';
 import { LEARNING_LINKS_KEY } from '../../../shared/services/learningLinks';
-import { noteTheCorrection, showTheChange } from '../../../shared/services/me';
+import {
+  noteTheCorrection,
+  showAndTellTheChange,
+  showTheChange,
+} from '../../../shared/services/me';
 import {
   canHearTheOtherTabs,
   type Correction,
   tellTheCorrection,
 } from '../../../shared/services/otherTabs';
-import { type Owner, owned } from '../../../shared/services/owner';
-import { type ApiError, isApiError, request } from '../../../shared/services/request';
+import { isLeft, type Owner, owned } from '../../../shared/services/owner';
+import {
+  type ApiError,
+  currentSession,
+  isApiError,
+  request,
+} from '../../../shared/services/request';
 import { windowOf } from '../../../shared/services/toastHost';
 import { useToasts } from '../../../shared/services/toasts';
 
@@ -29,7 +40,7 @@ export function useStartRole(kind: 'teaching' | 'learning') {
     ...owned(
       async (_: void, asked, client) => {
         await request<void>(`/api/v1/users/me/${kind}`, { method: 'PUT' }, asked);
-        await showTheChange(client);
+        await showAndTellTheChange(client);
       },
       { action: kind },
     ),
@@ -98,16 +109,36 @@ function sendJson(
 
 // After each change the profile shows what the server has saved, so "who am I" is asked anew.
 // Each row of the profile is its own action: a name on its way does not hold the time zone.
-export function useChangeProfile(action: 'name' | 'time-zone' | 'language') {
+const ROW_OF = { name: 'name', 'time-zone': 'timeZone', language: 'language' } as const;
+
+// The screen turns to the new language before the change is over: the message is in it too, and no other language
+// is chosen in the form meanwhile. Not for another user who has signed in since.
+async function turnToTheLanguage(language: string | undefined, { owner }: Owner): Promise<void> {
+  if (language !== undefined && owner === currentSession()) {
+    await chooseLanguage(language);
+    await i18n.loadNamespaces('profile');
+  }
+}
+
+export function useChangeProfile(action: keyof typeof ROW_OF) {
+  const row = ROW_OF[action];
   return useMutation({
     ...owned(
       async (change: ProfileChangeRequest, asked, client) => {
         await sendJson('/api/v1/users/me', 'PATCH', change, asked);
-        await showTheChange(client);
+        const now = await showAndTellTheChange(client);
+        // Another tab may have saved another language since: the one of the profile is taken.
+        await turnToTheLanguage(
+          change.interfaceLanguage && (now?.interfaceLanguage ?? change.interfaceLanguage),
+          asked,
+        );
       },
       { action },
     ),
-    meta: { refusalShownByForm: true },
+    // Told also after the form was left; the form open still only leads back to the profile.
+    onSuccess: (_data, _variables, _result, context) =>
+      useToasts.getState().showDone(i18n.t(`profile:saved.${row}`), windowOf(context)),
+    meta: { refusalShownByForm: true, nameOfTheForm: `profile:rows.${row}` },
   });
 }
 
@@ -165,7 +196,7 @@ export function useCorrectEmail() {
           );
         } catch (error) {
           if (isConfirmedAlready(error)) {
-            await showTheChange(client);
+            await showAndTellTheChange(client);
           }
           throw error;
         }
@@ -173,16 +204,25 @@ export function useCorrectEmail() {
       },
       { action: 'email' },
     ),
+    onSuccess: (_data, _variables, _result, context) =>
+      useToasts.getState().showDone(t('profile:email.saved'), windowOf(context)),
     onError: (error, _variables, _result, context) => {
-      if (isConfirmedAlready(error)) {
+      // A form left before the answer has it told with its name by the common handler.
+      if (isConfirmedAlready(error) && !isLeft(context)) {
         useToasts.getState().showDone(t(`refusals.${ALREADY_CONFIRMED}`), windowOf(context));
       }
     },
-    meta: { refusalShownByForm: true },
+    meta: {
+      refusalShownByForm: true,
+      nameOfTheForm: 'profile:rows.email',
+      // The page leads back to the profile then, and its form shows nothing.
+      mayBeOnAnotherScreen: isConfirmedAlready,
+    },
   });
 }
 
 export function useChangePassword() {
+  const { t } = useTranslation();
   return useMutation({
     ...owned(
       async (change: PasswordChangeRequest, asked, client) => {
@@ -191,6 +231,8 @@ export function useChangePassword() {
       },
       { action: 'password' },
     ),
-    meta: { refusalShownByForm: true },
+    onSuccess: (_data, _variables, _result, context) =>
+      useToasts.getState().showDone(t('profile:password.saved'), windowOf(context)),
+    meta: { refusalShownByForm: true, nameOfTheForm: 'profile:rows.password' },
   });
 }

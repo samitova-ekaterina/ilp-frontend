@@ -1,5 +1,5 @@
 import { expect, it } from 'vitest';
-import { isThePage, isUnder } from './thePage';
+import { isTheSameAddress, isThePage, isUnder } from './thePage';
 
 it.each(['/profile/password', '/profile/password/', '/Profile/PASSWORD'])(
   'takes %s for the page, as the router opens it',
@@ -46,4 +46,16 @@ it('keeps a slash written as %2F inside its part of the address', () => {
 it('reads a part that is not a valid code as it stands', () => {
   expect(isThePage('/profile/%E0%A4%A', '/profile/:part')).toBe(true);
   expect(isThePage('/profile/%E0%A4%A', '/profile/password')).toBe(false);
+});
+
+it.each([
+  ['/sign-in/', '/sign-in', true],
+  ['/Sign-In', '/sign-in//', true],
+  ['/%73ign-in', '/sign-in', true],
+  ['/', '/', true],
+  ['/', '/sign-in', false],
+  ['/profile', '/profile/name', false],
+])('says of the addresses %s and %s whether they are of one page: %s', (one, other, same) => {
+  expect(isTheSameAddress(one, other)).toBe(same);
+  expect(isTheSameAddress(other, one)).toBe(same);
 });

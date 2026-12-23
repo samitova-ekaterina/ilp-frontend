@@ -1,15 +1,20 @@
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { useState } from 'react';
+import { useTranslation } from 'react-i18next';
 import { useNavigate } from 'react-router';
 import type { PasswordResetLetterRequest, PasswordResetRequest } from '../../../shared/models/api';
-import { ofTheLink, sayThatAUserIsSignedIn } from '../../../shared/services/actions';
+import { ofTheLink } from '../../../shared/services/actions';
 import {
   askWhetherStillSignedIn,
   showTheChange,
   showTheEndOfTheSession,
 } from '../../../shared/services/me';
 import { isTheLinkOpen } from '../../../shared/services/linkValue';
-import { isOnTheWayToAnotherPage, owned } from '../../../shared/services/owner';
+import { isLeft, isOnTheWayToAnotherPage, owned } from '../../../shared/services/owner';
+import { tellTheNewPassword } from '../../../shared/services/otherTabs';
+import { forgetThePauseOf } from '../../../shared/services/shownRefusal';
+import { useToasts } from '../../../shared/services/toasts';
+import { windowOf } from '../../../shared/services/toastHost';
 import { request } from '../../../shared/services/request';
 import { SIGN_IN_PATH } from '../../../shared/services/session';
 
@@ -17,6 +22,7 @@ const JSON_TYPE = { 'Content-Type': 'application/json' };
 
 // The answer is the same for any address: it does not tell whether an account has it.
 export function useSendPasswordResetLetter() {
+  const { t } = useTranslation();
   return useMutation({
     ...owned(
       (form: PasswordResetLetterRequest, asked) =>
@@ -27,7 +33,13 @@ export function useSendPasswordResetLetter() {
         ),
       { action: 'password-reset-letter' },
     ),
-    meta: { refusalShownByForm: true },
+    // The form open still says it under the field of the address.
+    onSuccess: (_data, _variables, _result, context) => {
+      if (isLeft(context)) {
+        useToasts.getState().showDone(t('auth:forgotPassword.sent'), windowOf(context));
+      }
+    },
+    meta: { refusalShownByForm: true, nameOfTheForm: 'auth:forgotPassword.title' },
   });
 }
 
@@ -49,6 +61,10 @@ export function useResetPassword(link: string) {
           record.fail(error);
           throw error;
         }
+        // The server has lifted the pause of the sign-in for the owner of the link; for anyone else it says it again.
+        forgetThePauseOf('sign-in');
+        // Its sessions have ended in every tab: each asks whether its user is still signed in.
+        tellTheNewPassword();
         const now = await askWhetherStillSignedIn(client);
         // The page says that a user is still signed in only when the answer has named one.
         record.end(now === undefined ? null : now !== null);
@@ -56,7 +72,11 @@ export function useResetPassword(link: string) {
       },
       { resultKeptAfterAChange: true, action: () => keyOf({ link }) },
     ),
-    meta: { refusalShownByForm: true },
+    meta: {
+      refusalShownByForm: true,
+      nameOfTheForm: 'auth:resetPassword.title',
+      refusalKeptByThePage: true,
+    },
   });
 }
 
@@ -73,12 +93,12 @@ export function useSignInAfterTheCheck(link: string) {
       now = await showTheChange(client);
     }
     setChecking(false);
-    if (now === undefined) {
+    // A user still signed in is told by the page of the link, which knows it from the answer itself;
+    // a second failure is shown by the frame.
+    if (now !== null) {
       return;
     }
-    if (now !== null) {
-      sayThatAUserIsSignedIn(keyOf({ link }));
-    } else if (isTheLinkOpen(link) && !isOnTheWayToAnotherPage()) {
+    if (isTheLinkOpen(link) && !isOnTheWayToAnotherPage()) {
       await navigate(SIGN_IN_PATH);
     } else {
       // The user has gone on, to a page of the session that has ended or to another link.

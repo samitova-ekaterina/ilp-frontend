@@ -42,7 +42,11 @@
     "title": "Count how you use ILP?",
     "text": "You have turned 18, so we ask again. You can change this later in Profile."
   },
-  "saved": "Saved.",
+  "saved": {
+    "name": "Name saved.",
+    "timeZone": "Time zone saved.",
+    "language": "Language saved."
+  },
   "fields": {
     "displayName": {
       "not-blank": "Enter a name",

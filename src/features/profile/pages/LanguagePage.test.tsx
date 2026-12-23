@@ -33,6 +33,7 @@ it('saves the language, turns the screen to it and says so in it', async () => {
   server.use(
     http.patch(ME_PATH, async ({ request }) => {
       sent = await request.json();
+      server.use(http.get(ME_PATH, () => HttpResponse.json({ ...liza, interfaceLanguage: 'ru' })));
       return new HttpResponse(null, { status: 204 });
     }),
   );
@@ -45,8 +46,8 @@ it('saves the language, turns the screen to it and says so in it', async () => {
 
   await waitFor(() => expect(router.state.location.pathname).toBe('/profile'));
   expect(sent).toEqual({ interfaceLanguage: 'ru' });
-  expect(i18n.language).toBe('ru');
-  expect(useToasts.getState().toasts).toMatchObject([{ kind: 'done', text: 'Сохранено.' }]);
+  expect(i18n.resolvedLanguage).toBe('ru');
+  expect(useToasts.getState().toasts).toMatchObject([{ kind: 'done', text: 'Язык сохранён.' }]);
 });
 
 it('says a refusal of the server under the list and stays on the screen', async () => {

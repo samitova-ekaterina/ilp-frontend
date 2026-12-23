@@ -63,7 +63,7 @@ export default function SignInPage() {
   // The server has signed the user in, but the browser has not kept the session: the user is told what to do.
   const { search } = useLocation();
   const client = useQueryClient();
-  const notKept = useAcceptedAction() === 'sign-in' && !signIn.isPending && nobodyIsKnown(client);
+  const notKept = useAcceptedAction() === 'sign-in' && !signingIn && nobodyIsKnown(client);
 
   const fields = useClosedWhileSending();
   useNotSentAfterLeaving('sign-in', () => {
@@ -96,8 +96,7 @@ export default function SignInPage() {
   });
 
   const line =
-    (shown.refusal && refusalText(shown.refusal, common, i18n.language)) ||
-    (notKept ? t('signIn.notKept') : null);
+    (shown.refusal && refusalText(shown.refusal, common)) || (notKept ? t('signIn.notKept') : null);
   const marked = shown.refusal?.code === WRONG_DATA ? refusalId : undefined;
   const emailField = register('email');
   const passwordField = register('password');

@@ -5,6 +5,7 @@ import { QuestionDialog } from '../shared/components/QuestionDialog';
 import { SwitchRow } from '../shared/components/SwitchRow';
 import { useMe } from '../shared/services/me';
 import { askOnce, useOnItsWay } from '../shared/services/actions';
+import { useCancelNotSent } from '../shared/services/owner';
 import { useGiveStatisticsConsent } from '../shared/services/statisticsConsent';
 
 // Kept with the data of the user, so Cancel holds until the user signs out and asks again at the next sign-in.
@@ -19,6 +20,7 @@ export function StatisticsQuestion() {
   const consent = useGiveStatisticsConsent();
   // The switch of the profile sends the same choice: while either is on its way, the other waits.
   const onItsWay = useOnItsWay('statistics-consent');
+  const cancelNotSent = useCancelNotSent('statistics-consent', consent.reset);
   const [on, setOn] = useState(false);
   const open = me.data?.statisticsConsentQuestionPending === true && putOff.data === false;
   return (
@@ -33,7 +35,13 @@ export function StatisticsQuestion() {
           consent.mutate(on);
         }
       }}
-      onCancel={() => client.setQueryData(PUT_OFF_KEY, true)}
+      onCancel={() => {
+        // A choice made by the switch of the profile is not of this window.
+        if (consent.isPending) {
+          cancelNotSent();
+        }
+        client.setQueryData(PUT_OFF_KEY, true);
+      }}
     >
       <SwitchRow label={t('rows.statistics')} on={on} disabled={onItsWay} onChange={setOn} />
     </QuestionDialog>

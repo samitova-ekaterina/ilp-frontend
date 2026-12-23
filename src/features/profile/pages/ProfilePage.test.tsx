@@ -1,4 +1,13 @@
-import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { onlineManager } from '@tanstack/react-query';
+import {
+  act,
+  fireEvent,
+  render,
+  renderHook,
+  screen,
+  waitFor,
+  within,
+} from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { http, HttpResponse } from 'msw';
 import { createMemoryRouter } from 'react-router';
@@ -6,10 +15,11 @@ import { RouterProvider } from 'react-router/dom';
 import { expect, it } from 'vitest';
 import type { LearningLinkResponse, MeResponse } from '../../../shared/models/api';
 import { askOnce } from '../../../shared/services/actions';
+import { arrivedAfterTheSignOut, useSigningOut } from '../../../shared/services/session';
 import { useToasts } from '../../../shared/services/toasts';
 import { anAnswerHeldBack } from '../../../shared/testing/heldAnswer';
 import { silenceTheErrorLog } from '../../../shared/testing/log';
-import { withRequests } from '../../../shared/testing/render';
+import { newRequests, withRequests } from '../../../shared/testing/render';
 import {
   LEARNING_LINKS_PATH,
   liza,
@@ -275,7 +285,7 @@ it('turns the statistics back when the server refuses the choice', async () => {
   expect(row).toHaveAttribute('aria-checked', 'true');
 });
 
-it('signs the user out and opens the sign-in page', async () => {
+it('signs the user out and leaves the way to the sign-in page to the frame', async () => {
   const user = userEvent.setup();
   let closed = false;
   server.use(
@@ -284,12 +294,14 @@ it('signs the user out and opens the sign-in page', async () => {
       return new HttpResponse(null, { status: 204 });
     }),
   );
-  const router = openTheProfile();
+  openTheProfile();
+  const { result } = renderHook(() => useSigningOut());
 
   await user.click(await screen.findByRole('button', { name: 'Sign out' }));
 
-  await waitFor(() => expect(router.state.location.pathname).toBe('/sign-in'));
+  await waitFor(() => expect(result.current).toBe(true));
   expect(closed).toBe(true);
+  act(() => arrivedAfterTheSignOut());
 });
 
 it('shows the choice of the statistics on its way, sent from elsewhere, and keeps the switch closed until it is answered', async () => {
@@ -358,4 +370,46 @@ it('sends one role for two presses of the action of the question', async () => {
   expect(screen.getByRole('button', { name: 'Starting…' })).toBeDisabled();
   answer.letItGo();
   expect(sent).toBe(1);
+});
+
+it.each(['Cancel', 'Escape'])(
+  'does not ask for a role when its question is closed with %s before the network is back',
+  async (how) => {
+    const user = userEvent.setup();
+    openTheProfile();
+    await user.click(await screen.findByRole('button', { name: 'I teach' }));
+    onlineManager.setOnline(false);
+    await user.click(screen.getByRole('button', { name: 'Start teaching' }));
+    const waiting = screen.getByRole('button', { name: 'Starting…' });
+
+    if (how === 'Cancel') {
+      await user.click(screen.getByRole('button', { name: 'Cancel' }));
+    } else {
+      fireEvent(screen.getByRole('dialog'), new Event('cancel', { cancelable: true }));
+    }
+    onlineManager.setOnline(true);
+
+    // No answer is prepared for the role: a request would fail the test.
+    await user.click(screen.getByRole('button', { name: 'I teach' }));
+    expect(waiting).toHaveTextContent('Start teaching');
+    expect(waiting).toBeEnabled();
+  },
+);
+
+it('closes the question about a role the user has got meanwhile', async () => {
+  const user = userEvent.setup();
+  server.use(signedInAs(liza));
+  const requests = newRequests();
+  const router = createMemoryRouter([{ path: '/profile', Component: ProfilePage }], {
+    initialEntries: ['/profile'],
+  });
+  render(withRequests(<RouterProvider router={router} />, requests));
+  await user.click(await screen.findByRole('button', { name: 'I teach' }));
+  const dialog = screen.getByRole('dialog');
+  const asked = dialog.hasAttribute('open');
+
+  act(() => requests.setQueryData(['me'], { ...liza, roles: ['learner', 'teacher'] }));
+
+  expect(asked).toBe(true);
+  await waitFor(() => expect(dialog).not.toHaveAttribute('open'));
 });

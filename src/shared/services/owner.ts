@@ -15,6 +15,7 @@ import {
   failTheLink,
   goingOut,
   isTakenBack,
+  nameOf,
   numberOf,
   takeBack,
 } from './actions';
@@ -27,13 +28,55 @@ import {
   isApiError,
   request,
 } from './request';
-import { rememberThePause } from './shownRefusal';
+import { openAddress, rememberTheAddresses } from './openAddress';
+import {
+  addressOfTheForm,
+  formOf,
+  isFormOpen,
+  letTheOpenFormsTell,
+  rememberThePause,
+} from './shownRefusal';
 import { rememberTheWindowOf } from './toastHost';
+import { isTheSameAddress } from './thePage';
+import { useToasts } from './toasts';
 
 // The session in which the user pressed the button, kept with the action also while it waits for the network.
 const owners = new WeakMap<MutationFunctionContext, symbol>();
 // An action asked for once at a time and its number, which its request checks right before it goes.
 const numbers = new WeakMap<MutationFunctionContext, { action: ActionKey; number: symbol }>();
+
+// The form an action was asked from: the form shows the result itself, unless the user has left it.
+const askedFrom = new WeakMap<
+  MutationFunctionContext,
+  { action: ActionKey; form: symbol; at: string | null }
+>();
+
+// The form of the action is gone, or going: its result would be seen by nobody there and is told as a message.
+export function isLeft(context: MutationFunctionContext): boolean {
+  const asked = askedFrom.get(context);
+  return asked !== undefined && (hasLeft(asked.at) || !isFormOpen(asked.action, asked.form));
+}
+
+// The form an action was asked from, or nothing for a switch, a row or a question window.
+export function askedOnTheForm(context: MutationFunctionContext): symbol | undefined {
+  return askedFrom.get(context)?.form;
+}
+
+// The name of the action, the same for every link of one kind.
+export function actionOf(context: MutationFunctionContext): string | undefined {
+  const asked = numbers.get(context);
+  return asked && nameOf(asked.action);
+}
+
+// Another form of the action is open now: it shows a pause of the server by its own count.
+export function isAskedOnAFormOpenedAgain(context: MutationFunctionContext): boolean {
+  const asked = askedFrom.get(context);
+  if (asked === undefined || hasLeft(asked.at)) {
+    return false;
+  }
+  const open = formOf(asked.action);
+  return open !== null && open !== asked.form;
+}
 
 // What an action gives each of its requests: whose it is and the check before each change is sent.
 export type Owner = Required<Pick<Asked, 'owner' | 'beforeSending'>>;
@@ -87,6 +130,12 @@ export function owned<TData, TVariables = void>(
       const key = typeof action === 'function' ? action(variables) : action;
       if (key !== undefined) {
         numbers.set(context, { action: key, number: numberOf(key) });
+        // Asked anew: what was told of the last asking is no news any more.
+        useToasts.getState().forgetTheRefusals(nameOf(key));
+        const form = formOf(key);
+        if (form !== null) {
+          askedFrom.set(context, { action: key, form, at: addressOfTheForm(key, form) });
+        }
       }
       return { action: key };
     },
@@ -138,13 +187,17 @@ export function owned<TData, TVariables = void>(
   };
 }
 
-// What is to be done once the user starts to leave the page: a form takes its action back.
-const onLeaving = new Set<() => void>();
+type Router = Pick<ReturnType<typeof createBrowserRouter>, 'state' | 'subscribe'>;
+type Place = Router['state']['location'];
+type Way = { from: Place; to: Place };
 
-function whenThePageIsLeft(act: () => void): () => void {
-  onLeaving.add(act);
+// What is to be done once the user starts to go somewhere: a form left on that way takes its action back.
+const onEachWay = new Set<(way: Way) => void>();
+
+function onEachWayTaken(act: (way: Way) => void): () => void {
+  onEachWay.add(act);
   return () => {
-    onLeaving.delete(act);
+    onEachWay.delete(act);
   };
 }
 
@@ -155,53 +208,90 @@ export function isOnTheWayToAnotherPage(): boolean {
   return onTheWay;
 }
 
-type Router = Pick<ReturnType<typeof createBrowserRouter>, 'state' | 'subscribe'>;
+// The user has chosen another page than the one at this address, which may still be on the screen.
+export function hasLeft(address: string | null): boolean {
+  const open = openAddress();
+  return onTheWay || (open !== null && (address === null || !isTheSameAddress(address, open)));
+}
 
 // Heard from the router itself, in the very press: the page left stays on the screen while the next one is loading,
 // and a page drawn a moment later would let the network, back at that moment, send what must not go.
 export function hearOfEveryLeaving(router: Router): () => void {
   let place = router.state.location;
   let chosen = place;
-  return router.subscribe(({ navigation, location }) => {
+  rememberTheAddresses(place.pathname, place.pathname);
+  const forget = router.subscribe(({ navigation, location }) => {
     const next = navigation.location ?? location;
-    const isLeft = next !== chosen && next.pathname !== place.pathname;
+    const way = next === chosen ? null : { from: place, to: next };
     chosen = next;
     place = location;
-    onTheWay = next.pathname !== location.pathname;
-    if (isLeft) {
-      onLeaving.forEach((act) => act());
+    const wasOnTheWay = onTheWay;
+    onTheWay = !isTheSameAddress(next.pathname, location.pathname);
+    const arrived = !onTheWay && (wasOnTheWay || location.pathname !== openAddress());
+    rememberTheAddresses(location.pathname, next.pathname);
+    if (arrived) {
+      letTheOpenFormsTell();
+    }
+    if (way !== null) {
+      onEachWay.forEach((act) => act(way));
     }
   });
+  return () => {
+    forget();
+    rememberTheAddresses(null, null);
+  };
+}
+
+// An action not sent yet is taken back, and nothing of what it was asked with stays in the store of the actions.
+function takeBackNotSent(client: QueryClient, action: ActionKey): boolean {
+  let takenBack = takeBack(action);
+  const mutations = client.getMutationCache();
+  for (const waiting of mutations.getAll()) {
+    const asked = waiting.state.context as Pressed | undefined;
+    // It keeps what was typed, a password too.
+    if (waiting.state.isPaused && asked?.action === action) {
+      mutations.remove(waiting);
+      takenBack = true;
+    }
+  }
+  return takenBack;
+}
+
+// Cancel of a question window: what has not gone yet does not go, what has gone waits for its answer.
+export function useCancelNotSent(action: ActionKey, forget: () => void): () => void {
+  const client = useQueryClient();
+  return () => {
+    if (takeBackNotSent(client, action)) {
+      forget();
+    }
+  };
+}
+
+function toAnotherPage({ from, to }: Way): boolean {
+  return !isTheSameAddress(to.pathname, from.pathname);
 }
 
 // A change as a password, not sent yet and waiting for the network or for the token, is not sent once its form
 // is left or closed by another one. The user may still stay, when the next page is given up while it is loading:
 // the form then opens again, because its action is not on its way any more.
-export function useNotSentAfterLeaving(action: ActionKey, openTheForm: () => void): void {
+// A page may show different forms at one address, as the page of a link of a letter: it says itself which way leaves it.
+export function useNotSentAfterLeaving(
+  action: ActionKey,
+  openTheForm: () => void,
+  leavesTheForm: (to: Place) => boolean = () => false,
+): void {
   const client = useQueryClient();
   const openAgain = useEffectEvent(openTheForm);
+  const leaves = useEffectEvent((way: Way) => toAnotherPage(way) || leavesTheForm(way.to));
   useEffect(() => {
-    const leave = () => {
-      let takenBack = takeBack(action);
-      const mutations = client.getMutationCache();
-      for (const waiting of mutations.getAll()) {
-        const asked = waiting.state.context as Pressed | undefined;
-        // It keeps what was typed, a password too.
-        if (waiting.state.isPaused && asked?.action === action) {
-          mutations.remove(waiting);
-          takenBack = true;
-        }
-      }
-      return takenBack;
-    };
-    const forget = whenThePageIsLeft(() => {
-      if (leave()) {
+    const forget = onEachWayTaken((way) => {
+      if (leaves(way) && takeBackNotSent(client, action)) {
         openAgain();
       }
     });
     return () => {
       forget();
-      leave();
+      takeBackNotSent(client, action);
     };
   }, [client, action]);
 }

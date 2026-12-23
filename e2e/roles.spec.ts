@@ -71,3 +71,58 @@ test.describe('a learner with a teacher', () => {
     await expect(page.getByRole('group', { name: 'Role' })).toHaveCount(0);
   });
 });
+
+for (const [mine, others] of [
+  ['Lessons', 'Today'],
+  ['Today', 'Lessons'],
+] as const) {
+  test(`the section opened last is remembered with its own role: ${mine} here, ${others} in another tab before`, async ({
+    page,
+    context,
+    user,
+  }) => {
+    const sections = page.getByRole('navigation', { name: 'Sections' });
+    await page.goto(`/${mine.toLowerCase()}`);
+    await expect(page.getByRole('heading', { level: 1, name: mine })).toBeVisible();
+    const other = await context.newPage();
+    await other.route('**/api/v1/languages', (route) => route.fulfill({ json: [] }));
+    await other.route('**/api/v1/learning-links', (route) => route.fulfill({ json: [] }));
+    await other.route('**/api/v1/users/me', (route) => route.fulfill({ json: user }));
+    await other.goto(`/${others.toLowerCase()}`);
+    await expect(other.getByRole('heading', { level: 1, name: others })).toBeVisible();
+    await other.close();
+
+    await sections.getByRole('link', { name: 'Profile' }).click();
+    await expect(page.getByRole('heading', { level: 1, name: 'Profile' })).toBeVisible();
+    await sections.getByRole('link', { name: mine }).click();
+    await expect(page.getByRole('heading', { level: 1, name: mine })).toBeVisible();
+
+    await page.goto('/');
+    await expect(page.getByRole('heading', { level: 1, name: mine })).toBeVisible();
+  });
+}
+
+test('the section opened again from a page under it is the one opened last', async ({
+  page,
+  context,
+  user,
+}) => {
+  await page.goto('/lessons/5');
+  await expect(page.getByRole('heading', { level: 1, name: 'Lesson summary' })).toBeVisible();
+  const other = await context.newPage();
+  await other.route('**/api/v1/languages', (route) => route.fulfill({ json: [] }));
+  await other.route('**/api/v1/learning-links', (route) => route.fulfill({ json: [] }));
+  await other.route('**/api/v1/users/me', (route) => route.fulfill({ json: user }));
+  await other.goto('/today');
+  await expect(other.getByRole('heading', { level: 1, name: 'Today' })).toBeVisible();
+  await other.close();
+
+  await page
+    .getByRole('navigation', { name: 'Sections' })
+    .getByRole('link', { name: 'Lessons' })
+    .click();
+  await expect(page.getByRole('heading', { level: 1, name: 'Lessons' })).toBeVisible();
+
+  await page.goto('/');
+  await expect(page.getByRole('heading', { level: 1, name: 'Lessons' })).toBeVisible();
+});

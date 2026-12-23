@@ -13,23 +13,20 @@ export function MainMenu() {
   const { role: roleOfPage } = useOpenedRoute();
   const rememberedRole = useCurrentRole((state) => state.role);
   const chooseRole = useCurrentRole((state) => state.chooseRole);
-  const rememberSection = useCurrentRole((state) => state.rememberSection);
+  const openSection = useCurrentRole((state) => state.openSection);
   const me = useMe();
   // A page of one role, opened by a link or an address, makes that role the current one.
   const role = me.data ? currentRoleOf(me.data, roleOfPage, rememberedRole) : null;
   const section = role === null ? undefined : sectionOf(pathname, role)?.path;
 
+  // Each page opened is remembered anew, also in the same section: another tab may have remembered its own since.
   useEffect(() => {
-    if (role !== null) {
+    if (role !== null && section !== undefined) {
+      openSection(role, section);
+    } else if (role !== null) {
       chooseRole(role);
     }
-  }, [role, chooseRole]);
-
-  useEffect(() => {
-    if (section !== undefined) {
-      rememberSection(section);
-    }
-  }, [section, rememberSection]);
+  }, [role, section, pathname, openSection, chooseRole]);
 
   if (role === null) {
     return null;

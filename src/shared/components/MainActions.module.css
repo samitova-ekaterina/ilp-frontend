@@ -10,7 +10,18 @@
   background: var(--color-ground);
 }
 
+/* What the page brings into sight, a refused field or a line that has appeared, stops above the place of the button. */
+:global(html):has(.actions) {
+  scroll-padding-block-end: calc(
+    var(--bottom-menu-height) + var(--space-10) + var(--button-height-large) + var(--space-14)
+  );
+}
+
 @media (min-width: 768px) {
+  :global(html):has(.actions) {
+    scroll-padding-block-end: 0;
+  }
+
   .actions {
     position: static;
     display: flex;

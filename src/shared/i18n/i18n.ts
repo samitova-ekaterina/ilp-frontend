@@ -24,8 +24,14 @@ export function chooseLanguage(language: string) {
   return i18n.changeLanguage(language);
 }
 
+// The language the texts of the screen are in: a browser in a language without texts here reads the English ones,
+// and the times and the names of months must be in the language of the texts, not of the browser.
+export function languageOfTheTexts(): string {
+  return i18n.resolvedLanguage ?? FALLBACK_LANGUAGE;
+}
+
 i18n.on('languageChanged', () => {
-  document.documentElement.lang = i18n.resolvedLanguage ?? FALLBACK_LANGUAGE;
+  document.documentElement.lang = languageOfTheTexts();
 });
 
 export function startI18n() {

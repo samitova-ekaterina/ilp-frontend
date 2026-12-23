@@ -1,3 +1,4 @@
+import { silenceTheErrorLog } from '../testing/log';
 import { QueryClient } from '@tanstack/react-query';
 import { act, renderHook, waitFor } from '@testing-library/react';
 import { http, HttpResponse } from 'msw';
@@ -5,12 +6,13 @@ import { MemoryRouter } from 'react-router';
 import { expect, it } from 'vitest';
 import { newRequests, withRequests } from '../testing/render';
 import { ME_PATH, problem, server, signedInAs, teacher } from '../testing/server';
+import { anAnswerHeldBack } from '../testing/heldAnswer';
 import { aTurnForTheMessages, anotherTab } from '../testing/otherTab';
 import { AnswerOfAnEarlierSession, request, startAnotherSession } from './request';
 import { rememberTheAcceptedAction, useAcceptedAction } from './acceptedAction';
 import { useChangesOfTheUser } from './me';
 import { useToasts } from './toasts';
-import { askOnce, useOnItsWay } from './actions';
+import { askOnce, isOnItsWay, useOnItsWay } from './actions';
 import { arrivedAfterTheSignOut, useSignIn, useSignOut, useSigningOut } from './session';
 
 const CURRENT_SESSION_PATH = '/api/v1/sessions/current';
@@ -31,6 +33,28 @@ it('keeps the user signed in when the server refuses the sign-out', async () => 
   });
 
   await waitFor(() => expect(result.current.isError).toBe(true));
+});
+
+it.each([
+  [401, true],
+  [403, false],
+])('takes the answer %i to a sign-out for its end: %s', async (status, signedOut) => {
+  silenceTheErrorLog();
+  server.use(
+    http.delete(CURRENT_SESSION_PATH, () =>
+      HttpResponse.json(problem(status, 'auth.unauthenticated'), { status }),
+    ),
+  );
+  const requests = newRequests();
+  requests.setQueryData(['me'], teacher);
+  const { result } = renderHook(() => useSignOut(), {
+    wrapper: ({ children }) => <MemoryRouter>{withRequests(children, requests)}</MemoryRouter>,
+  });
+
+  await act(() => result.current.mutateAsync().catch(() => undefined));
+
+  expect(requests.getQueryData(['me'])).toEqual(signedOut ? null : teacher);
+  act(() => arrivedAfterTheSignOut());
 });
 
 it('asks "who am I" anew after the sign-in, also when no page is waiting for it', async () => {
@@ -381,4 +405,50 @@ it('lets the sign-out be asked again after the server refused it', async () => {
   await waitFor(() => expect(result.current.signOut.isError).toBe(true));
 
   expect(result.current.onItsWay).toBe(false);
+});
+
+it.each([
+  ['a guest', null],
+  ['a user shown meanwhile', { ...teacher, email: 'bob@example.com' }],
+])('keeps the sign-in on its way until "who am I" has answered, for %s', async (_, shown) => {
+  const me = anAnswerHeldBack();
+  server.use(
+    http.post('/api/v1/sessions', () => new HttpResponse(null, { status: 201 })),
+    http.get(ME_PATH, async () => {
+      await me.held();
+      return HttpResponse.json(teacher);
+    }),
+  );
+  const requests = newRequests();
+  requests.setQueryData(['me'], shown);
+  const { result } = renderHook(() => useSignIn(), {
+    wrapper: ({ children }) => withRequests(children, requests),
+  });
+
+  act(() => {
+    askOnce('sign-in');
+    result.current.mutate(FORM);
+  });
+  await waitFor(() => expect(me.asked()).toBe(1));
+
+  expect(isOnItsWay('sign-in')).toBe(true);
+  me.letItGo();
+  await waitFor(() => expect(isOnItsWay('sign-in')).toBe(false));
+});
+
+it('takes away what a guest was refused once the guest has signed in', async () => {
+  server.use(
+    http.post('/api/v1/sessions', () => new HttpResponse(null, { status: 201 })),
+    signedInAs(teacher),
+  );
+  const requests = newRequests();
+  requests.setQueryData(['me'], null);
+  useToasts.getState().show('errors.server', undefined, null, { action: 'registration' });
+  const { result } = renderHook(() => useSignIn(), {
+    wrapper: ({ children }) => withRequests(children, requests),
+  });
+
+  await act(() => result.current.mutateAsync(FORM));
+
+  expect(useToasts.getState().toasts).toEqual([]);
 });

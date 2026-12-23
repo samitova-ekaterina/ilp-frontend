@@ -1,4 +1,10 @@
-import { type Correction, USER_CHANGED, USER_CHANNEL } from '../services/otherTabs';
+import {
+  type Correction,
+  NEW_PASSWORD,
+  PROFILE_CHANGED,
+  USER_CHANGED,
+  USER_CHANNEL,
+} from '../services/otherTabs';
 
 // Another tab of the same browser: it hears what the tested tab tells and tells it of a sign-in or a sign-out.
 export function anotherTab() {
@@ -8,6 +14,8 @@ export function anotherTab() {
   return {
     heard,
     signsInOrOut: () => channel.postMessage(USER_CHANGED),
+    setsANewPassword: () => channel.postMessage(NEW_PASSWORD),
+    changesTheProfile: () => channel.postMessage(PROFILE_CHANGED),
     correctsTheAddress: (correction: Correction) => channel.postMessage(correction),
     close: () => channel.close(),
   };

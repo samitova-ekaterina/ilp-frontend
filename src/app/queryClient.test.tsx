@@ -1,18 +1,25 @@
 import {
   MutationObserver,
+  onlineManager,
   QueryClientProvider,
   useMutation,
   useQuery,
+  type MutationMeta,
 } from '@tanstack/react-query';
-import { act, cleanup, render, renderHook, screen } from '@testing-library/react';
+import { act, cleanup, render, renderHook, screen, waitFor } from '@testing-library/react';
+import i18n from 'i18next';
 import { http, HttpResponse } from 'msw';
 import { Component, type ReactNode } from 'react';
-import { afterEach, beforeEach, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { forgetTheUser, ME_KEY } from '../shared/services/me';
 import { ActionTakenBack } from '../shared/services/actions';
+import { owned } from '../shared/services/owner';
 import { request } from '../shared/services/request';
 import { aNewUserHasSignedIn } from '../shared/services/session';
+import { letTheOpenFormsTell, useShownRefusal } from '../shared/services/shownRefusal';
+import { rememberTheAddresses } from '../shared/services/openAddress';
 import { useToasts } from '../shared/services/toasts';
+import { anAnswerHeldBack } from '../shared/testing/heldAnswer';
 import { silenceTheErrorLog } from '../shared/testing/log';
 import { learner, problem, server, teacher } from '../shared/testing/server';
 import { queryClient } from './queryClient';
@@ -276,6 +283,9 @@ it('shows the spare message without a reason when the server has not described t
       kind: 'error',
       message: 'errors.unexpected',
       refusal: undefined,
+      text: undefined,
+      action: undefined,
+      timer: null,
       window: null,
     },
   ]);
@@ -548,4 +558,298 @@ it('forgets an ended action that is on no screen at once, with what it sent', as
   await vi.advanceTimersByTimeAsync(1);
 
   expect(queryClient.getMutationCache().getAll()).toEqual([]);
+});
+
+// A form of an action, as a page draws it: it shows the refusals of its action while it is open.
+function openTheForm(
+  action: 'name' | 'sign-in' = 'name',
+  onAnotherScreen?: () => boolean,
+  meta: MutationMeta = {},
+) {
+  return renderHook(
+    () => {
+      useShownRefusal(action);
+      return useMutation({
+        ...owned((_: void, asked) => request<void>(PATH, { method: 'POST' }, asked), { action }),
+        meta: {
+          refusalShownByForm: true,
+          nameOfTheForm: 'profile:rows.name',
+          mayBeOnAnotherScreen: onAnotherScreen,
+          ...meta,
+        },
+      });
+    },
+    {
+      wrapper: ({ children }: { children: ReactNode }) => (
+        <QueryClientProvider client={queryClient}>{children}</QueryClientProvider>
+      ),
+    },
+  );
+}
+
+describe('a refusal of a form', () => {
+  // The answer comes when the test lets it go: the user leaves the form before it or stays.
+  function theAnswerIsHeldBack(answer: () => Response) {
+    const held = anAnswerHeldBack();
+    document.cookie = 'XSRF-TOKEN=a-token; Path=/';
+    server.use(
+      http.post(PATH, async () => {
+        await held.held();
+        return answer();
+      }),
+    );
+    return held;
+  }
+  const said = () =>
+    useToasts.getState().toasts.map(({ text }) => (typeof text === 'function' ? text() : text));
+  const refusedField = () =>
+    HttpResponse.json(
+      { ...problem(400, 'common.validation'), errors: [{ field: 'displayName', code: 'size' }] },
+      { status: 400 },
+    );
+  const pause = () =>
+    HttpResponse.json(problem(429, 'auth.too-many-attempts'), {
+      status: 429,
+      headers: { 'Retry-After': '60' },
+    });
+
+  beforeEach(async () => {
+    vi.useRealTimers();
+    await i18n.loadNamespaces('profile');
+  });
+
+  async function asked(held: ReturnType<typeof anAnswerHeldBack>, form = openTheForm()) {
+    act(() => form.result.current.mutate());
+    await waitFor(() => expect(held.asked()).toBe(1));
+    return form;
+  }
+
+  async function answered(held: ReturnType<typeof anAnswerHeldBack>) {
+    const [mutation] = queryClient.getMutationCache().getAll();
+    held.letItGo();
+    await waitFor(() => expect(mutation.state.status).toBe('error'));
+  }
+
+  it('is not told while the form is open to show it', async () => {
+    const held = theAnswerIsHeldBack(refusedField);
+    await asked(held);
+
+    await answered(held);
+
+    expect(said()).toEqual([]);
+  });
+
+  it('is told with the name of the form once the form was left', async () => {
+    const held = theAnswerIsHeldBack(refusedField);
+    const form = await asked(held);
+    form.unmount();
+
+    await answered(held);
+
+    expect(said()).toEqual(['Name: At most 100 characters.']);
+    openTheForm();
+    expect(said()).toEqual(['Name: At most 100 characters.']);
+  });
+
+  it('is told also when the same form is open again: that one has asked for nothing', async () => {
+    const held = theAnswerIsHeldBack(refusedField);
+    const form = await asked(held);
+    form.unmount();
+    openTheForm();
+
+    await answered(held);
+
+    expect(said()).toEqual(['Name: At most 100 characters.']);
+  });
+
+  it('is left to the form opened again when it is a pause, which that form counts itself', async () => {
+    const held = theAnswerIsHeldBack(pause);
+    const form = await asked(held);
+    form.unmount();
+    openTheForm();
+
+    await answered(held);
+
+    expect(said()).toEqual([]);
+  });
+
+  it('goes when the action is asked for once more', async () => {
+    const held = theAnswerIsHeldBack(refusedField);
+    const form = await asked(held);
+    form.unmount();
+    await answered(held);
+    const again = openTheForm();
+
+    act(() => again.result.current.mutate());
+
+    expect(said()).toEqual([]);
+  });
+
+  it.each([
+    ['goes with another try', true, []],
+    ['stays with another try while the browser is offline', false, ['errors.network']],
+  ])('that no answer has come %s', async (_, online, left) => {
+    const held = theAnswerIsHeldBack(() => HttpResponse.error());
+    const form = await asked(held);
+    onlineManager.setOnline(online);
+    await answered(held);
+    expect(messages()).toEqual(['errors.network']);
+
+    act(() => form.result.current.mutate());
+
+    expect(messages()).toEqual(left);
+    onlineManager.setOnline(true);
+  });
+
+  it('stays when another action is asked for', async () => {
+    const held = theAnswerIsHeldBack(refusedField);
+    const form = await asked(held);
+    form.unmount();
+    await answered(held);
+    const another = openTheForm('sign-in');
+
+    act(() => another.result.current.mutate());
+
+    expect(said()).toEqual(['Name: At most 100 characters.']);
+  });
+
+  it('is told in the language the screen has now', async () => {
+    const held = theAnswerIsHeldBack(refusedField);
+    const form = await asked(held);
+    form.unmount();
+    await answered(held);
+
+    await i18n.changeLanguage('ru');
+
+    expect(said()).toEqual(['Имя: Не длиннее 100 знаков.']);
+  });
+
+  it('is told as a pause, for as long as it lasts, when no form of the action is open', async () => {
+    const held = theAnswerIsHeldBack(pause);
+    const form = await asked(held);
+    form.unmount();
+
+    await answered(held);
+
+    expect(useToasts.getState().toasts).toMatchObject([
+      {
+        refusal: { code: 'auth.too-many-attempts', waitSeconds: 60 },
+      },
+    ]);
+    expect(said()).toEqual(['Name: Too many attempts. Try again in 1 minute.']);
+    // Opened again, the form counts the pause itself: two counts would differ.
+    openTheForm();
+    expect(said()).toEqual([]);
+  });
+
+  it.each([
+    ['stays', 'may be hidden there', true, ['Name: At most 100 characters.']],
+    ['goes', 'is seen there', false, []],
+  ])('%s when the user comes back to the form and it %s', async (_, _where, hidden, left) => {
+    rememberTheAddresses('/profile/name', '/profile/name');
+    const held = theAnswerIsHeldBack(refusedField);
+    const form = await asked(
+      held,
+      openTheForm('name', () => hidden),
+    );
+    rememberTheAddresses('/today', '/today');
+    await answered(held);
+    expect(said()).toEqual(['Name: At most 100 characters.']);
+
+    rememberTheAddresses('/profile/name', '/profile/name');
+    letTheOpenFormsTell();
+
+    expect(said()).toEqual(left);
+    form.unmount();
+    rememberTheAddresses(null, null);
+  });
+
+  it('of the server itself is told with the name of the form too', async () => {
+    const held = theAnswerIsHeldBack(() =>
+      HttpResponse.json(problem(503, 'common.unavailable'), { status: 503 }),
+    );
+    const form = await asked(held);
+    form.unmount();
+
+    await answered(held);
+
+    expect(said()).toEqual([`Name: ${i18n.t('errors.server')}`]);
+  });
+
+  it.each([
+    ['no answer', () => HttpResponse.error(), 'errors.network'],
+    [
+      'the end of the session',
+      () => HttpResponse.json(problem(401, 'auth.unauthenticated'), { status: 401 }),
+      'errors.unexpected',
+    ],
+  ])('%s is told as for any action, without the name', async (_, answer, message) => {
+    queryClient.setQueryData(ME_KEY, teacher);
+    const held = theAnswerIsHeldBack(answer);
+    const form = await asked(held);
+    form.unmount();
+
+    await answered(held);
+
+    expect(useToasts.getState().toasts).toMatchObject([{ message, text: undefined }]);
+  });
+
+  it('is told with no name when its form has given none', async () => {
+    const held = theAnswerIsHeldBack(refusedField);
+    const form = await asked(held, openTheForm('name', undefined, { nameOfTheForm: undefined }));
+    form.unmount();
+
+    await answered(held);
+
+    expect(said()).toEqual([]);
+  });
+
+  it('is kept for its page, as a page of a link, which shows it when opened again', async () => {
+    const held = theAnswerIsHeldBack(refusedField);
+    const form = await asked(held, openTheForm('name', undefined, { refusalKeptByThePage: true }));
+    form.unmount();
+
+    await answered(held);
+
+    expect(said()).toEqual([]);
+  });
+
+  it('of a server that has not described it is told with the name of the form', async () => {
+    const held = theAnswerIsHeldBack(() => new HttpResponse(null, { status: 400 }));
+    const form = await asked(held);
+    form.unmount();
+
+    await answered(held);
+
+    expect(said()).toEqual(['Name: It did not work.']);
+    expect(messages()).toEqual(['errors.unexpected']);
+  });
+
+  it('is told as a pause when the form opened again was left again', async () => {
+    rememberTheAddresses('/profile/name', '/profile/name');
+    const held = theAnswerIsHeldBack(pause);
+    const form = await asked(held);
+    form.unmount();
+    const again = openTheForm();
+    rememberTheAddresses('/today', '/today');
+
+    await answered(held);
+
+    expect(said()).toEqual(['Name: Too many attempts. Try again in 1 minute.']);
+    again.unmount();
+    rememberTheAddresses(null, null);
+  });
+
+  it('of an action with no form goes with its next try', async () => {
+    const held = theAnswerIsHeldBack(() =>
+      HttpResponse.json(problem(409, 'user.role-already-held'), { status: 409 }),
+    );
+    const form = await asked(held, openTheForm('name', undefined, { refusalShownByForm: false }));
+    await answered(held);
+    expect(messages()).toEqual(['errors.unexpected']);
+
+    act(() => form.result.current.mutate());
+
+    expect(messages()).toEqual([]);
+  });
 });

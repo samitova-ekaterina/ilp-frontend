@@ -1,3 +1,4 @@
+import { onlineManager } from '@tanstack/react-query';
 import { act, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { http, HttpResponse } from 'msw';
@@ -317,4 +318,37 @@ it('closes the question about a group that has gone from the list meanwhile', as
   await act(() => requests.refetchQueries({ queryKey: ['learning-links'] }));
 
   await waitFor(() => expect(dialog).not.toHaveAttribute('open'));
+});
+
+it('names the group in the question as the list does after it was renamed', async () => {
+  const user = userEvent.setup();
+  let links = [withTeacher];
+  server.use(http.get(LEARNING_LINKS_PATH, () => HttpResponse.json(links)));
+  const { requests } = openTheGroups(null);
+  const [first] = await screen.findAllByRole('button', { name: 'Leave group' });
+  await user.click(first!);
+  const dialog = screen.getByRole('dialog', { name: 'Leave the group?' });
+  const before = within(dialog).queryByText('B1 Evening');
+  links = [{ ...withTeacher, groups: [{ id: 'g-1', name: 'B2 Evening' }] }];
+
+  await act(() => requests.refetchQueries({ queryKey: ['learning-links'] }));
+
+  expect(before).not.toBeNull();
+  expect(await within(dialog).findByText('B2 Evening')).toBeInTheDocument();
+  expect(dialog).toHaveAttribute('open');
+});
+
+it('does not leave the group when the question is closed before the network is back', async () => {
+  const user = userEvent.setup();
+  openTheGroups([withTeacher]);
+  const [first] = await screen.findAllByRole('button', { name: 'Leave group' });
+  await user.click(first!);
+  onlineManager.setOnline(false);
+  await user.click(screen.getByRole('button', { name: 'Leave' }));
+
+  await user.click(screen.getByRole('button', { name: 'Cancel' }));
+  onlineManager.setOnline(true);
+
+  // No answer is prepared for the leaving: a request would fail the test.
+  expect(screen.getAllByRole('button', { name: 'Leave group' })[0]).toBeEnabled();
 });

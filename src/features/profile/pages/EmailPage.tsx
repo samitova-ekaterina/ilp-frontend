@@ -2,9 +2,10 @@ import { zodResolver } from '@hookform/resolvers/zod';
 import { useId } from 'react';
 import { useForm } from 'react-hook-form';
 import { useTranslation } from 'react-i18next';
-import { Navigate } from 'react-router';
+import { useLocation, useNavigation } from 'react-router';
 import { z } from 'zod';
 import { FormRefusal } from '../../../shared/components/FormRefusal';
+import { LeadTo } from '../../../shared/components/LeadTo';
 import { PasswordField } from '../../../shared/components/PasswordField';
 import { TextField } from '../../../shared/components/TextField';
 import { emailRule } from '../../../shared/services/emailAddress';
@@ -15,6 +16,8 @@ import { ChangeScreen } from '../components/ChangeScreen';
 import styles from '../components/ChangeScreen.module.css';
 import { PROFILE_PATH } from '../paths';
 import { useClosedWhileSending } from '../../../shared/services/closedWhileSending';
+import { chosenAddress } from '../../../shared/services/openAddress';
+import { isTheSameAddress, isThePage } from '../../../shared/services/thePage';
 import { useNotSentAfterLeaving } from '../../../shared/services/owner';
 import { useCorrectEmail } from '../services/profile';
 import { askOnce, useOnItsWay } from '../../../shared/services/actions';
@@ -62,7 +65,7 @@ function EmailForm() {
     correct.mutate(values, {
       onSuccess: () => {
         fields.open();
-        back(t('email.saved'));
+        back();
       },
       onError: (error) => {
         fields.open();
@@ -116,8 +119,19 @@ function EmailForm() {
   );
 }
 
-// Only an address that is not confirmed yet can be corrected; a confirmed one leads back to the profile.
+// Only an address that is not confirmed yet can be corrected; a confirmed one leads back to the profile,
+// unless the user has chosen another page by then.
 export default function EmailPage() {
   const me = useMe();
-  return me.data?.emailConfirmed === true ? <Navigate to={PROFILE_PATH} replace /> : <EmailForm />;
+  const { pathname } = useLocation();
+  // The page is drawn anew when a way is given up; where the user goes is known a moment earlier, in the press.
+  useNavigation();
+  const next = chosenAddress() ?? pathname;
+  // The way back to the profile is the one this page takes itself.
+  const leaving = !isTheSameAddress(next, pathname) && !isThePage(next, PROFILE_PATH);
+  return me.data?.emailConfirmed === true && !leaving ? (
+    <LeadTo to={PROFILE_PATH} />
+  ) : (
+    <EmailForm />
+  );
 }

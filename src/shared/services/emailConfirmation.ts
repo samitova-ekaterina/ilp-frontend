@@ -1,6 +1,6 @@
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { useTranslation } from 'react-i18next';
-import { showTheChange } from './me';
+import { showAndTellTheChange } from './me';
 import { owned } from './owner';
 import { askOnce, ofTheLink, useOnItsWay } from './actions';
 import { isApiError, request } from './request';
@@ -36,7 +36,7 @@ export function useConfirmEmail() {
           throw error;
         }
         record.end();
-        await showTheChange(client);
+        await showAndTellTheChange(client);
       },
       { resultKeptAfterAChange: true, action: keyOf },
     ),
@@ -59,7 +59,7 @@ export function useSendConfirmationLetter() {
     onError: (error) => {
       // Confirmed on another device in the meantime: the line asking for it goes.
       if (isApiError(error) && error.status === CONFLICT) {
-        void showTheChange(client);
+        void showAndTellTheChange(client);
       }
     },
   });

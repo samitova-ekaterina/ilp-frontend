@@ -1,8 +1,25 @@
-import { MutationCache, QueryCache, QueryClient } from '@tanstack/react-query';
+import {
+  MutationCache,
+  type MutationFunctionContext,
+  type MutationMeta,
+  onlineManager,
+  QueryCache,
+  QueryClient,
+} from '@tanstack/react-query';
 import { logError } from '../shared/services/logger';
-import { isShownByTheForm } from '../shared/services/formRefusals';
+import {
+  isShownByTheForm,
+  refusalOfALeftForm,
+  type ValuesOfTheTexts,
+} from '../shared/services/formRefusals';
 import { forgetTheUser, SESSION_ENDED } from '../shared/services/me';
 import { isActionTakenBack } from '../shared/services/actions';
+import {
+  actionOf,
+  askedOnTheForm,
+  isAskedOnAFormOpenedAgain,
+  isLeft,
+} from '../shared/services/owner';
 import { refusalOf } from '../shared/services/refusals';
 import {
   type ApiError,
@@ -20,6 +37,10 @@ const NOT_FOUND = 404;
 const SERVER_ERROR = 500;
 const ATTEMPTS_AFTER_THE_FIRST = 2;
 
+function isTheEndOfTheSession(error: ApiError): boolean {
+  return error.status === UNAUTHORIZED && (error.problem?.code ?? SESSION_ENDED) === SESSION_ENDED;
+}
+
 function isShownInPlaceOfThePage(error: unknown): boolean {
   return isApiError(error) && (error.status === FORBIDDEN || error.status === NOT_FOUND);
 }
@@ -32,20 +53,38 @@ function isWorthAnotherAttempt(error: unknown): boolean {
   );
 }
 
-function tell(error: ApiError, shownByThePage: boolean, window: symbol | null): void {
+function tell(
+  error: ApiError,
+  shownByThePage: boolean,
+  window: symbol | null,
+  action: string | undefined,
+): void {
   const { show } = useToasts.getState();
   const key = failureKey(error);
-  if (key !== 'errors.unexpected') {
+  if (key === 'errors.network' && !onlineManager.isOnline()) {
+    // The browser is offline: the message goes with the connection back, not with another try.
     show(key, undefined, window);
+  } else if (key !== 'errors.unexpected') {
+    show(key, undefined, window, { action });
   } else if (!shownByThePage || !isShownInPlaceOfThePage(error)) {
-    show(key, refusalOf(error) ?? undefined, window);
+    show(key, refusalOf(error) ?? undefined, window, { action });
   }
 }
 
 declare module '@tanstack/react-query' {
   interface Register {
     // A form that shows the refusals about itself marks its request, so the same refusal is not told twice.
-    mutationMeta: { refusalShownByForm?: boolean };
+    // With the name of the form a refusal is told also to a user who has left it: a key of the interface texts.
+    mutationMeta: {
+      refusalShownByForm?: boolean;
+      nameOfTheForm?: string;
+      // What the words of a refusal name besides the field, found from what was sent.
+      valuesOfTheTexts?: (sent: unknown, client: QueryClient) => ValuesOfTheTexts;
+      // The page of a link of a letter keeps its refusal for the user who comes back to it.
+      refusalKeptByThePage?: boolean;
+      // The refused field may stand on the screen not open now: the message then stays also when the user stays.
+      mayBeOnAnotherScreen?: (refused: ApiError) => boolean;
+    };
     // A page that puts the failure of its request in place of itself marks the request, so it is not told twice.
     queryMeta: { failureShownByThePage?: boolean };
   }
@@ -56,6 +95,7 @@ function report(
   shownByThePage: boolean,
   toldThere: (error: ApiError) => boolean,
   window: symbol | null = null,
+  action?: string,
 ): void {
   // Neither a failure nor a success asked by the earlier user is told to the user there is now,
   // and an action taken back before it was sent has nothing to tell.
@@ -72,7 +112,7 @@ function report(
     code: error.problem?.code,
     requestId: error.problem?.requestId,
   });
-  if (error.status === UNAUTHORIZED && (error.problem?.code ?? SESSION_ENDED) === SESSION_ENDED) {
+  if (isTheEndOfTheSession(error)) {
     // The frame of the page sees that nobody is signed in and opens the sign-in page, with the address to return to.
     forgetTheUser(queryClient);
     return;
@@ -80,7 +120,45 @@ function report(
   if (toldThere(error)) {
     return;
   }
-  tell(error, shownByThePage, window);
+  tell(error, shownByThePage, window, action);
+}
+
+// A refusal that comes after its form was left names the form: the user may be busy with another one by then.
+function tellAboutALeftForm(
+  error: unknown,
+  {
+    nameOfTheForm: name,
+    valuesOfTheTexts,
+    refusalKeptByThePage,
+    mayBeOnAnotherScreen,
+  }: MutationMeta,
+  sent: unknown,
+  context: MutationFunctionContext,
+): boolean {
+  if (name === undefined || !isApiError(error) || !isLeft(context)) {
+    return false;
+  }
+  if (refusalKeptByThePage && isShownByTheForm(error)) {
+    return false;
+  }
+  const refusal = refusalOf(error);
+  if (error.status === NETWORK_FAILURE || isTheEndOfTheSession(error)) {
+    return false;
+  }
+  // The same form opened again counts the pause itself.
+  if (refusal === null || refusal.waitSeconds === null || !isAskedOnAFormOpenedAgain(context)) {
+    const { show } = useToasts.getState();
+    const values = valuesOfTheTexts?.(sent, context.client);
+    show('errors.unexpected', refusal ?? undefined, windowOf(context), {
+      text: () => refusalOfALeftForm(error, name, values),
+      action: actionOf(context),
+      shownByTheForm:
+        isShownByTheForm(error) && !mayBeOnAnotherScreen?.(error)
+          ? askedOnTheForm(context)
+          : undefined,
+    });
+  }
+  return true;
 }
 
 export const queryClient = new QueryClient({
@@ -89,12 +167,15 @@ export const queryClient = new QueryClient({
       report(error, true, () => query.meta?.failureShownByThePage === true),
   }),
   mutationCache: new MutationCache({
-    onError: (error, _variables, _result, mutation, context) =>
+    onError: (error, sent, _result, mutation, context) =>
       report(
         error,
         false,
-        (refused) => mutation.meta?.refusalShownByForm === true && isShownByTheForm(refused),
+        (refused) =>
+          tellAboutALeftForm(refused, mutation.meta ?? {}, sent, context) ||
+          (mutation.meta?.refusalShownByForm === true && isShownByTheForm(refused)),
         windowOf(context),
+        actionOf(context),
       ),
   }),
   defaultOptions: {

@@ -5,7 +5,7 @@ import i18n from 'i18next';
 import { http, HttpResponse } from 'msw';
 import { createMemoryRouter } from 'react-router';
 import { RouterProvider } from 'react-router/dom';
-import { expect, it, vi } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import type { CountryResponse, PolicyVersionResponse, Problem } from '../../../shared/models/api';
 import { aTurnForTheMessages } from '../../../shared/testing/otherTab';
 import { newRequests, withRequests } from '../../../shared/testing/render';
@@ -784,4 +784,133 @@ it('keeps the page opened again closed while an account asked for before is on i
   expect(screen.getByLabelText('Password')).toBeDisabled();
   expect(screen.getByRole('button', { name: 'Next' })).toBeDisabled();
   expect(prepared.sent).toEqual([]);
+});
+
+it('does not send a month of birth that has gone from the list over the end of the month', async () => {
+  vi.useFakeTimers({ toFake: ['Date'] });
+  vi.setSystemTime(new Date(Date.UTC(2026, 11, 31, 23, 59)));
+  const server = prepare();
+  const { user } = open();
+  await fillTheFirstScreen(user);
+  await user.selectOptions(screen.getByLabelText('Age'), '14-17');
+  await user.selectOptions(screen.getByLabelText('Birth month and year'), 'December 2008');
+  await readTheTerms();
+  await user.click(screen.getByRole('checkbox', { name: 'I agree to the Terms and policy' }));
+  vi.setSystemTime(new Date(Date.UTC(2027, 0, 1, 0, 1)));
+
+  await user.click(screen.getByRole('button', { name: 'Create account' }));
+
+  expect(await screen.findByText(/^This month does not fit the age you chose/)).toBeVisible();
+  expect(screen.getByLabelText('Birth month and year')).toHaveFocus();
+  expect(server.sent).toEqual([]);
+  expect(askOnce('registration')).toBe(true);
+});
+
+it.each([
+  [
+    'a pause',
+    refused(429, problem(429, 'auth.too-many-attempts'), { 'Retry-After': '60' }),
+    /^Too many attempts/,
+  ],
+  [
+    'changed terms',
+    badRequest(['acceptedPolicyVersion', 'outdated']),
+    'The terms have changed. Read them again and agree.',
+  ],
+])('tells on the first screen why no account was created: %s', async (_, answer, text) => {
+  const server = prepare(answer);
+  const { user } = open();
+  await fillTheFirstScreen(user);
+  await asAnAdult(user);
+  server.holdTheAnswer();
+  await user.click(screen.getByRole('button', { name: 'Create account' }));
+  await waitFor(() => expect(server.sent).toHaveLength(1));
+  await user.click(screen.getByRole('link', { name: 'Back' }));
+  await screen.findByLabelText('Country');
+
+  server.letTheAnswerGo();
+
+  expect(await screen.findByText(text)).toBeVisible();
+  expect(screen.getByLabelText('Country')).toBeEnabled();
+});
+
+it('says nothing of a session not kept while "who am I" is still read after the registration', async () => {
+  prepare();
+  const requests = newRequests();
+  requests.setQueryData(['me'], null);
+  rememberTheAcceptedAction('registration');
+  askOnce('registration');
+  const router = createMemoryRouter([{ path: '/', Component: CreateAccountPage }]);
+
+  render(withRequests(<RouterProvider router={router} />, requests));
+
+  expect(await screen.findByLabelText('E-mail')).toBeVisible();
+  expect(screen.queryByText(/did not keep the session/)).not.toBeInTheDocument();
+});
+
+describe('another country after what was said of the age', () => {
+  it('says the age of the new country when the chosen age is too young for it as well', async () => {
+    prepare();
+    const { user } = open();
+    await fillTheFirstScreen(user, 'LT');
+    await user.selectOptions(screen.getByLabelText('Age'), 'below-consent-age');
+    expect(await screen.findByText(/from the age of 14\.$/)).toBeVisible();
+    await user.click(screen.getByRole('link', { name: 'Back' }));
+
+    await user.selectOptions(await screen.findByLabelText('Country'), 'PL');
+    await user.click(screen.getByRole('button', { name: 'Next' }));
+
+    expect(await screen.findByText(/from the age of 16\.$/)).toBeVisible();
+  });
+
+  it('takes away what the server has said of the last one, on both screens', async () => {
+    prepare(badRequest(['ageGroup', 'below-consent-age']));
+    const { user } = open();
+    await fillTheFirstScreen(user, 'LT');
+    await asAnAdult(user);
+    await user.click(screen.getByRole('button', { name: 'Create account' }));
+    expect(await screen.findByText(/from the age of 14\.$/)).toBeVisible();
+    await user.click(screen.getByRole('link', { name: 'Back' }));
+    expect(await screen.findByText(/^Age: /)).toBeVisible();
+
+    await user.selectOptions(screen.getByLabelText('Country'), 'PL');
+
+    expect(screen.queryByText(/^Age: /)).not.toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: 'Next' }));
+    await screen.findByLabelText('Age');
+    expect(screen.queryByText(/from the age of/)).not.toBeInTheDocument();
+  });
+
+  it('takes away the refusal of the role when another age is chosen', async () => {
+    prepare(badRequest(['role', 'unknown']));
+    const { user } = open();
+    await fillTheFirstScreen(user, 'LT');
+    await asAnAdult(user);
+    await user.click(screen.getByRole('button', { name: 'Create account' }));
+    expect(await screen.findByText('Check this field')).toBeVisible();
+
+    await user.selectOptions(screen.getByLabelText('Age'), '14-17');
+    await user.selectOptions(screen.getByLabelText('Age'), 'adult');
+
+    expect(screen.queryByText('Check this field')).not.toBeInTheDocument();
+    await user.click(screen.getByRole('link', { name: 'Back' }));
+    await screen.findByLabelText('Country');
+    expect(screen.queryByText(/^Role: /)).not.toBeInTheDocument();
+  });
+
+  it('does not tell on the first screen of an age chosen after the refused one', async () => {
+    prepare(badRequest(['ageGroup', 'below-consent-age']));
+    const { user } = open();
+    await fillTheFirstScreen(user, 'LT');
+    await asAnAdult(user);
+    await user.click(screen.getByRole('button', { name: 'Create account' }));
+    expect(await screen.findByText(/from the age of 14\.$/)).toBeVisible();
+
+    await user.selectOptions(screen.getByLabelText('Age'), 'below-consent-age');
+    expect(await screen.findByText(/from the age of 14\.$/)).toBeVisible();
+    await user.click(screen.getByRole('link', { name: 'Back' }));
+    await screen.findByLabelText('Country');
+
+    expect(screen.queryByText(/^Age: /)).not.toBeInTheDocument();
+  });
 });

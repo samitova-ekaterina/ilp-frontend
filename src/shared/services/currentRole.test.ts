@@ -65,7 +65,7 @@ it('takes no role from a word on the device that is not a role', () => {
 
 it('keeps the chosen role and section on the device', () => {
   useCurrentRole.getState().chooseRole('learner');
-  useCurrentRole.getState().rememberSection('/today');
+  useCurrentRole.getState().openSection('learner', '/today');
 
   expect(useCurrentRole.getState()).toMatchObject({ role: 'learner', section: '/today' });
   expect(localStorage.getItem('ilp.role')).toBe('learner');
@@ -74,11 +74,11 @@ it('keeps the chosen role and section on the device', () => {
 
 it('does not write the device again for a role or a section it already keeps', () => {
   useCurrentRole.getState().chooseRole('teacher');
-  useCurrentRole.getState().rememberSection('/lessons');
+  useCurrentRole.getState().openSection('teacher', '/lessons');
   const write = vi.spyOn(Storage.prototype, 'setItem');
 
   useCurrentRole.getState().chooseRole('teacher');
-  useCurrentRole.getState().rememberSection('/lessons');
+  useCurrentRole.getState().openSection('teacher', '/lessons');
 
   expect(write).not.toHaveBeenCalled();
 });
@@ -92,8 +92,27 @@ it('still works for the open page when the browser keeps nothing', () => {
   });
 
   useCurrentRole.getState().chooseRole('learner');
-  useCurrentRole.getState().rememberSection('/profile');
+  useCurrentRole.getState().openSection('learner', '/profile');
 
   expect(rememberedOnTheDevice()).toEqual({ role: null, section: null });
   expect(useCurrentRole.getState()).toMatchObject({ role: 'learner', section: '/profile' });
+});
+
+it('keeps the role and the section opened here together, also when another tab has kept others since', () => {
+  useCurrentRole.getState().openSection('teacher', '/lessons');
+  localStorage.setItem('ilp.role', 'learner');
+  localStorage.setItem('ilp.section', '/today');
+
+  useCurrentRole.getState().openSection('teacher', '/lessons');
+
+  expect(rememberedOnTheDevice()).toEqual({ role: 'teacher', section: '/lessons' });
+});
+
+it('keeps the role chosen here also when another tab has kept another one since', () => {
+  useCurrentRole.getState().chooseRole('teacher');
+  localStorage.setItem('ilp.role', 'learner');
+
+  useCurrentRole.getState().chooseRole('teacher');
+
+  expect(rememberedOnTheDevice().role).toBe('teacher');
 });

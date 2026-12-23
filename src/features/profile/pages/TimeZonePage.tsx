@@ -47,7 +47,7 @@ export default function TimeZonePage() {
       },
       onSuccess: () => {
         fields.open();
-        back(t('saved'));
+        back();
       },
     });
   });

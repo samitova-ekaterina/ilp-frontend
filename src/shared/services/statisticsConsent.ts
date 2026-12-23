@@ -1,5 +1,5 @@
 import { useMutation } from '@tanstack/react-query';
-import { showAtOnce, showTheChange } from './me';
+import { showAndTellTheChange, showAtOnce } from './me';
 import { owned } from './owner';
 import { request } from './request';
 
@@ -19,7 +19,7 @@ export function useGiveStatisticsConsent() {
         );
         // The question after 18 is answered: it goes at once, also when "who am I" then fails.
         showAtOnce(client, { statisticsConsent: given, statisticsConsentQuestionPending: false });
-        await showTheChange(client);
+        await showAndTellTheChange(client);
       },
       // The switch of the profile and the question after 18 are one choice: one answer is waited for by both.
       { action: 'statistics-consent' },

@@ -1,8 +1,10 @@
+import { onlineManager } from '@tanstack/react-query';
 import { act, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { http, HttpResponse } from 'msw';
 import { expect, it } from 'vitest';
 import type { MeResponse } from '../shared/models/api';
+import { askOnce } from '../shared/services/actions';
 import { forgetTheUser } from '../shared/services/me';
 import { anAnswerHeldBack } from '../shared/testing/heldAnswer';
 import { newRequests, withRequests } from '../shared/testing/render';
@@ -137,4 +139,32 @@ it.each([
   );
   answer.letItGo();
   await waitFor(() => expect(sent).toEqual({ given }));
+});
+
+it('does not send the choice when the question is closed before the network is back', async () => {
+  const user = userEvent.setup();
+  askTheQuestion();
+  const dialog = await screen.findByRole('dialog', { name: 'Count how you use ILP?' });
+  onlineManager.setOnline(false);
+  await user.click(within(dialog).getByRole('button', { name: 'Save' }));
+
+  await user.click(within(dialog).getByRole('button', { name: 'Cancel' }));
+  onlineManager.setOnline(true);
+
+  // No answer is prepared for the choice: a request would fail the test.
+  expect(dialog).not.toHaveAttribute('open');
+  expect(askOnce('statistics-consent')).toBe(true);
+});
+
+it('leaves the choice of the switch of the profile alone when the question is closed', async () => {
+  const user = userEvent.setup();
+  askTheQuestion();
+  const dialog = await screen.findByRole('dialog', { name: 'Count how you use ILP?' });
+  act(() => {
+    askOnce('statistics-consent', true);
+  });
+
+  await user.click(within(dialog).getByRole('button', { name: 'Cancel' }));
+
+  expect(askOnce('statistics-consent')).toBe(false);
 });

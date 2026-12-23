@@ -1,25 +1,15 @@
-import { type RefObject, useEffect, useRef } from 'react';
-import { useNavigate } from 'react-router';
-import { useToasts } from '../../../shared/services/toasts';
+import { useLocation, useNavigate } from 'react-router';
+import { hasLeft } from '../../../shared/services/owner';
 import { PROFILE_PATH } from '../paths';
 
-// After a saved change the user is back in the profile, where the row shows the new value, and reads what happened.
+// After a saved change the user is back in the profile, where the row shows the new value.
+// A user already on the way to another page goes on there; what was saved is told in either case.
 export function useBackToTheProfile() {
   const navigate = useNavigate();
-  return (said: string) => {
-    useToasts.getState().showDone(said);
-    void navigate(PROFILE_PATH);
+  const { pathname } = useLocation();
+  return () => {
+    if (!hasLeft(pathname)) {
+      void navigate(PROFILE_PATH);
+    }
   };
-}
-
-// Whether the form is still open: a result that comes after it was left, or after the user changed, does not move the page.
-export function useStillOpen(): RefObject<boolean> {
-  const open = useRef(true);
-  useEffect(() => {
-    open.current = true;
-    return () => {
-      open.current = false;
-    };
-  }, []);
-  return open;
 }

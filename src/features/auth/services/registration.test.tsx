@@ -10,7 +10,7 @@ import { askWhoAmIAnew, ME_KEY } from '../../../shared/services/me';
 import { newRequests, withRequests } from '../../../shared/testing/render';
 import { aTurnForTheMessages, anotherTab } from '../../../shared/testing/otherTab';
 import { learner, ME_PATH, problem, server } from '../../../shared/testing/server';
-import { startAnotherSession } from '../../../shared/services/request';
+import { ApiError, startAnotherSession } from '../../../shared/services/request';
 import { COUNTRIES_KEY, useCountries, useRegister } from './registration';
 
 const COUNTRIES: CountryResponse[] = [{ code: 'LT', consentAge: 14, name: 'Lithuania' }];
@@ -63,7 +63,28 @@ it('sends the form as JSON and waits for the new answer "who am I"', async () =>
 
   expect(sent).toEqual([{ type: 'application/json', body: FORM }]);
   expect(requests.getQueryData(ME_KEY)).toEqual(learner);
-  expect(requests.getMutationCache().getAll()[0].meta).toEqual({ refusalShownByForm: true });
+  expect(requests.getMutationCache().getAll()[0].meta).toMatchObject({
+    refusalShownByForm: true,
+    nameOfTheForm: 'auth:createAccount.title',
+  });
+});
+
+it('names the age of consent of the country sent in the words of a refusal', async () => {
+  server.use(
+    http.post('/api/v1/users', () => new HttpResponse(null, { status: 201 })),
+    http.get(ME_PATH, () => HttpResponse.json(learner)),
+  );
+  const { requests, result } = renderWith(() => useRegister());
+  await result.current.mutateAsync(FORM);
+  const { meta } = requests.getMutationCache().getAll()[0];
+  requests.setQueryData(COUNTRIES_KEY, [
+    { code: 'XX', name: 'Another', consentAge: 16 },
+    { code: FORM.countryCode, name: 'Chosen', consentAge: 14 },
+  ]);
+
+  expect(meta?.valuesOfTheTexts?.(FORM, requests)).toEqual({ age: 14 });
+  requests.removeQueries({ queryKey: COUNTRIES_KEY });
+  expect(meta?.valuesOfTheTexts?.(FORM, requests)).toEqual({ age: undefined });
 });
 
 it('tells the other tabs of the browser that a new user has signed in', async () => {
@@ -159,4 +180,39 @@ it('forgets an earlier accepted account when the next registration starts', asyn
   await act(() => result.current.register.mutateAsync(FORM).catch(() => undefined));
 
   expect(result.current.accepted).toBeNull();
+});
+
+it.each([
+  ['an e-mail taken', { code: 'user.email-taken' }, true],
+  ['the country', { errors: [{ field: 'countryCode', code: 'invalid' }] }, true],
+  ['the terms, told on both screens', { errors: [{ field: 'acceptedPolicyVersion' }] }, false],
+  [
+    'the terms and the country',
+    { errors: [{ field: 'acceptedPolicyVersion' }, { field: 'countryCode' }] },
+    true,
+  ],
+  ['a pause, told on both screens', { code: 'auth.too-many-attempts' }, false],
+])('knows of the refusal of %s whether the other screen may hide it', async (_, refused, may) => {
+  server.use(
+    http.post('/api/v1/users', () => new HttpResponse(null, { status: 201 })),
+    http.get(ME_PATH, () => HttpResponse.json(learner)),
+  );
+  const { requests, result } = renderWith(() => useRegister());
+  await act(() => result.current.mutateAsync(FORM));
+
+  const meta = requests.getMutationCache().getAll()[0]?.meta;
+  const told = { ...problem(400, 'common.validation'), ...refused } as ReturnType<typeof problem>;
+  expect(meta?.mayBeOnAnotherScreen?.(new ApiError(400, told))).toBe(may);
+});
+
+it('names no age in the words of a refusal while the countries are not known', async () => {
+  server.use(
+    http.post('/api/v1/users', () => new HttpResponse(null, { status: 201 })),
+    http.get(ME_PATH, () => HttpResponse.json(learner)),
+  );
+  const { requests, result } = renderWith(() => useRegister());
+  await act(() => result.current.mutateAsync(FORM));
+
+  const meta = requests.getMutationCache().getAll()[0]?.meta;
+  expect(meta?.valuesOfTheTexts?.(FORM, requests)).toEqual({ age: undefined });
 });

@@ -1,5 +1,5 @@
 import { Check, X } from 'lucide-react';
-import { type ReactNode, useId } from 'react';
+import { type ReactNode, useEffect, useId, useRef } from 'react';
 import styles from './Field.module.css';
 
 export type FieldNote = { kind: 'error' | 'correct'; text: string };
@@ -23,9 +23,18 @@ export function FieldFrame({ label, note, markedBy, children }: FieldFrameProps)
   const id = useId();
   const noteId = `${id}-note`;
   const error = note?.kind === 'error' || markedBy !== undefined;
+  // Of several refused fields the page moves to the one that has taken the focus.
+  const frame = useRef<HTMLDivElement>(null);
+  const line = useRef<HTMLParagraphElement>(null);
+  const refused = note?.kind === 'error';
+  useEffect(() => {
+    if (refused && frame.current?.contains(document.activeElement)) {
+      line.current?.scrollIntoView({ block: 'nearest' });
+    }
+  }, [refused]);
   const describedBy = [note ? noteId : undefined, markedBy].filter(Boolean).join(' ') || undefined;
   return (
-    <div className={styles.field}>
+    <div ref={frame} className={styles.field}>
       <label htmlFor={id} className={styles.label}>
         {label}
       </label>
@@ -34,6 +43,7 @@ export function FieldFrame({ label, note, markedBy, children }: FieldFrameProps)
       </div>
       {note && (
         <p
+          ref={line}
           id={noteId}
           className={`${styles.note} ${error ? styles.noteError : styles.noteCorrect}`}
         >

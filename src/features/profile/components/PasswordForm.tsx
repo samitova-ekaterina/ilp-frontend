@@ -85,7 +85,7 @@ export function PasswordForm({ inline = false }: PasswordFormProps) {
     change.mutate(values, {
       onSuccess: () => {
         closing.open();
-        back(t('password.saved'));
+        back();
       },
       onError: (error) => {
         closing.open();

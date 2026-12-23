@@ -1,9 +1,13 @@
 import { act, render, renderHook, screen, waitFor } from '@testing-library/react';
+import i18n from 'i18next';
 import userEvent from '@testing-library/user-event';
 import { http, HttpResponse } from 'msw';
 import { createMemoryRouter, RouterProvider } from 'react-router';
 import { afterEach, describe, expect, it } from 'vitest';
 import { askWhetherStillSignedIn, showTheChange } from '../../../shared/services/me';
+import { NEW_PASSWORD } from '../../../shared/services/otherTabs';
+import { rememberThePause, useShownRefusal } from '../../../shared/services/shownRefusal';
+import { anotherTab } from '../../../shared/testing/otherTab';
 import { hearOfEveryLeaving } from '../../../shared/services/owner';
 import { useToasts } from '../../../shared/services/toasts';
 import {
@@ -54,7 +58,10 @@ it('asks for a letter with the address as JSON and marks the refusals as shown b
   await act(() => result.current.mutateAsync({ email: 'anna@example.com' }));
 
   expect(sent).toEqual([{ type: 'application/json', body: { email: 'anna@example.com' } }]);
-  expect(requests.getMutationCache().getAll()[0]?.meta).toEqual({ refusalShownByForm: true });
+  expect(requests.getMutationCache().getAll()[0]?.meta).toEqual({
+    refusalShownByForm: true,
+    nameOfTheForm: 'auth:forgotPassword.title',
+  });
 });
 
 it('sets the new password and forgets the user without a message when the server has ended the session', async () => {
@@ -75,7 +82,11 @@ it('sets the new password and forgets the user without a message when the server
   expect(requests.getQueryData(['me'])).toBeNull();
   expect(requests.getQueryData(['lessons'])).toBeUndefined();
   expect(useToasts.getState().toasts).toEqual([]);
-  expect(requests.getMutationCache().getAll()[0]?.meta).toEqual({ refusalShownByForm: true });
+  expect(requests.getMutationCache().getAll()[0]?.meta).toEqual({
+    refusalShownByForm: true,
+    nameOfTheForm: 'auth:resetPassword.title',
+    refusalKeptByThePage: true,
+  });
 });
 
 it('keeps a user signed in whom the server still knows: the link was of another account', async () => {
@@ -468,4 +479,59 @@ describe('the way to the sign-in when the check after the new password has faile
     expect(router.state.location.pathname).toBe('/');
     expect(screen.getByRole('status')).toHaveTextContent('null');
   });
+});
+
+it.each([
+  ['the form was left', true],
+  ['the form is open and says it itself', false],
+])('tells that the letter is on its way when %s: %s', async (_, left) => {
+  await i18n.loadNamespaces('auth');
+  const held = anAnswerHeldBack();
+  document.cookie = 'XSRF-TOKEN=a-token; Path=/';
+  server.use(
+    http.post('/api/v1/password-reset-letters', async () => {
+      await held.held();
+      return new HttpResponse(null, { status: 202 });
+    }),
+  );
+  const requests = newRequests();
+  const { result, unmount } = renderHook(
+    () => {
+      useShownRefusal('password-reset-letter');
+      return useSendPasswordResetLetter();
+    },
+    { wrapper: ({ children }) => withRequests(children, requests) },
+  );
+  act(() => result.current.mutate({ email: 'anna@example.com' }));
+  await waitFor(() => expect(held.asked()).toBe(1));
+  const [mutation] = requests.getMutationCache().getAll();
+  if (left) {
+    unmount();
+  }
+
+  held.letItGo();
+  await waitFor(() => expect(mutation.state.status).toBe('success'));
+
+  const said = useToasts.getState().toasts.map(({ text }) => text);
+  expect(said).toEqual(left ? [i18n.t('auth:forgotPassword.sent')] : []);
+});
+
+it('lifts the pause of the sign-in after a new password, here and in the other tabs', async () => {
+  const tab = anotherTab();
+  sending('/api/v1/password-resets');
+  server.use(nobodySignedIn);
+  rememberThePause('sign-in', { code: 'auth.too-many-attempts', waitSeconds: 60 });
+  const { result } = renderHook(
+    () => ({ reset: useResetPassword('a-link-lifting'), signIn: useShownRefusal('sign-in') }),
+    { wrapper: ({ children }) => withRequests(children) },
+  );
+  expect(result.current.signIn.waiting).toBe(true);
+
+  await act(() =>
+    result.current.reset.mutateAsync({ value: 'a-value', password: 'a new password!!' }),
+  );
+
+  expect(result.current.signIn.waiting).toBe(false);
+  await waitFor(() => expect(tab.heard).toContain(NEW_PASSWORD));
+  tab.close();
 });

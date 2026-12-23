@@ -12,10 +12,10 @@ export function useRefusalLine<T extends FieldValues>(
   action: ActionKey,
 ) {
   // The refusals are common to every form, so the texts of the common file.
-  const { t, i18n } = useTranslation();
+  const { t } = useTranslation();
   const shown = useShownRefusal(action);
   return {
-    line: shown.refusal && refusalText(shown.refusal, t, i18n.language),
+    line: shown.refusal && refusalText(shown.refusal, t),
     waiting: shown.waiting,
     clear: shown.clear,
     take: (error: unknown) => {

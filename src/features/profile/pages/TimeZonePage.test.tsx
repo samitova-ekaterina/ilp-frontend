@@ -45,7 +45,7 @@ it('saves the zone, goes back to the profile and says it is saved', async () => 
 
   await waitFor(() => expect(router.state.location.pathname).toBe('/profile'));
   expect(sent).toEqual({ timeZone: 'Asia/Tokyo' });
-  expect(useToasts.getState().toasts).toMatchObject([{ kind: 'done', text: 'Saved.' }]);
+  expect(useToasts.getState().toasts).toMatchObject([{ kind: 'done', text: 'Time zone saved.' }]);
 });
 
 it('says a refusal of the server about the zone under the list', async () => {

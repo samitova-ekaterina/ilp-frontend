@@ -1,4 +1,5 @@
 import { X } from 'lucide-react';
+import { useLayoutEffect, useRef } from 'react';
 import { createPortal } from 'react-dom';
 import { useTranslation } from 'react-i18next';
 import { refusalText } from '../services/refusals';
@@ -8,8 +9,34 @@ import { useToastHost } from '../services/toastHost';
 
 type Shown = ReturnType<typeof useToasts.getState>['toasts'];
 
+// A message may go while its button has the focus, pressed or with the end of a pause: a user of the keyboard goes on
+// from the window or from the content of the page, not from the beginning.
+function CloseButton({ label, onClose }: { label: string; onClose: () => void }) {
+  const button = useRef<HTMLButtonElement>(null);
+  useLayoutEffect(() => {
+    const own = button.current;
+    return () => {
+      if (own !== null && own === document.activeElement) {
+        const window = own.closest('dialog');
+        (window ?? document).querySelector<HTMLElement>(window ? 'button' : 'main')?.focus();
+      }
+    };
+  }, []);
+  return (
+    <button
+      ref={button}
+      type="button"
+      aria-label={label}
+      className={styles.close}
+      onClick={onClose}
+    >
+      <X aria-hidden className={styles.closeIcon} />
+    </button>
+  );
+}
+
 function Regions({ toasts }: { toasts: Shown }) {
-  const { t, i18n } = useTranslation();
+  const { t } = useTranslation();
   const dismiss = useToasts((state) => state.dismiss);
   return (
     <>
@@ -18,16 +45,10 @@ function Regions({ toasts }: { toasts: Shown }) {
           toast.kind === 'error' ? (
             <div key={toast.id} className={`${styles.toast} ${styles.error}`}>
               <p className={styles.text}>
-                {toast.refusal ? refusalText(toast.refusal, t, i18n.language) : t(toast.message)}
+                {toast.text?.() ??
+                  (toast.refusal ? refusalText(toast.refusal, t) : t(toast.message))}
               </p>
-              <button
-                type="button"
-                aria-label={t('toasts.close')}
-                className={styles.close}
-                onClick={() => dismiss(toast.id)}
-              >
-                <X aria-hidden className={styles.closeIcon} />
-              </button>
+              <CloseButton label={t('toasts.close')} onClose={() => dismiss(toast.id)} />
             </div>
           ) : null,
         )}

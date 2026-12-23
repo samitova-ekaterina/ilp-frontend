@@ -59,7 +59,7 @@ export default function NamePage() {
     change.mutate(values, {
       onSuccess: () => {
         fields.open();
-        back(t('saved'));
+        back();
       },
       onError: (error) => {
         fields.open();

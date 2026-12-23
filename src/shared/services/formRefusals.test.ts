@@ -1,7 +1,14 @@
-import type { TFunction } from 'i18next';
+import i18n, { type TFunction } from 'i18next';
 import { describe, expect, it, vi } from 'vitest';
 import type { Problem } from '../models/api';
-import { applyRefusal, fieldErrorText, isShownByTheForm } from './formRefusals';
+import {
+  applyRefusal,
+  fieldErrorText,
+  isShownByTheForm,
+  namedRefusal,
+  refusalOfALeftForm,
+} from './formRefusals';
+import { problem } from '../testing/server';
 import { ApiError, NETWORK_FAILURE } from './request';
 
 type Values = { email: string; password: string };
@@ -162,5 +169,76 @@ it('looks for the text of a reason under the field, then for any field, then the
   const text = fieldErrorText(t, 'password', 'size');
 
   expect(text).toBe('the text');
-  expect(t).toHaveBeenCalledWith(['fields.password.size', 'fields.size', 'common:fields.check']);
+  expect(t).toHaveBeenCalledWith(
+    ['fields.password.size', 'fields.size', 'common:fields.check'],
+    {},
+  );
+});
+
+describe('the words about a form the user has left', () => {
+  it.each([
+    [
+      'a refused field',
+      new ApiError(400, {
+        ...problem(400, 'common.validation'),
+        errors: [{ field: 'displayName', code: 'size' }],
+      }),
+      'Name: At most 100 characters.',
+    ],
+    [
+      'a refusal of the whole form',
+      new ApiError(409, problem(409, 'user.email-already-confirmed')),
+      /^Name: .+\.$/,
+    ],
+    [
+      'a pause',
+      new ApiError(429, problem(429, 'auth.too-many-attempts'), undefined, 60),
+      'Name: Too many attempts. Try again in 1 minute.',
+    ],
+    ['a request the server could not read', new ApiError(400, null), 'Name: It did not work.'],
+    [
+      'a field without a word of its own',
+      new ApiError(400, {
+        ...problem(400, 'common.validation'),
+        errors: [{ field: 'displayName', code: 'unheard-of' }],
+      }),
+      'Name: Check this field.',
+    ],
+  ])('name the form and %s', async (_, error, words) => {
+    await i18n.loadNamespaces('profile');
+
+    const said = refusalOfALeftForm(error, 'profile:rows.name');
+
+    expect(said).toMatch(words);
+  });
+
+  it('say of a failure of the server that the server has failed', async () => {
+    await i18n.loadNamespaces('profile');
+
+    const said = refusalOfALeftForm(new ApiError(503, null), 'profile:rows.name');
+
+    expect(said).toBe(`Name: ${i18n.t('errors.server')}`);
+  });
+
+  it('name no field when the refusal is not about the fields', async () => {
+    await i18n.loadNamespaces('profile');
+    const error = new ApiError(409, {
+      ...problem(409, 'user.email-taken'),
+      errors: [{ field: 'displayName', code: 'size' }],
+    });
+
+    expect(refusalOfALeftForm(error, 'profile:rows.name')).not.toContain('100 characters');
+  });
+
+  it('name no field when the answer is about the fields and names none', async () => {
+    await i18n.loadNamespaces('profile');
+    const error = new ApiError(400, { ...problem(400, 'common.validation'), errors: undefined });
+
+    expect(refusalOfALeftForm(error, 'profile:rows.name')).toMatch(/^Name: .+\.$/);
+  });
+
+  it('end with one full stop, wherever another one stands before', () => {
+    expect(namedRefusal('Name', 'Wait. Then try')).toBe('Name: Wait. Then try.');
+    expect(namedRefusal('Name', 'Try again.')).toBe('Name: Try again.');
+  });
 });

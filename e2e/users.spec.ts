@@ -1,4 +1,5 @@
 import type { Page, TestInfo } from '@playwright/test';
+import { untilUsed } from './answers.ts';
 import { expect, GUEST, test } from './app.ts';
 import { ANNA, anna, BOB, bob, deafToTheOtherTabs, heldBack, Server, signIn } from './twoUsers.ts';
 
@@ -707,7 +708,7 @@ test.describe('an answer "who am I" that was asked before and is no longer waite
     await page.getByRole('link', { name: /^Name/ }).click();
     await field.fill('Anna second draft');
 
-    late.letGo();
+    await untilUsed(page, '/api/v1/users/me', late.letGo);
 
     await expect(page.getByText('Your session has ended')).toHaveCount(0);
     await expect(field).toHaveValue('Anna second draft');
@@ -734,10 +735,8 @@ test.describe('the check after a new password set by a link', () => {
     await page.getByRole('button', { name: 'Save' }).click();
     const name = page.getByRole('link', { name: /^Name/ });
     await expect(name).toContainText('Annastasia');
-    const asked = page.waitForResponse((answer) => answer.url().endsWith('/api/v1/users/me'));
 
-    late.letGo();
-    await asked;
+    await untilUsed(page, '/api/v1/users/me', late.letGo);
 
     await expect(name).toContainText('Annastasia');
   });

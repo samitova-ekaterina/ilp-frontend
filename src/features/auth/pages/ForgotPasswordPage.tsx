@@ -70,7 +70,7 @@ export default function ForgotPasswordPage() {
     });
   });
 
-  const line = shown.refusal && refusalText(shown.refusal, common, i18n.language);
+  const line = shown.refusal && refusalText(shown.refusal, common);
   const emailField = register('email');
 
   return (

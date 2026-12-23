@@ -2,7 +2,7 @@ import { onlineManager, useMutation } from '@tanstack/react-query';
 import { act, renderHook, waitFor } from '@testing-library/react';
 import { http, HttpResponse } from 'msw';
 import { createMemoryRouter } from 'react-router';
-import { afterEach, expect, it, vi } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { newRequests, withRequests } from '../testing/render';
 import { ME_PATH, server, teacher, problem } from '../testing/server';
 import { ME_KEY } from './me';
@@ -14,9 +14,17 @@ import {
   useResultOfTheLink,
   isActionTakenBack,
 } from './actions';
-import { hearOfEveryLeaving, owned, useNotSentAfterLeaving } from './owner';
+import {
+  hasLeft,
+  hearOfEveryLeaving,
+  owned,
+  useCancelNotSent,
+  useNotSentAfterLeaving,
+} from './owner';
 import { AnswerOfAnEarlierSession, request, startAnotherSession } from './request';
-import { rememberThePause, useShownRefusal } from './shownRefusal';
+import { formOf, rememberThePause, useShownRefusal } from './shownRefusal';
+import { chosenAddress, openAddress } from './openAddress';
+import { useToasts } from './toasts';
 
 const PATH = '/api/v1/things';
 
@@ -876,4 +884,175 @@ it('keeps the pause of the action when the action fails without an answer of the
   await waitFor(() => expect(result.current.isError).toBe(true));
 
   expect(renderHook(() => useShownRefusal('sign-in')).result.current.waiting).toBe(true);
+});
+
+// The form of the name on the screen, and what the messages know it by.
+function theFormOpened(then: (opened: { unmount: () => void }) => void = () => {}): symbol {
+  const opened = renderHook(() => useShownRefusal('name'));
+  const form = formOf('name');
+  then(opened);
+  return form as symbol;
+}
+
+it('leaves a refusal to the form when the user has given up the way to another page', () => {
+  const { goes, close } = aRouter();
+  const form = theFormOpened();
+  const { show } = useToasts.getState();
+  goes('/lessons');
+  show('errors.unexpected', undefined, null, { action: 'name', shownByTheForm: form });
+  show('errors.server', undefined, null, { action: 'name' });
+  show('errors.unexpected', undefined, null, { action: 'sign-in', text: () => 'Sign in: no.' });
+
+  goes('/sign-in');
+
+  // The failure of the server is not shown by the form.
+  expect(useToasts.getState().toasts.map(({ message }) => message)).toEqual([
+    'errors.server',
+    'errors.unexpected',
+  ]);
+  close();
+});
+
+it('keeps the refusal of a form that was left for another page', async () => {
+  const { router, goes, close } = aRouter();
+  const form = theFormOpened();
+  goes('/lessons');
+  useToasts
+    .getState()
+    .show('errors.unexpected', undefined, null, { action: 'name', shownByTheForm: form });
+
+  goes('/today');
+  await waitFor(() => expect(router.state.location.pathname).toBe('/today'));
+  goes('/today#content');
+
+  expect(useToasts.getState().toasts.map(({ action }) => action)).toEqual(['name']);
+  close();
+});
+
+it('forgets the refusals of no form that has closed', () => {
+  const { goes, close } = aRouter();
+  const form = theFormOpened(({ unmount }) => unmount());
+  goes('/lessons');
+  useToasts
+    .getState()
+    .show('errors.unexpected', undefined, null, { action: 'name', shownByTheForm: form });
+
+  goes('/sign-in');
+
+  expect(useToasts.getState().toasts).toHaveLength(1);
+  close();
+});
+
+it('knows a page left by its address, which the screen may follow later', async () => {
+  expect(hasLeft('/anything')).toBe(false);
+  const { router, goes, close } = aRouter();
+  expect([hasLeft('/sign-in'), hasLeft('/today')]).toEqual([false, true]);
+
+  goes('/today');
+  await waitFor(() => expect(router.state.location.pathname).toBe('/today'));
+
+  expect([hasLeft('/sign-in'), hasLeft('/today')]).toEqual([true, false]);
+  expect([hasLeft('/today/'), hasLeft(null)]).toEqual([false, true]);
+  goes('/lessons');
+  expect(hasLeft('/today')).toBe(true);
+  close();
+});
+
+it('leaves a refusal to the form come back to before the next page was drawn', async () => {
+  const { router, goes, close } = aRouter();
+  const form = theFormOpened();
+  goes('/today');
+  await waitFor(() => expect(router.state.location.pathname).toBe('/today'));
+  useToasts
+    .getState()
+    .show('errors.unexpected', undefined, null, { action: 'name', shownByTheForm: form });
+  expect(useToasts.getState().toasts).toHaveLength(1);
+
+  goes('/sign-in');
+
+  await waitFor(() => expect(useToasts.getState().toasts).toEqual([]));
+  close();
+});
+
+it('closes nothing by Cancel when the action has gone, and forgets one that waits', async () => {
+  theServerCountsTheChanges();
+  const forget = vi.fn();
+  const { result } = renderHook(
+    () => ({
+      action: useMutation(
+        owned((_: void, asked) => request<void>(PATH, { method: 'PATCH', body: '{}' }, asked), {
+          action: 'name',
+        }),
+      ),
+      cancel: useCancelNotSent('name', forget),
+    }),
+    { wrapper: ({ children }) => withRequests(children) },
+  );
+  act(() => result.current.cancel());
+  expect(forget).not.toHaveBeenCalled();
+
+  onlineManager.setOnline(false);
+  act(() => result.current.action.mutate());
+  await waitFor(() => expect(result.current.action.isPaused).toBe(true));
+  act(() => result.current.cancel());
+
+  expect(forget).toHaveBeenCalledOnce();
+});
+
+describe('another spelling of the address of the same page', () => {
+  it('neither takes back what waits for the network nor counts as leaving', async () => {
+    const changes = theServerCountsTheChanges();
+    const { goes, close } = aRouter();
+    const { result } = aPageWithAnAction();
+    onlineManager.setOnline(false);
+    act(() => result.current.mutate());
+    await waitFor(() => expect(result.current.isPaused).toBe(true));
+
+    goes('/Sign-In/');
+    expect(hasLeft('/sign-in')).toBe(false);
+    onlineManager.setOnline(true);
+
+    await waitFor(() => expect(changes.count).toBe(1));
+    close();
+  });
+
+  it('brings the user back to the form, which shows its refusal itself', async () => {
+    const { router, goes, close } = aRouter();
+    const form = theFormOpened();
+    goes('/today');
+    await waitFor(() => expect(router.state.location.pathname).toBe('/today'));
+    useToasts
+      .getState()
+      .show('errors.unexpected', undefined, null, { action: 'name', shownByTheForm: form });
+
+    goes('/sign-in/');
+
+    await waitFor(() => expect(useToasts.getState().toasts).toEqual([]));
+    close();
+  });
+});
+
+it('keeps the refusal while the user, not arrived yet, chooses one more page', () => {
+  const { goes, close } = aRouter();
+  const form = theFormOpened();
+  goes('/lessons');
+  useToasts
+    .getState()
+    .show('errors.unexpected', undefined, null, { action: 'name', shownByTheForm: form });
+
+  goes('/students');
+
+  expect(useToasts.getState().toasts).toHaveLength(1);
+  close();
+});
+
+it('knows where the user goes before the page has come, and nothing once the router is not heard', () => {
+  const { goes, close } = aRouter();
+  expect([openAddress(), chosenAddress()]).toEqual(['/sign-in', '/sign-in']);
+
+  goes('/lessons');
+
+  expect([openAddress(), chosenAddress()]).toEqual(['/sign-in', '/lessons']);
+  close();
+  expect([openAddress(), chosenAddress()]).toEqual([null, null]);
 });

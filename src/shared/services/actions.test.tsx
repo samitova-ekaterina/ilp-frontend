@@ -9,16 +9,18 @@ import {
   ActionTakenBack,
   answered,
   askOnce,
+  carryIntoTheNewSession,
   endTheLink,
   failTheLink,
   forgetTheActions,
   goingOut,
   isActionTakenBack,
+  isOnItsWay,
   isTakenBack,
   linkOnItsWay,
   numberOf,
   ofTheLink,
-  sayThatAUserIsSignedIn,
+  sayThatTheUserIsStillSignedIn,
   takeBack,
   useChoiceOnItsWay,
   useOnItsWay,
@@ -117,7 +119,7 @@ it('keeps the record of a new asking when the one taken back before it ends late
   act(() => endTheLink(link, numberOf(link), null));
   act(() => failTheLink(link, taken, new Error('no token')));
   expect(result.current).toMatchObject({ step: 'done', signedIn: null });
-  act(() => sayThatAUserIsSignedIn(link));
+  act(() => sayThatTheUserIsStillSignedIn());
   expect(result.current).toMatchObject({ step: 'done', signedIn: true });
 });
 
@@ -421,3 +423,40 @@ describe('an action by a link of a letter', () => {
     expect(result.current.first).toMatchObject({ step: 'done', signedIn: null });
   });
 });
+
+it('stays on its way in the session it has opened itself, and in no other', () => {
+  askOnce('sign-in');
+  askOnce('name');
+  startAnotherSession();
+
+  carryIntoTheNewSession('sign-in');
+
+  expect(isOnItsWay('sign-in')).toBe(true);
+  expect(isOnItsWay('name')).toBe(false);
+});
+
+it.each([
+  ['done with the check failed', 'done', null, false, true],
+  ['done with nobody signed in', 'done', false, false, false],
+  ['refused', 'refused', null, false, null],
+  ['done for the user before', 'done', null, true, null],
+] as const)(
+  'says that the user is still signed in only on a link %s',
+  (_, end, signedIn, userChanged, said) => {
+    const key = ofTheLink('password-reset', `a-link-${_}`);
+    askOnce(key);
+    if (end === 'done') {
+      endTheLink(key, numberOf(key), signedIn);
+    } else {
+      failTheLink(key, numberOf(key), new Error('refused'));
+    }
+    if (userChanged) {
+      startAnotherSession();
+    }
+
+    sayThatTheUserIsStillSignedIn();
+
+    const { result } = renderHook(() => useResultOfTheLink('password-reset', `a-link-${_}`));
+    expect(result.current?.signedIn ?? null).toBe(said);
+  },
+);

@@ -391,3 +391,116 @@ describe('a message about a done action behind an open window', () => {
     expect(vi.getTimerCount()).toBe(0);
   });
 });
+
+describe('a refusal with a pause', () => {
+  beforeEach(() => {
+    vi.useFakeTimers();
+  });
+
+  it('leaves by itself when the pause is over, and no earlier', () => {
+    useToasts
+      .getState()
+      .show('errors.unexpected', { code: 'auth.too-many-attempts', waitSeconds: 58 });
+
+    vi.advanceTimersByTime(57_999);
+    const beforeTheEnd = messages();
+    vi.advanceTimersByTime(1);
+
+    expect(beforeTheEnd).toEqual(['errors.unexpected']);
+    expect(messages()).toEqual([]);
+  });
+
+  it('counts the pause of the latest answer when it comes again', () => {
+    const { show } = useToasts.getState();
+    show('errors.unexpected', { code: 'auth.too-many-attempts', waitSeconds: 10 });
+    vi.advanceTimersByTime(8_000);
+
+    show('errors.unexpected', { code: 'auth.too-many-attempts', waitSeconds: 60 });
+    vi.advanceTimersByTime(59_999);
+
+    expect(messages()).toEqual(['errors.unexpected']);
+    vi.advanceTimersByTime(1);
+    expect(messages()).toEqual([]);
+  });
+
+  it('closed by the user before its end leaves no count behind', () => {
+    useToasts.getState().show('errors.unexpected', { code: 'a.pause', waitSeconds: 10 });
+
+    useToasts.getState().dismiss(useToasts.getState().toasts[0].id);
+
+    expect(vi.getTimerCount()).toBe(0);
+  });
+
+  it('leaves no count for a refusal without a pause', () => {
+    useToasts.getState().show('errors.unexpected', { code: 'auth.forbidden', waitSeconds: null });
+
+    expect(vi.getTimerCount()).toBe(0);
+  });
+});
+
+it('keeps the same refusal of two forms as two messages', () => {
+  const { show } = useToasts.getState();
+
+  show('errors.unexpected', undefined, null, { text: () => 'Name: It did not work.', action: 'x' });
+  show('errors.unexpected', undefined, null, {
+    text: () => 'E-mail: It did not work.',
+    action: 'x',
+  });
+  show('errors.unexpected', undefined, null, { text: () => 'Name: It did not work.', action: 'x' });
+
+  expect(
+    useToasts.getState().toasts.map(({ text }) => (typeof text === 'function' ? text() : text)),
+  ).toEqual(['Name: It did not work.', 'E-mail: It did not work.']);
+});
+
+describe('what was told of an action', () => {
+  const kept = () => useToasts.getState().toasts.map(({ message, action }) => action ?? message);
+
+  beforeEach(() => {
+    const { show, showDone } = useToasts.getState();
+    show('errors.network');
+    show('errors.server', undefined, null, { action: 'name' });
+    show('errors.unexpected', undefined, null, { action: 'email' });
+    showDone('Name saved.');
+  });
+
+  it('is forgotten for that action only', () => {
+    useToasts.getState().forgetTheRefusals('name');
+
+    expect(kept()).toEqual(['errors.network', 'email', undefined]);
+  });
+
+  it('is forgotten for every action, and a message of no action stays', () => {
+    useToasts.getState().forgetTheRefusals();
+
+    expect(kept()).toEqual(['errors.network', undefined]);
+  });
+});
+
+it('leaves to the form only the pause of its own action', () => {
+  const { show, leaveThePauseToTheForm } = useToasts.getState();
+  const pause = { code: 'auth.too-many-attempts', waitSeconds: 60 };
+  show('errors.unexpected', pause, null, { action: 'sign-in' });
+  show('errors.server', undefined, null, { action: 'sign-in' });
+  show('errors.network', pause, null, { action: 'name' });
+
+  leaveThePauseToTheForm('sign-in');
+
+  expect(useToasts.getState().toasts.map(({ message }) => message)).toEqual([
+    'errors.server',
+    'errors.network',
+  ]);
+});
+
+it('leaves a refusal only to the form it was asked from', () => {
+  const [mine, another] = [Symbol('mine'), Symbol('another')];
+  const { show, leaveTheRefusalToTheForm } = useToasts.getState();
+  show('errors.unexpected', undefined, null, { action: 'name', shownByTheForm: mine });
+  show('errors.server', undefined, null, { action: 'name' });
+
+  leaveTheRefusalToTheForm(another);
+  expect(useToasts.getState().toasts).toHaveLength(2);
+  leaveTheRefusalToTheForm(mine);
+
+  expect(useToasts.getState().toasts.map(({ message }) => message)).toEqual(['errors.server']);
+});

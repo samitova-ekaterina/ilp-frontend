@@ -20,6 +20,16 @@ export function isThePage(pathname: string, path: string): boolean {
   return matchPath(path, asTheRouterReads(pathname)) !== null;
 }
 
+// Two addresses of one page: its form stays open when the one takes the place of the other.
+export function isTheSameAddress(one: string, other: string): boolean {
+  const [first, second] = [one, other].map((pathname) =>
+    asTheRouterReads(pathname)
+      .toLowerCase()
+      .replace(/(?<=.)\/+$/, ''),
+  );
+  return first === second;
+}
+
 // The address of the page itself or of a page under it.
 export function isUnder(pathname: string, path: string): boolean {
   return matchPath({ path, end: false }, asTheRouterReads(pathname)) !== null;

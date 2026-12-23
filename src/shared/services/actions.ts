@@ -48,6 +48,11 @@ type Action = {
 
 const actions = create<Partial<Record<ActionKey, Action>>>(() => ({}));
 
+// The name of the action without its link: a pause and a message are of the action, whichever letter it is asked by.
+export function nameOf(key: ActionKey): string {
+  return key.split(':')[0];
+}
+
 function isOfALink(key: ActionKey): key is OfALink {
   return key.includes(':');
 }
@@ -65,6 +70,10 @@ function change(key: ActionKey, changed: Partial<Action>): void {
   if (action !== undefined) {
     actions.setState({ [key]: { ...action, ...changed } });
   }
+}
+
+export function isOnItsWay(key: ActionKey): boolean {
+  return onItsWay(key, actions.getState()[key]);
 }
 
 export function useOnItsWay(key: ActionKey): boolean {
@@ -108,6 +117,11 @@ function put(key: ActionKey, value: unknown): symbol {
 export function numberOf(key: ActionKey): symbol {
   const action = actions.getState()[key];
   return onItsWay(key, action) ? action.number : put(key, undefined);
+}
+
+// The session was opened by the action itself: until "who am I" is read, the action is still on its way in it.
+export function carryIntoTheNewSession(key: ActionKey): void {
+  change(key, { session: currentSession() });
 }
 
 // An action taken back before it went is not sent at all: its number is no longer on its way.
@@ -175,9 +189,19 @@ export function endTheLink(key: ActionKey, number: symbol, signedIn: boolean | n
   changeTheSame(key, number, { step: 'done', value: undefined, signedIn });
 }
 
-// The check after the new password has named a user later than the password was answered.
-export function sayThatAUserIsSignedIn(key: ActionKey): void {
-  change(key, { signedIn: true });
+// The check right after a new password has failed, and a later answer "who am I" has named the same user:
+// whoever asked it, the page of the link says that the user is still signed in.
+export function sayThatTheUserIsStillSignedIn(): void {
+  Object.entries(actions.getState()).forEach(([key, action]) => {
+    if (
+      key.startsWith('password-reset:') &&
+      action?.step === 'done' &&
+      action.signedIn === null &&
+      action.session === currentSession()
+    ) {
+      change(key as ActionKey, { signedIn: true });
+    }
+  });
 }
 
 // A refusal that came after a change of the user is kept as the server gave it: it is about the link.

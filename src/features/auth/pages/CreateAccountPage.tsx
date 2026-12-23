@@ -11,7 +11,8 @@ import {
   useWatch,
 } from 'react-hook-form';
 import { useTranslation } from 'react-i18next';
-import { Navigate, useNavigate, useSearchParams } from 'react-router';
+import { languageOfTheTexts } from '../../../shared/i18n/i18n';
+import { Navigate, useLocation, useNavigate, useSearchParams } from 'react-router';
 import { z } from 'zod';
 import { BackLink } from '../../../shared/components/BackLink';
 import { Button } from '../../../shared/components/Button';
@@ -27,13 +28,17 @@ import { TermsBox } from '../../../shared/components/TermsBox';
 import { TextField } from '../../../shared/components/TextField';
 import { TextLink } from '../../../shared/components/TextLink';
 import type { CountryResponse } from '../../../shared/models/api';
-import { monthsForAgeGroup, nameOfMonth } from '../../../shared/services/comingOfAge';
+import {
+  type BirthMonth,
+  monthsForAgeGroup,
+  nameOfMonth,
+} from '../../../shared/services/comingOfAge';
 import { emailRule } from '../../../shared/services/emailAddress';
 import { askOnce, useOnItsWay } from '../../../shared/services/actions';
 import { useAcceptedAction } from '../../../shared/services/acceptedAction';
-import { applyRefusal, fieldErrorText } from '../../../shared/services/formRefusals';
+import { applyRefusal, fieldErrorText, namedRefusal } from '../../../shared/services/formRefusals';
 import { nobodyIsKnown } from '../../../shared/services/me';
-import { useNotSentAfterLeaving } from '../../../shared/services/owner';
+import { hasLeft, useNotSentAfterLeaving } from '../../../shared/services/owner';
 import { passwordRuleState } from '../../../shared/services/passwordRule';
 import { CURRENT_POLICY_KEY, useCurrentPolicy } from '../../../shared/services/policy';
 import { refusalText } from '../../../shared/services/refusals';
@@ -42,7 +47,7 @@ import { keptReturn } from '../../../shared/services/returnAddress';
 import { SIGN_IN_PATH } from '../../../shared/services/session';
 import { useShownRefusal } from '../../../shared/services/shownRefusal';
 import { FORGOT_PASSWORD_PATH } from '../paths';
-import { useCountries, useRegister } from '../services/registration';
+import { EMAIL_TAKEN, useCountries, useRegister } from '../services/registration';
 import styles from './AuthForm.module.css';
 import own from './CreateAccountPage.module.css';
 
@@ -50,7 +55,6 @@ const STEP = 'step';
 const BELOW_CONSENT_AGE = 'below-consent-age';
 const MINOR = '14-17';
 const ADULT = 'adult';
-const EMAIL_TAKEN = 'user.email-taken';
 const FIRST_SCREEN = ['email', 'password', 'countryCode'] as const;
 const SERVER_FIELDS = [
   ...FIRST_SCREEN,
@@ -60,6 +64,13 @@ const SERVER_FIELDS = [
   'birthYear',
   'acceptedPolicyVersion',
 ] as const;
+
+const LABEL_OF = {
+  ageGroup: 'createAccount.age',
+  role: 'createAccount.role',
+  birthMonth: 'createAccount.birth',
+} as const;
+type SecondField = keyof typeof LABEL_OF;
 
 // The month of birth is one list: its value holds the year and the month, as "2011-3".
 const rules = z
@@ -105,11 +116,20 @@ function countryOf(countries: CountryResponse[] | undefined, code: string) {
   return countries?.find((country) => country.code === code);
 }
 
+function monthsOf(country: CountryResponse | undefined): BirthMonth[] {
+  return country ? monthsForAgeGroup(country.consentAge, new Date()) : [];
+}
+
+function valueOf({ year, month }: BirthMonth): string {
+  return `${year}-${month}`;
+}
+
 export default function CreateAccountPage() {
   const { t, i18n } = useTranslation('auth');
   const common = i18n.getFixedT(null, 'common');
   const [search] = useSearchParams();
   const navigate = useNavigate();
+  const { pathname } = useLocation();
   const client = useQueryClient();
   const countries = useCountries();
   const policy = useCurrentPolicy();
@@ -128,11 +148,16 @@ export default function CreateAccountPage() {
   const [firstDone, setFirstDone] = useState(false);
   // The account is created, but the browser has not kept the session: the form is not sent a second time.
   const notKept =
-    useAcceptedAction() === 'registration' && !register.isPending && nobodyIsKnown(client);
+    useAcceptedAction() === 'registration' &&
+    !register.isPending &&
+    !sentBefore &&
+    nobodyIsKnown(client);
   // The version whose text has been read to the end: the agreement is given to that version, and it is sent.
   const [readVersion, setReadVersion] = useState<string | null>(null);
   const read = readVersion !== null && readVersion === policy.data?.versionNumber;
   const [outdated, setOutdated] = useState(false);
+  // The fields of the second screen refused by the server: after Back they are told on the first one, by their names.
+  const [refused, setRefused] = useState<SecondField[]>([]);
   // A new reading of the terms starts the box anew, also when the server gives the same version again.
   const [termsRound, setTermsRound] = useState(0);
   const focusOnReturn = useRef<FieldPath<Values> | null>(null);
@@ -142,6 +167,7 @@ export default function CreateAccountPage() {
     handleSubmit,
     trigger,
     setError,
+    clearErrors,
     setFocus,
     setValue,
     formState: { errors },
@@ -180,10 +206,14 @@ export default function CreateAccountPage() {
   });
   const country = countryOf(countries.data, countryCode);
   const consentAge = country?.consentAge ?? 0;
-  const months = country ? monthsForAgeGroup(country.consentAge, new Date()) : [];
+  const months = monthsOf(country);
 
   // Several refused fields of the first screen bring the user back once, to the first of them.
+  // A user who has chosen another page by then goes on there: the refusal is told in a message.
   const backToTheFirstScreen = (name: FieldPath<Values>) => {
+    if (hasLeft(pathname)) {
+      return;
+    }
     if (focusOnReturn.current === null) {
       focusOnReturn.current = name;
       // The first screen may be open already, as after Back while the account was being created: then only the
@@ -205,9 +235,19 @@ export default function CreateAccountPage() {
     }
     const own = name === 'birthYear' ? 'birthMonth' : (name as FieldPath<Values>);
     setError(own, error, { shouldFocus: second });
-    if ((FIRST_SCREEN as readonly string[]).includes(own) && second) {
-      backToTheFirstScreen(own);
+    if ((FIRST_SCREEN as readonly string[]).includes(own)) {
+      if (second) {
+        backToTheFirstScreen(own);
+      }
+    } else {
+      setRefused((names) => [...new Set([...names, own as SecondField])]);
     }
+  };
+
+  // Another age or another country: what the server has said of the last ones is not true of these.
+  const forgetTheRefusalsOfTheAge = () => {
+    setRefused([]);
+    clearErrors(['ageGroup', 'role', 'birthMonth']);
   };
 
   const next = async () => {
@@ -226,12 +266,18 @@ export default function CreateAccountPage() {
   };
 
   const send = handleSubmit((values) => {
+    const minor = values.ageGroup === MINOR;
+    // The list of months moves on with the calendar, also under a form left open over the end of a month.
+    if (minor && !monthsOf(country).some((month) => valueOf(month) === values.birthMonth)) {
+      setError('birthMonth', { type: 'range', message: 'out-of-range' }, { shouldFocus: true });
+      return;
+    }
     if (!askOnce('registration')) {
       return;
     }
-    const minor = values.ageGroup === MINOR;
     const [year, month] = values.birthMonth.split('-').map(Number);
     setSending(true);
+    setRefused([]);
     register.mutate(
       {
         email: values.email,
@@ -242,7 +288,7 @@ export default function CreateAccountPage() {
         ...(minor ? { birthYear: year, birthMonth: month } : {}),
         acceptedPolicyVersion: readVersion ?? '',
         statisticsConsent: values.statistics,
-        interfaceLanguage: i18n.resolvedLanguage ?? i18n.language,
+        interfaceLanguage: languageOfTheTexts(),
         timeZone: Intl.DateTimeFormat().resolvedOptions().timeZone,
       },
       {
@@ -300,7 +346,8 @@ export default function CreateAccountPage() {
       </>
     );
   }
-  if (second && !firstDone) {
+  // Without a country there is no age of consent to offer the ages by.
+  if (second && (!firstDone || country === undefined)) {
     return <Navigate to={{ search: firstSearch.toString() }} replace />;
   }
 
@@ -317,7 +364,7 @@ export default function CreateAccountPage() {
     errors.ageGroup?.message === BELOW_CONSENT_AGE
       ? t('fields.ageGroup.below-consent-age', { age: consentAge })
       : textOf('ageGroup');
-  const line = shown.refusal && refusalText(shown.refusal, common, i18n.language);
+  const line = shown.refusal && refusalText(shown.refusal, common);
 
   if (!second) {
     // After a Next that failed, a refused field is checked again as it is corrected, so its error goes with the mistake.
@@ -331,6 +378,11 @@ export default function CreateAccountPage() {
       // Another country has another age of consent: a month of the last one may not fit.
       onChange: () => {
         setValue('birthMonth', '');
+        forgetTheRefusalsOfTheAge();
+        // Too young for the last country is too young for this one too, or the words name its own age.
+        if (ageGroup === BELOW_CONSENT_AGE) {
+          void trigger('ageGroup');
+        }
         checkAgain('countryCode');
       },
     });
@@ -395,6 +447,15 @@ export default function CreateAccountPage() {
             disabled={sending}
             {...countryField}
           />
+          {/* Back pressed before the answer: why no account was created is told here too. */}
+          {outdated ? <FormRefusal text={t('fields.acceptedPolicyVersion.outdated')} /> : null}
+          {refused.map((name) => {
+            const text = name === 'ageGroup' ? ageError : textOf(name);
+            return text ? (
+              <FormRefusal key={name} text={namedRefusal(t(LABEL_OF[name]), text)} />
+            ) : null;
+          })}
+          {line ? <FormRefusal text={line} /> : null}
           <MainActions>
             <Button variant="main" type="submit" disabled={sending}>
               {t('createAccount.next')}
@@ -407,7 +468,10 @@ export default function CreateAccountPage() {
 
   const ageField = field('ageGroup', {
     // Under the age of consent the reason is told at once, before the form is sent.
-    onChange: () => void trigger('ageGroup'),
+    onChange: () => {
+      forgetTheRefusalsOfTheAge();
+      void trigger('ageGroup');
+    },
   });
   const roleField = field('role');
   const birthField = field('birthMonth');
@@ -457,8 +521,8 @@ export default function CreateAccountPage() {
             options={[
               { value: '', label: t('createAccount.notChosenPlural') },
               ...months.map((month) => ({
-                value: `${month.year}-${month.month}`,
-                label: nameOfMonth(month, i18n.language),
+                value: valueOf(month),
+                label: nameOfMonth(month, languageOfTheTexts()),
               })),
             ]}
             error={textOf('birthMonth')}

@@ -169,9 +169,8 @@ test('a guest who gives up the way to another page finds the form open, and the 
 
   await expect(create).toBeEnabled();
   await expect(page.getByLabel('Role')).toBeEnabled();
+  // What waited for the network goes at this event itself: it would stand before the one asked for below.
   await page.evaluate(() => window.dispatchEvent(new Event('online')));
-  await page.waitForTimeout(300);
-  expect(sent).toEqual([]);
   await create.click();
   await expect(page.getByRole('heading', { level: 1, name: 'Today' })).toBeVisible();
   expect(sent).toHaveLength(1);

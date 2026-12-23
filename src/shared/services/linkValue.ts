@@ -25,10 +25,27 @@ function idIn(state: unknown): string | null {
   return typeof id === 'string' ? id : null;
 }
 
+// A place on the page, just opened, has no name yet: it belongs to the link shown.
+function isAPlace(hash: string, state: unknown): boolean {
+  return hash !== '' && idIn(state) === null;
+}
+
 // Whether the entry of the history open now is the one of the link: its page may have been left or drawn anew.
 export function isTheLinkOpen(link: string): boolean {
   // The router keeps the state of an entry under usr.
   return idIn((window.history.state as { usr?: unknown } | null)?.usr) === link;
+}
+
+// Whether the way leads away from the link: to another letter or to an entry of the history without this link.
+export function leadsToAnotherLink(
+  { hash, state }: { hash: string; state: unknown },
+  { id, value }: { id: string; value: string },
+): boolean {
+  const arrived = valueIn(hash);
+  if (arrived !== null) {
+    return arrived !== value;
+  }
+  return !isAPlace(hash, state) && idIn(state) !== id;
 }
 
 // The value is taken out of the address at once and is not written anywhere: the entry of the history gets only
@@ -39,12 +56,10 @@ export function useLetterLink(onItsWay?: OnItsWay): LetterLink {
   const arrived = valueIn(hash);
   const named = idIn(state);
   const [shown, setShown] = useState<LetterLink | null>(null);
-  // A place on the page, just opened, has no name yet: it belongs to the link shown.
-  const isAPlace = hash !== '' && named === null;
   let link = shown;
   if (arrived !== null) {
     link = arrived === shown?.value ? shown : newLink(arrived, onItsWay);
-  } else if (link === null || (!isAPlace && named !== link.id)) {
+  } else if (link === null || (!isAPlace(hash, state) && named !== link.id)) {
     link = { id: named, value: null };
   }
   if (link !== shown) {

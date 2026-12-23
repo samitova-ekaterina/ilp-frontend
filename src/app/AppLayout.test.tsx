@@ -1,4 +1,4 @@
-import { act, render, screen, waitFor, within } from '@testing-library/react';
+import { act, render, renderHook, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { http, HttpResponse } from 'msw';
 import { createBrowserRouter, createMemoryRouter } from 'react-router';
@@ -10,6 +10,7 @@ import EmailConfirmationPage from '../features/auth/pages/EmailConfirmationPage'
 import { askWhoAmIAnew, useMe } from '../shared/services/me';
 import { currentSession } from '../shared/services/request';
 import { useSignOut } from '../shared/services/session';
+import { rememberThePause, useShownRefusal } from '../shared/services/shownRefusal';
 import { useToasts } from '../shared/services/toasts';
 import { anAnswerHeldBack } from '../shared/testing/heldAnswer';
 import { silenceTheErrorLog } from '../shared/testing/log';
@@ -541,4 +542,113 @@ it('sends one letter for two presses of Send again and opens the button at the a
   expect(await screen.findByText('Letter sent.')).toBeVisible();
   await waitFor(() => expect(button).toBeEnabled());
   expect(sent).toBe(1);
+});
+
+it('leads to the sign-in page after a sign-out also when Back is pressed while that page is loading', async () => {
+  let showTheSignIn = () => {};
+  const codeOfTheSignIn = new Promise<void>((resolve) => {
+    showTheSignIn = resolve;
+  });
+  server.use(
+    signedInAs(teacher),
+    http.delete('/api/v1/sessions/current', () => new HttpResponse(null, { status: 204 })),
+  );
+  const router = createMemoryRouter(
+    [
+      {
+        path: '/',
+        Component: AppLayout,
+        children: [
+          {
+            path: 'sign-in',
+            handle: { guest: true },
+            lazy: async () => {
+              await codeOfTheSignIn;
+              return { Component: () => <h1>Sign in</h1> };
+            },
+          },
+          { path: 'lessons', Component: () => <h1>Lessons</h1> },
+          { path: 'profile', Component: SignOutButton },
+        ],
+      },
+    ],
+    { initialEntries: ['/lessons', '/profile'], initialIndex: 1 },
+  );
+  render(withRequests(<RouterProvider router={router} />));
+  const user = userEvent.setup();
+  await user.click(await screen.findByRole('button', { name: 'Sign out' }));
+  await waitFor(() => expect(router.state.navigation.location?.pathname).toBe('/sign-in'));
+
+  await act(() => router.navigate(-1));
+  await waitFor(() => expect(router.state.location.pathname).toBe('/lessons'));
+  showTheSignIn();
+
+  expect(await screen.findByRole('heading', { level: 1, name: 'Sign in' })).toBeVisible();
+  expect(`${router.state.location.pathname}${router.state.location.search}`).toBe('/sign-in');
+});
+
+it('takes the pause of the sign-in away after a new password in another tab, not after another change', async () => {
+  const tab = anotherTab();
+  rememberThePause('sign-in', { code: 'auth.too-many-attempts', waitSeconds: 60 });
+  const { result } = renderHook(() => useShownRefusal('sign-in'));
+  server.use(signedInAs(teacher));
+  const requests = newRequests();
+  openTheNameFormOf(requests);
+  await screen.findByRole('textbox', { name: 'Name' });
+  server.use(signedInAs({ ...teacher, displayName: 'Nina' }));
+
+  tab.changesTheProfile();
+  await waitFor(() => expect(requests.getQueryData<MeResponse>(['me'])?.displayName).toBe('Nina'));
+  expect(result.current.waiting).toBe(true);
+
+  tab.setsANewPassword();
+  await waitFor(() => expect(result.current.waiting).toBe(false));
+  tab.close();
+});
+
+it('shows the own data changed in another tab and keeps the form open here as it was', async () => {
+  const tab = anotherTab();
+  server.use(signedInAs({ ...teacher, emailConfirmed: false }));
+  const user = userEvent.setup();
+  const requests = newRequests();
+  openTheNameFormOf(requests);
+  const field = await screen.findByRole('textbox', { name: 'Name' });
+  await user.clear(field);
+  await user.type(field, 'A name typed meanwhile');
+  server.use(signedInAs(teacher));
+
+  tab.changesTheProfile();
+
+  await waitFor(() => expect(requests.getQueryData<MeResponse>(['me'])?.emailConfirmed).toBe(true));
+  expect(screen.getByDisplayValue('A name typed meanwhile')).toBeVisible();
+  tab.close();
+});
+
+it.each([
+  ['with an address not confirmed asks', false, 1],
+  ['with a confirmed address does not ask', true, 0],
+] as const)('a return to the tab %s who the user is now', async (_, emailConfirmed, times) => {
+  let asked = 0;
+  server.use(
+    http.get(ME_PATH, () => {
+      asked += 1;
+      return HttpResponse.json({ ...teacher, emailConfirmed });
+    }),
+  );
+  const visibility = vi.spyOn(document, 'visibilityState', 'get');
+  openTheNameFormOf(newRequests());
+  await screen.findByRole('textbox', { name: 'Name' });
+  const before = asked;
+
+  visibility.mockReturnValue('hidden');
+  document.dispatchEvent(new Event('visibilitychange'));
+  await aTurnForTheMessages();
+  const whileAway = asked;
+  visibility.mockReturnValue('visible');
+  document.dispatchEvent(new Event('visibilitychange'));
+  await act(() => aTurnForTheMessages());
+
+  expect(whileAway).toBe(before);
+  await waitFor(() => expect(asked).toBe(before + times));
+  visibility.mockRestore();
 });

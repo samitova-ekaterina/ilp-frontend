@@ -279,7 +279,9 @@ test.describe('a pause of the server', () => {
     await page.getByRole('button', { name: 'Sign in' }).click();
     await expect(page.getByText(/Too many attempts/)).toBeVisible();
     await page.getByRole('link', { name: 'Forgot password?' }).click();
+    await expect(page.getByRole('heading', { level: 1, name: 'Forgot password' })).toBeVisible();
     await page.getByRole('link', { name: 'Sign in' }).filter({ visible: true }).first().click();
+    await expect(page.getByRole('heading', { level: 1, name: 'Sign in' })).toBeVisible();
 
     await page.getByLabel('E-mail').fill('liza@example.com');
     await page.getByLabel('Password', { exact: true }).fill('a password');
@@ -344,7 +346,9 @@ test.describe('a sign-in on its way', () => {
     await page.getByRole('button', { name: 'Sign in' }).click();
     await expect.poll(() => sent).toBe(1);
     await page.getByRole('link', { name: 'Forgot password?' }).click();
+    await expect(page.getByRole('heading', { level: 1, name: 'Forgot password' })).toBeVisible();
     await page.getByRole('link', { name: 'Sign in' }).filter({ visible: true }).first().click();
+    await expect(page.getByRole('heading', { level: 1, name: 'Sign in' })).toBeVisible();
 
     await page.getByLabel('E-mail').fill('liza@example.com');
     await page.getByLabel('Password', { exact: true }).fill('a password');
@@ -440,6 +444,8 @@ test.describe('a message of a done action behind an open window', () => {
     await expect(question).toBeVisible();
 
     answer.letGo();
+    // Behind the window already: only then the time that must not be counted goes by.
+    await expect(page.getByText('You left the group.')).toBeAttached();
     await page.clock.runFor(6000);
     await question.getByRole('button', { name: 'Cancel' }).click();
 
@@ -448,6 +454,46 @@ test.describe('a message of a done action behind an open window', () => {
 });
 
 test.describe('a late translation', () => {
+  // As the real server does: the profile read after the change has the new language.
+  async function theProfileKeepsTheLanguage(page: Page) {
+    let saved = 0;
+    let user = teacherAndLearner;
+    await page.route('**/api/v1/users/me', (route) => {
+      if (route.request().method() !== 'PATCH') {
+        return route.fulfill({ json: user });
+      }
+      saved += 1;
+      user = { ...user, ...(route.request().postDataJSON() as Partial<MeResponse>) };
+      return route.fulfill({ status: 204 });
+    });
+    return () => saved;
+  }
+
+  test('keeps the form closed until it has come: no other language is chosen in vain', async ({
+    page,
+  }) => {
+    await withTheToken(page);
+    const translation = heldBack();
+    let asked = false;
+    await page.route('**/locales/ru/**', async (route) => {
+      asked = true;
+      await translation.done;
+      return route.fallback();
+    });
+    await theProfileKeepsTheLanguage(page);
+    await page.goto('/profile/language');
+    await page.getByLabel('Language').selectOption('ru');
+    await page.getByRole('button', { name: 'Save' }).click();
+    await expect.poll(() => asked).toBe(true);
+
+    await expect(page.getByLabel('Language')).toBeDisabled();
+    await expect(page.getByRole('button', { name: 'Saving…' })).toBeDisabled();
+    translation.letGo();
+
+    await expect(page.getByText('Язык сохранён.')).toBeVisible();
+    await expect(page).toHaveURL(/\/profile$/);
+  });
+
   test('does not close another form opened meanwhile', async ({ page }) => {
     await withTheToken(page);
     const translation = heldBack();
@@ -455,18 +501,11 @@ test.describe('a late translation', () => {
       await translation.done;
       return route.fallback();
     });
-    let saved = 0;
-    await page.route('**/api/v1/users/me', (route) => {
-      if (route.request().method() !== 'PATCH') {
-        return route.fallback();
-      }
-      saved += 1;
-      return route.fulfill({ status: 204 });
-    });
+    const saved = await theProfileKeepsTheLanguage(page);
     await page.goto('/profile/language');
     await page.getByLabel('Language').selectOption('ru');
     await page.getByRole('button', { name: 'Save' }).click();
-    await expect.poll(() => saved).toBe(1);
+    await expect.poll(saved).toBe(1);
     await page.getByRole('link', { name: 'Back' }).click();
     await page.getByRole('link', { name: /^Name/ }).click();
     // The label of the field changes with the language: the field is found by its name in the form.

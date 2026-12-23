@@ -168,3 +168,48 @@ it('shows the messages of the window on the page once the window is closed', () 
   );
   expect(useToastHost.getState()).toEqual({ host: null, opening: null });
 });
+
+describe('the focus on the button of a message that goes', () => {
+  it('goes to the content of the page', () => {
+    render(
+      <>
+        <main tabIndex={-1} />
+        <ToastList />
+      </>,
+    );
+    act(() => useToasts.getState().show('errors.server'));
+    screen.getByRole('button', { name: 'Close the message' }).focus();
+
+    act(() => useToasts.getState().clear());
+
+    expect(screen.getByRole('main')).toHaveFocus();
+  });
+
+  it('goes to the first button of the window the message stood in', () => {
+    render(<APageWithAQuestion open />);
+    act(() =>
+      useToasts.getState().show('errors.server', undefined, useToastHost.getState().opening),
+    );
+    screen.getByRole('button', { name: 'Close the message' }).focus();
+
+    act(() => useToasts.getState().clear());
+
+    expect(screen.getByRole('button', { name: 'Cancel' })).toHaveFocus();
+  });
+
+  it('is left where it is when another place has it', () => {
+    render(
+      <>
+        <main tabIndex={-1} />
+        <button type="button">Another place</button>
+        <ToastList />
+      </>,
+    );
+    act(() => useToasts.getState().show('errors.server'));
+    screen.getByRole('button', { name: 'Another place' }).focus();
+
+    act(() => useToasts.getState().clear());
+
+    expect(screen.getByRole('button', { name: 'Another place' })).toHaveFocus();
+  });
+});

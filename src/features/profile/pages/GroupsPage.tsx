@@ -7,10 +7,10 @@ import { PageHeading } from '../../../shared/components/PageHeading';
 import { QuestionDialog } from '../../../shared/components/QuestionDialog';
 import { SettingsList } from '../../../shared/components/Settings';
 import { TextButton } from '../../../shared/components/TextButton';
-import type { LinkGroupResponse } from '../../../shared/models/api';
 import { useLanguages } from '../../../shared/services/languages';
 import { useLearningLinks } from '../../../shared/services/learningLinks';
 import { askOnce, useOnItsWay } from '../../../shared/services/actions';
+import { useCancelNotSent, useNotSentAfterLeaving } from '../../../shared/services/owner';
 import { failureKey } from '../../../shared/services/request';
 import { BackToTheProfile } from '../components/ChangeScreen';
 import { useLeaveGroup } from '../services/profile';
@@ -24,9 +24,12 @@ export default function GroupsPage() {
   const leave = useLeaveGroup();
   // One group is left at a time, also when the page was left and opened again meanwhile.
   const leavingOnItsWay = useOnItsWay('leaving-a-group');
-  const [leaving, setLeaving] = useState<LinkGroupResponse | null>(null);
+  const cancelNotSent = useCancelNotSent('leaving-a-group', leave.reset);
+  useNotSentAfterLeaving('leaving-a-group', leave.reset);
+  // Its number only: everything else of the group is read from the list.
+  const [leaving, setLeaving] = useState<string | null>(null);
   // The answer about one group waits and closes only the question about that group.
-  const leavingAsked = leave.isPending && leaving !== null && leave.variables === leaving.id;
+  const leavingAsked = leave.isPending && leave.variables === leaving;
 
   if (links.isError && !links.isFetching) {
     return (
@@ -48,9 +51,9 @@ export default function GroupsPage() {
         teacher: link.teacherName,
       })),
     );
-  // A group gone from the list, left already or removed by the teacher, has no question about leaving it.
-  const asking =
-    leaving !== null && groups.some(({ group }) => group.id === leaving.id) ? leaving : null;
+  // The question names the group as the list does now: a group renamed meanwhile has its new name in it,
+  // and a group gone from the list, left already or removed by the teacher, has no question about leaving it.
+  const asking = groups.find(({ group }) => group.id === leaving)?.group ?? null;
   return (
     <>
       <BackToTheProfile />
@@ -70,7 +73,7 @@ export default function GroupsPage() {
                 </span>
               </div>
               {/* While one group is being left, no question about another one opens over its answer. */}
-              <TextButton disabled={leavingOnItsWay} onClick={() => setLeaving(group)}>
+              <TextButton disabled={leavingOnItsWay} onClick={() => setLeaving(group.id)}>
                 {t('groups.leave')}
               </TextButton>
             </div>
@@ -89,11 +92,14 @@ export default function GroupsPage() {
           if (asking !== null && askOnce('leaving-a-group')) {
             const id = asking.id;
             leave.mutate(id, {
-              onSuccess: () => setLeaving((asked) => (asked?.id === id ? null : asked)),
+              onSuccess: () => setLeaving((asked) => (asked === id ? null : asked)),
             });
           }
         }}
-        onCancel={() => setLeaving(null)}
+        onCancel={() => {
+          cancelNotSent();
+          setLeaving(null);
+        }}
       />
     </>
   );

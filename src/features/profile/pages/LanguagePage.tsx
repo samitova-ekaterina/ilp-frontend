@@ -5,7 +5,6 @@ import { FormRefusal } from '../../../shared/components/FormRefusal';
 import { LoadingPlaceholder } from '../../../shared/components/LoadingPlaceholder';
 import { PageHeading } from '../../../shared/components/PageHeading';
 import { Select } from '../../../shared/components/Select';
-import { chooseLanguage } from '../../../shared/i18n/i18n';
 import type { Language } from '../../../shared/models/language';
 import { useLanguages } from '../../../shared/services/languages';
 import { failureKey } from '../../../shared/services/request';
@@ -17,7 +16,7 @@ import { useClosedWhileSending } from '../../../shared/services/closedWhileSendi
 import { useChangeProfile } from '../services/profile';
 import { askOnce, useOnItsWay } from '../../../shared/services/actions';
 import { useRefusalLine } from '../services/refusalLine';
-import { useBackToTheProfile, useStillOpen } from '../services/saved';
+import { useBackToTheProfile } from '../services/saved';
 
 type Values = { interfaceLanguage: string };
 
@@ -53,11 +52,10 @@ export default function LanguagePage() {
 }
 
 function LanguageForm({ languages }: { languages: Language[] }) {
-  const { t, i18n } = useTranslation('profile');
+  const { t } = useTranslation('profile');
   const me = useMe();
   const change = useChangeProfile('language');
   const onItsWay = useOnItsWay('language');
-  const open = useStillOpen();
   const back = useBackToTheProfile();
   const {
     register,
@@ -82,15 +80,9 @@ function LanguageForm({ languages }: { languages: Language[] }) {
         fields.open();
         refusal.take(error);
       },
-      // The screen turns to the new language first, so the message is in it too.
-      onSuccess: async () => {
+      onSuccess: () => {
         fields.open();
-        await chooseLanguage(values.interfaceLanguage);
-        await i18n.loadNamespaces('profile');
-        // The texts may come late: a form opened meanwhile, or another user, is not closed by them.
-        if (open.current) {
-          back(i18n.t('profile:saved'));
-        }
+        back();
       },
     });
   });

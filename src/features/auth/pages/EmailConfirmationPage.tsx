@@ -51,10 +51,10 @@ function useReason(error: unknown, confirmed: boolean | undefined): Reason | nul
     return null;
   }
   if (confirmed === true && refusal.code === LINK_USED) {
-    const text = refusalText({ code: ALREADY_CONFIRMED, waitSeconds: null }, common, i18n.language);
+    const text = refusalText({ code: ALREADY_CONFIRMED, waitSeconds: null }, common);
     return { text, done: true };
   }
-  return { text: refusalText(refusal, common, i18n.language), done: false };
+  return { text: refusalText(refusal, common), done: false };
 }
 
 // After a change of the user meanwhile the result names only the address of the letter, not the user's own.
@@ -122,7 +122,7 @@ function Result({ last, onAgain }: { last: ResultOfALink | null; onAgain: (() =>
   }
   if (pause.waiting && pause.refusal !== null) {
     const common = i18n.getFixedT(null, 'common');
-    return <Refused reason={refusalText(pause.refusal, common, i18n.language)} done={false} />;
+    return <Refused reason={refusalText(pause.refusal, common)} done={false} />;
   }
   if (onAgain === null) {
     return <LinkMissing />;

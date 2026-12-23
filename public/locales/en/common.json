@@ -46,6 +46,7 @@
     }
   },
   "refusals": {
+    "ofAForm": "{{form}}: {{text}}",
     "wait": "Try again {{when}}.",
     "auth": {
       "unauthenticated": "Your session has ended. Sign in to continue where you stopped.",

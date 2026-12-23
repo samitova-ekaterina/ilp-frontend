@@ -6,9 +6,19 @@ const PHONE = { width: 360, height: 740 };
 const COMPUTER = { width: 1280, height: 800 };
 
 // Every test runs in three browser engines and in two window sizes: a phone 360 px wide and a computer.
+// The table of the actions and the events tests the logic, the same in all of them, so it runs in one.
+const THE_TABLE = 'matrix.spec.ts';
 const projects = (['chromium', 'firefox', 'webkit'] as const).flatMap((browserName) => [
-  { name: `${browserName}-phone`, use: { browserName, viewport: PHONE } },
-  { name: `${browserName}-computer`, use: { browserName, viewport: COMPUTER } },
+  {
+    name: `${browserName}-phone`,
+    use: { browserName, viewport: PHONE },
+    testIgnore: browserName === 'chromium' ? [] : THE_TABLE,
+  },
+  {
+    name: `${browserName}-computer`,
+    use: { browserName, viewport: COMPUTER },
+    testIgnore: THE_TABLE,
+  },
 ]);
 
 export default defineConfig({

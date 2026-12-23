@@ -19,3 +19,14 @@ it('tells that the form was sent as a quiet line a screen reader reads when it c
   expect(line).toHaveTextContent('Letter sent.');
   expect(screen.queryByRole('alert')).not.toBeInTheDocument();
 });
+
+it('is not read out again with each second of a pause', () => {
+  const { rerender } = render(<FormRefusal text="Try again in 9 seconds." />);
+  const line = screen.getByRole('alert');
+  expect(line).not.toHaveAttribute('aria-live');
+
+  rerender(<FormRefusal text="Try again in 8 seconds." />);
+
+  expect(line).toHaveTextContent('Try again in 8 seconds.');
+  expect(line).toHaveAttribute('aria-live', 'off');
+});

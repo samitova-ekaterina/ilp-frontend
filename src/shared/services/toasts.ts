@@ -11,6 +11,14 @@ type ErrorToast = {
   kind: 'error';
   message: ToastMessage;
   refusal?: Refusal;
+  // The words themselves, when they name the form the user has left: said in the language of the screen.
+  text?: () => string;
+  // The name of the action refused: asked anew, it takes the message away.
+  action?: string;
+  // The form it was asked from, when that form shows this refusal itself while it is open.
+  shownByTheForm?: symbol;
+  // A pause is over by itself, and then nothing asks to wait any more; any other error stays until it is closed.
+  timer: ReturnType<typeof setTimeout> | null;
   // The window the action of the message was started in, or nothing for the page.
   window: symbol | null;
 };
@@ -24,6 +32,9 @@ type DoneToast = {
   timer: ReturnType<typeof setTimeout> | null;
   // A message of a success has no reason of a refusal.
   refusal?: never;
+  message?: never;
+  action?: never;
+  shownByTheForm?: never;
   window: symbol | null;
 };
 
@@ -31,10 +42,19 @@ export type Toast = ErrorToast | DoneToast;
 
 // What the message says is seen on the changed screen too, so it may leave by itself (WCAG 2.2.1).
 export const DONE_SHOWN_MS = 5000;
+const SECOND = 1000;
+
+type OfAnAction = Pick<ErrorToast, 'text' | 'action' | 'shownByTheForm'>;
 
 type ToastState = {
   toasts: Toast[];
-  show: (message: ToastMessage, refusal?: Refusal, window?: symbol | null) => void;
+  show: (message: ToastMessage, refusal?: Refusal, window?: symbol | null, of?: OfAnAction) => void;
+  // The form of the action is open again and counts the pause itself.
+  leaveThePauseToTheForm: (action: string) => void;
+  // The user has stayed on the form: what it shows itself is not told twice.
+  leaveTheRefusalToTheForm: (form: symbol) => void;
+  // What was told of one action, or of every action, is no news any more.
+  forgetTheRefusals: (action?: string) => void;
   showDone: (text: string, window?: symbol | null) => void;
   hide: (message: ToastMessage) => void;
   dismiss: (id: string) => void;
@@ -42,9 +62,7 @@ type ToastState = {
 };
 
 function stopTimerOf(toast: Toast | undefined) {
-  if (toast?.kind === 'done') {
-    clearTimeout(toast.timer ?? undefined);
-  }
+  clearTimeout(toast?.timer ?? undefined);
 }
 
 // A message is seen in the upper window it was started in, or on the page when no window is open.
@@ -55,26 +73,38 @@ function isSeen(window: symbol | null): boolean {
 
 export const useToasts = create<ToastState>()((set, get) => ({
   toasts: [],
-  show: (message, refusal, window = null) =>
-    set((state) => {
-      // A message of another window is another message: each stays where its action was started.
-      const isTheSame = (toast: Toast): toast is ErrorToast =>
+  show: (message, refusal, window = null, { text, action, shownByTheForm }: OfAnAction = {}) => {
+    // A message of another window is another message: each stays where its action was started.
+    // A repeated refusal keeps its one message, with the time to wait of the latest answer.
+    const shown = get().toasts.find(
+      (toast) =>
         toast.kind === 'error' &&
         toast.message === message &&
         (toast.refusal?.code ?? null) === (refusal?.code ?? null) &&
-        toast.window === window;
-      // A repeated refusal keeps its one message, with the time to wait of the latest answer.
-      return state.toasts.some(isTheSame)
-        ? {
-            toasts: state.toasts.map((toast) => (isTheSame(toast) ? { ...toast, refusal } : toast)),
-          }
-        : {
-            toasts: [
-              ...state.toasts,
-              { id: uniqueName(), kind: 'error', message, refusal, window },
-            ],
-          };
-    }),
+        toast.window === window &&
+        toast.text?.() === text?.(),
+    );
+    stopTimerOf(shown);
+    const id = shown?.id ?? uniqueName();
+    const wait = refusal?.waitSeconds ?? null;
+    const timer = wait === null ? null : setTimeout(() => get().dismiss(id), wait * SECOND);
+    const latest: ErrorToast = {
+      id,
+      kind: 'error',
+      message,
+      refusal,
+      text,
+      action,
+      shownByTheForm,
+      timer,
+      window,
+    };
+    set((state) => ({
+      toasts: shown
+        ? state.toasts.map((toast) => (toast.id === id ? latest : toast))
+        : [...state.toasts, latest],
+    }));
+  },
   showDone: (text, window = null) => {
     const shown = get().toasts.find(
       (toast) => toast.kind === 'done' && toast.text === text && toast.window === window,
@@ -91,8 +121,22 @@ export const useToasts = create<ToastState>()((set, get) => ({
   },
   hide: (message) =>
     set((state) => ({
-      toasts: state.toasts.filter((toast) => toast.kind !== 'error' || toast.message !== message),
+      toasts: state.toasts.filter((toast) => toast.message !== message),
     })),
+  leaveThePauseToTheForm: (action) =>
+    get()
+      .toasts.filter((toast) => toast.action === action && toast.timer !== null)
+      .forEach((toast) => get().dismiss(toast.id)),
+  leaveTheRefusalToTheForm: (form) =>
+    get()
+      .toasts.filter((toast) => toast.shownByTheForm === form)
+      .forEach((toast) => get().dismiss(toast.id)),
+  forgetTheRefusals: (action) =>
+    get()
+      .toasts.filter(
+        (toast) => toast.action !== undefined && (action === undefined || toast.action === action),
+      )
+      .forEach((toast) => get().dismiss(toast.id)),
   dismiss: (id) => {
     stopTimerOf(get().toasts.find((toast) => toast.id === id));
     set((state) => ({ toasts: state.toasts.filter((toast) => toast.id !== id) }));

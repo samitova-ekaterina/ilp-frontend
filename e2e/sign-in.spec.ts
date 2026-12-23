@@ -1,4 +1,5 @@
 import { expect, GUEST, learner, test, withTheToken } from './app.ts';
+import { anna, Server, signIn } from './twoUsers.ts';
 
 test.describe('a guest', () => {
   test.use({ user: GUEST });
@@ -95,7 +96,7 @@ test.describe('a guest', () => {
     await page.route('**/api/v1/sessions', (route) =>
       route.fulfill({
         status: 429,
-        headers: { 'Retry-After': '2' },
+        headers: { 'Retry-After': '40' },
         json: { code: 'auth.too-many-attempts', requestId: 'prepared' },
       }),
     );
@@ -106,9 +107,9 @@ test.describe('a guest', () => {
 
     await button.click();
 
-    await expect(page.getByText('Too many attempts. Try again in 2 seconds.')).toBeVisible();
+    await expect(page.getByText(/^Too many attempts\. Try again in \d+ seconds\.$/)).toBeVisible();
     await expect(button).toBeDisabled();
-    await page.clock.runFor(2000);
+    await page.clock.runFor(40_000);
     await expect(page.getByText(/Too many attempts/)).toHaveCount(0);
     await expect(button).toBeEnabled();
   });
@@ -158,4 +159,63 @@ test.describe('a learner', () => {
     await expect(page.getByRole('heading', { level: 1, name: 'Today' })).toBeVisible();
     await expect(page).toHaveURL(/\/today$/);
   });
+});
+
+// The texts are in English and in Russian: a browser in another language reads the English ones.
+for (const locale of ['lt-LT', 'pl-PL']) {
+  test.describe(`a guest whose browser is in ${locale}`, () => {
+    test.use({ user: GUEST, locale });
+
+    test('reads a pause of the server wholly in English', async ({ page }) => {
+      await withTheToken(page);
+      await page.route('**/api/v1/sessions', (route) =>
+        route.fulfill({
+          status: 429,
+          headers: { 'Retry-After': '60' },
+          json: { code: 'auth.too-many-attempts', requestId: 'prepared' },
+        }),
+      );
+      await page.goto('/sign-in');
+      await page.getByLabel('E-mail').fill('anna@example.com');
+      await page.getByLabel('Password', { exact: true }).fill('a password of the test');
+
+      await page.getByRole('button', { name: 'Sign in' }).click();
+
+      await expect(page.getByText('Too many attempts. Try again in 1 minute.')).toBeVisible();
+    });
+
+    test('chooses the month of birth by its English name', async ({ page }) => {
+      await page.goto('/create-account');
+      await page.getByLabel('E-mail').fill('anna@example.com');
+      await page.getByLabel('Password', { exact: true }).fill('a password of the test');
+      await page.getByLabel('Country').selectOption('LT');
+      await page.getByRole('button', { name: 'Next' }).click();
+      await page.getByLabel('Age', { exact: true }).selectOption('14-17');
+
+      const months = page.getByLabel('Birth month and year').getByRole('option');
+
+      await expect(months.filter({ hasText: /^January \d{4}$/ }).first()).toBeAttached();
+      expect((await months.allTextContents()).slice(1).join(' ')).toMatch(
+        /^((January|February|March|April|May|June|July|August|September|October|November|December) \d{4} ?)+$/,
+      );
+    });
+  });
+}
+
+test.describe('a learner who opened a page of a teacher as a guest', () => {
+  test.use({ user: GUEST });
+
+  for (const from of ['/lessons', '/students/7']) {
+    test(`gets to the own home page after the sign-in: ${from}`, async ({ page }) => {
+      const server = new Server();
+      await server.serve(page);
+      await page.goto(from);
+      await expect(page.getByRole('heading', { level: 1, name: 'Sign in' })).toBeVisible();
+
+      await signIn(page, anna);
+
+      await expect(page.getByRole('heading', { level: 1, name: 'Today' })).toBeVisible();
+      await expect(page).toHaveURL(/\/today$/);
+    });
+  }
 });

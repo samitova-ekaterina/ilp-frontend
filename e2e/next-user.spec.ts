@@ -202,7 +202,7 @@ test.describe('the own address corrected while another action is on its way', ()
     read.letGo();
 
     await page.getByRole('button', { name: 'Save' }).click();
-    await expect(page.getByText('Saved.')).toBeVisible();
+    await expect(page.getByText('Name saved.')).toBeVisible();
     await expect(page.getByText('Anna draft')).toBeVisible();
     expect(server.writes).toEqual([{ name: 'Anna draft', signedIn: NEW_ADDRESS, status: 204 }]);
   });

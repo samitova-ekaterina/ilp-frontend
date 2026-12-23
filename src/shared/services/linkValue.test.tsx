@@ -1,7 +1,7 @@
 import { act, render, screen, waitFor } from '@testing-library/react';
 import { createMemoryRouter, RouterProvider } from 'react-router';
-import { expect, it } from 'vitest';
-import { useLetterLink } from './linkValue';
+import { describe, expect, it } from 'vitest';
+import { leadsToAnotherLink, useLetterLink } from './linkValue';
 
 function ShowTheValue() {
   const { id, value } = useLetterLink();
@@ -160,4 +160,28 @@ it('takes no value from a place on the page, as the link "Skip to content", and 
   await act(() => router.navigate(-1));
   await waitFor(() => expect(nameOfTheLink()).toBe(name));
   expect(screen.getByText('no value')).toBeVisible();
+});
+
+describe('the way from a link of a letter', () => {
+  const link = { id: 'the-link', value: 'its-value' };
+
+  it.each([
+    ['another letter', { hash: '#another-value', state: null }, true],
+    ['the same letter opened once more', { hash: '#its-value', state: null }, false],
+    ['the entry of the same link', { hash: '', state: { letterLink: 'the-link' } }, false],
+    ['the entry of another link', { hash: '', state: { letterLink: 'another' } }, true],
+    ['an entry without a link', { hash: '', state: null }, true],
+    ['a place on the page', { hash: '#content', state: null }, false],
+    [
+      'a place on the page in the entry of another link',
+      { hash: '#content', state: { letterLink: 'another' } },
+      true,
+    ],
+  ])('to %s', (_, to, leads) => {
+    render(<main id="content" />);
+
+    const found = leadsToAnotherLink(to, link);
+
+    expect(found).toBe(leads);
+  });
 });

@@ -1,4 +1,5 @@
 import type { Page } from '@playwright/test';
+import { untilUsed } from './answers.ts';
 import { expect, GUEST, learner, test, withTheToken } from './app.ts';
 import { anna, bob, type Held, heldBack, Server } from './twoUsers.ts';
 
@@ -73,6 +74,9 @@ async function leaves(page: Page): Promise<void> {
 const network = (page: Page, event: 'offline' | 'online') =>
   page.evaluate((name) => window.dispatchEvent(new Event(name)), event);
 
+// A changing request without the token asks for it here.
+const TOKEN_SOURCE = '/api/v1/languages';
+
 // A request waits before it is sent: for the network, or for the token that protects a change.
 const WAITS = ['for the network', 'for the token'] as const;
 
@@ -103,17 +107,16 @@ async function makesRequestsWait(page: Page, wait: (typeof WAITS)[number]) {
       return Promise.resolve();
     },
     isWaiting: () => Promise.resolve(asked),
-    end: () => {
-      token.letGo();
-      return Promise.resolve();
-    },
+    end: () => untilUsed(page, TOKEN_SOURCE, token.letGo),
   };
 }
 
-// Everything the application still had to send has gone by the time a later request of the page has been answered.
+// The network is back, or the token has been used: what the application still had to send has been sent at once,
+// before this later request of the page.
 async function everythingHasGone(page: Page): Promise<void> {
-  await page.evaluate(() => fetch('/api/v1/languages').then(() => undefined));
-  await page.waitForTimeout(300);
+  await untilUsed(page, TOKEN_SOURCE, () =>
+    page.evaluate(() => fetch('/api/v1/languages').then(() => undefined)),
+  );
 }
 
 test.describe('an entry of the history holds its own link', () => {
@@ -484,13 +487,86 @@ test.describe('a new password asked for again after it was taken back', () => {
       await save(page).click();
       await expect(page.getByText(CHANGED)).toBeVisible();
 
-      token.letGo();
-      await page.waitForTimeout(400);
+      await untilUsed(page, TOKEN_SOURCE, token.letGo);
 
       await expect(page.getByText(CHANGED)).toBeVisible();
       expect(sent).toHaveLength(1);
     });
   }
+});
+
+// The network comes back while the browser is still telling the page of its new address.
+async function theNetworkIsBackAtTheNextAddress(page: Page): Promise<void> {
+  await page.evaluate(() =>
+    window.addEventListener('popstate', () => window.dispatchEvent(new Event('online')), {
+      once: true,
+    }),
+  );
+}
+
+test.describe('the network back in the very moment another letter is chosen', () => {
+  test.use({ user: GUEST });
+
+  test('does not send the password typed for the letter before', async ({ page }) => {
+    await withTheToken(page);
+    const sent = await theServerTakes(page, 'password-resets', {});
+    await page.goto('/password-reset#first');
+    await expect(field(page)).toBeVisible();
+    await network(page, 'offline');
+    await savesThePassword(page, 'a password for the first one');
+    await expect(page.getByRole('button', { name: 'Saving…' })).toBeVisible();
+    await theNetworkIsBackAtTheNextAddress(page);
+
+    await opensTheLink(page, 'second');
+
+    await expect(field(page)).toHaveValue('');
+    await savesThePassword(page);
+    await expect(page.getByText(CHANGED)).toBeVisible();
+    expect(sent).toEqual([{ value: 'second', password: PASSWORD }]);
+  });
+
+  test('does not send it when Back leads to the letter before it', async ({ page }) => {
+    await withTheToken(page);
+    const sent = await theServerTakes(page, 'password-resets', {});
+    await page.goto('/password-reset#first');
+    await expect(field(page)).toBeVisible();
+    await opensTheLink(page, 'second');
+    await expect(field(page)).toHaveValue('');
+    await network(page, 'offline');
+    await savesThePassword(page, 'a password for the second one');
+    await expect(page.getByRole('button', { name: 'Saving…' })).toBeVisible();
+    await theNetworkIsBackAtTheNextAddress(page);
+
+    await page.goBack();
+
+    await expect(page.getByText(OPEN_AGAIN)).toBeVisible();
+    await opensTheLink(page, 'third');
+    await savesThePassword(page);
+    await expect(page.getByText(CHANGED)).toBeVisible();
+    expect(sent).toEqual([{ value: 'third', password: PASSWORD }]);
+  });
+
+  test('sends it when the same letter is opened once more or a place on the page is chosen', async ({
+    page,
+  }) => {
+    await withTheToken(page);
+    const sent = await theServerTakes(page, 'password-resets', {});
+    await page.goto('/password-reset#first');
+    await expect(field(page)).toBeVisible();
+    await network(page, 'offline');
+    await savesThePassword(page);
+    await expect(page.getByRole('button', { name: 'Saving…' })).toBeVisible();
+    await opensTheLink(page, 'first');
+    await page.evaluate(() => {
+      window.location.hash = 'content';
+    });
+    await expect(page.getByRole('button', { name: 'Saving…' })).toBeVisible();
+
+    await network(page, 'online');
+
+    await expect(page.getByText(CHANGED)).toBeVisible();
+    expect(sent).toEqual([{ value: 'first', password: PASSWORD }]);
+  });
 });
 
 test('a password is not sent when the network is back in the very press that leads to another page', async ({
@@ -714,6 +790,20 @@ test.describe('"Sign in" after a new password when it is not known who is signed
     await expect(page.getByRole('heading', { level: 1, name: 'Sign in' })).toBeVisible();
   });
 
+  test('says that the own session stays when Try again finds the same user', async ({ page }) => {
+    const server = await afterAFailedCheck(page, anna);
+    server.readsFail = 503;
+    await signInOf(page).click();
+    const again = page.getByRole('button', { name: 'Try again' });
+    await expect(again).toBeVisible({ timeout: 15_000 });
+    server.readsFail = null;
+
+    await again.click();
+
+    await expect(page.getByText(/You are still signed in to your own account/)).toBeVisible();
+    await expect(signInOf(page)).toHaveCount(0);
+  });
+
   test('says that the own session stays when the link was of another account', async ({ page }) => {
     const server = await afterAFailedCheck(page, anna);
 
@@ -929,5 +1019,33 @@ test('a page of a link without its value offers no sign-in to a user', async ({ 
     await page.goto(path);
     await expect(page.getByText(OPEN_AGAIN)).toBeVisible();
     await expect(page.getByRole('link', { name: 'Sign in' })).toHaveCount(0);
+  }
+});
+
+test.describe('the same letter opened again after another one, its password on its way', () => {
+  test.use({ user: GUEST });
+
+  for (const { name, answer, text } of [
+    { name: 'success', answer: { status: 204 }, text: CHANGED },
+    { name: 'refusal', answer: LEAKED, text: 'Found among leaked passwords' },
+  ]) {
+    test(`waits for the one answer: ${name}`, async ({ page }) => {
+      await withTheToken(page);
+      const held = heldBack();
+      const sent = await theServerTakes(page, 'password-resets', { first: answer }, held);
+      await page.goto('/password-reset#first');
+      await savesThePassword(page);
+      await expect.poll(() => sent.length).toBe(1);
+      await opensTheLink(page, 'second');
+      await expect(field(page)).toHaveValue('');
+
+      await opensTheLink(page, 'first');
+
+      await expect(page.getByText('Saving…')).toBeVisible();
+      await expect(field(page)).toHaveCount(0);
+      held.letGo();
+      await expect(page.getByText(text)).toBeVisible();
+      expect(sent).toEqual([{ value: 'first', password: PASSWORD }]);
+    });
   }
 });

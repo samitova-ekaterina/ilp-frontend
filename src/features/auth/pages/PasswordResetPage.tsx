@@ -17,8 +17,14 @@ import {
   fieldErrorText,
   isShownByTheForm,
 } from '../../../shared/services/formRefusals';
-import { askOnce, ofTheLink, useResultOfTheLink } from '../../../shared/services/actions';
-import { useLetterLink } from '../../../shared/services/linkValue';
+import {
+  askOnce,
+  linkOnItsWay,
+  ofTheLink,
+  useOnItsWay,
+  useResultOfTheLink,
+} from '../../../shared/services/actions';
+import { leadsToAnotherLink, useLetterLink } from '../../../shared/services/linkValue';
 import { useNotSentAfterLeaving } from '../../../shared/services/owner';
 import { passwordRuleState } from '../../../shared/services/passwordRule';
 import { useMe } from '../../../shared/services/me';
@@ -63,6 +69,9 @@ function errorOf(error: unknown, field: 'value' | 'password'): string | null {
   return error.problem?.errors?.find((pair) => pair.field === field)?.code ?? null;
 }
 
+// The same letter opened again while its password is on its way: the password goes once, for both entries.
+const sameLetterOnItsWay = (value: string) => linkOnItsWay('password-reset', value);
+
 type Reason = { about: 'link' | 'password'; text: string };
 
 function useTextOfThePassword(): (code: string) => string {
@@ -92,7 +101,7 @@ function useReason(failure: unknown): Reason | null {
   }
   return {
     about: LINK_CODES.has(refusal.code) ? 'link' : 'password',
-    text: refusalText(refusal, i18n.getFixedT(null, 'common'), i18n.language),
+    text: refusalText(refusal, i18n.getFixedT(null, 'common')),
   };
 }
 
@@ -179,10 +188,20 @@ function WithoutTheValue({ link, failure }: { link: string | null; failure: unkn
       <PageHeading>{t('resetPassword.title')}</PageHeading>
       {reason === null ? null : <FormRefusal text={reason.text} />}
       {line === null ? null : (
-        <FormRefusal text={refusalText(line, i18n.getFixedT(null, 'common'), i18n.language)} />
+        <FormRefusal text={refusalText(line, i18n.getFixedT(null, 'common'))} />
       )}
       <LinkMissing />
     </div>
+  );
+}
+
+function PasswordOnItsWay() {
+  const { t } = useTranslation('auth');
+  return (
+    <>
+      <PageHeading>{t('resetPassword.title')}</PageHeading>
+      <LoadingPlaceholder label={t('common:busy.save')} />
+    </>
   );
 }
 
@@ -191,6 +210,7 @@ function PasswordResetForm({ link, value }: { link: string; value: string }) {
   const common = i18n.getFixedT(null, 'common');
   const action = ofTheLink('password-reset', link);
   const reset = useResetPassword(link);
+  const onItsWay = useOnItsWay(action);
   const textOfThePassword = useTextOfThePassword();
   const reason = useReason(useResultOfTheLink('password-reset', link)?.failure);
   const shown = useShownRefusal(action);
@@ -202,13 +222,18 @@ function PasswordResetForm({ link, value }: { link: string; value: string }) {
   } = useForm<Values>({ resolver: zodResolver(rules), defaultValues: { password: '' } });
 
   const fields = useClosedWhileSending();
-  useNotSentAfterLeaving(action, () => {
-    reset.reset();
-    fields.openWithoutAnAnswer();
-  });
+  useNotSentAfterLeaving(
+    action,
+    () => {
+      reset.reset();
+      fields.openWithoutAnAnswer();
+    },
+    // Another letter opens at the same address: the password typed for this one does not go after it is chosen.
+    (to) => leadsToAnotherLink(to, { id: link, value }),
+  );
 
   const send = handleSubmit(({ password }) => {
-    if (!askOnce(action)) {
+    if (!askOnce(action, value)) {
       return;
     }
     shown.clear();
@@ -230,10 +255,16 @@ function PasswordResetForm({ link, value }: { link: string; value: string }) {
   if (reason?.about === 'link') {
     return <LinkRefused text={reason.text} />;
   }
+  // Sent from this letter opened before: its form is not offered again until the answer comes.
+  if (onItsWay && !reset.isPending) {
+    return <PasswordOnItsWay />;
+  }
 
   const message = errors.password?.message;
   const error = message === undefined ? undefined : textOfThePassword(message);
-  const line = shown.refusal && refusalText(shown.refusal, common, i18n.language);
+  // A refusal of the password sent from this letter opened before: here nothing else tells it.
+  const refusedBefore = reset.isIdle ? reason?.text : undefined;
+  const line = (shown.refusal && refusalText(shown.refusal, common)) || refusedBefore;
 
   return (
     <>
@@ -262,8 +293,7 @@ function PasswordResetForm({ link, value }: { link: string; value: string }) {
 }
 
 export default function PasswordResetPage() {
-  const { t } = useTranslation('auth');
-  const { id, value } = useLetterLink();
+  const { id, value } = useLetterLink(sameLetterOnItsWay);
   // The result belongs to the link: it is shown also when the page opens anew in the same entry of the history.
   const last = useResultOfTheLink('password-reset', id);
   if (id !== null && last?.step === 'done') {
@@ -274,12 +304,7 @@ export default function PasswordResetPage() {
     return <PasswordResetForm key={id} link={id} value={value} />;
   }
   if (last?.step === 'waiting' || last?.step === 'sent') {
-    return (
-      <>
-        <PageHeading>{t('resetPassword.title')}</PageHeading>
-        <LoadingPlaceholder label={t('common:busy.save')} />
-      </>
-    );
+    return <PasswordOnItsWay />;
   }
   return <WithoutTheValue link={id} failure={last?.failure} />;
 }

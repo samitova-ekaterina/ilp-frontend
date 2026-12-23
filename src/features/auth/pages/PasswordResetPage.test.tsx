@@ -2,7 +2,7 @@ import { act, cleanup, render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { http, HttpResponse } from 'msw';
 import { createBrowserRouter, RouterProvider } from 'react-router';
-import { afterEach, expect, it } from 'vitest';
+import { afterEach, describe, expect, it } from 'vitest';
 import type { Problem } from '../../../shared/models/api';
 import { startAnotherSession } from '../../../shared/services/request';
 import { silenceTheErrorLog } from '../../../shared/testing/log';
@@ -481,4 +481,52 @@ it('says to a guest who has signed in after the new password and comes back that
   openAt('/password-reset', requests);
 
   expect(await screen.findByText(/You are still signed in/)).toBeVisible();
+});
+
+describe('the same letter opened again while its password is on its way', () => {
+  async function openedAgain(answer: () => Response) {
+    const held = anAnswerHeldBack();
+    server.use(
+      nobodySignedIn,
+      http.post(RESETS_PATH, async ({ request }) => {
+        sent.push(await request.json());
+        await held.held();
+        return answer();
+      }),
+    );
+    const { router, user } = openAt('/password-reset#first');
+    await save(user, GOOD_PASSWORD);
+    await waitFor(() => expect(held.asked()).toBe(1));
+    await act(() => router.navigate('/password-reset#second'));
+    await screen.findByLabelText('New password');
+    await act(() => router.navigate('/password-reset#first'));
+    return { held };
+  }
+
+  it('waits for the one answer and shows it', async () => {
+    const { held } = await openedAgain(() => new HttpResponse(null, { status: 204 }));
+    expect(await screen.findByText('Saving…')).toBeVisible();
+    expect(screen.queryByLabelText('New password')).not.toBeInTheDocument();
+
+    held.letItGo();
+
+    expect(
+      await screen.findByText('Password changed. Sign in with the new password.'),
+    ).toBeVisible();
+    expect(sent).toHaveLength(1);
+  });
+
+  it('offers the form with the reason when the password was refused', async () => {
+    const { held } = await openedAgain(() =>
+      refusal(400, {
+        ...problem(400, 'common.bad-request'),
+        errors: [{ field: 'password', code: 'compromised' }],
+      }),
+    );
+
+    held.letItGo();
+
+    expect(await screen.findByText('Found among leaked passwords')).toBeVisible();
+    expect(screen.getByLabelText('New password')).toHaveValue('');
+  });
 });

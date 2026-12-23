@@ -7,14 +7,30 @@ export const USER_CHANGED = 'user-changed';
 // A browser without the channel tells the other tabs through its storage: a new value of the key reaches each of them.
 export const USER_CHANGED_KEY = 'ilp.user-changed';
 
+// The same user has changed the own data in another tab: this message names neither the user nor the data.
+export const PROFILE_CHANGED = 'profile-changed';
+export const PROFILE_CHANGED_KEY = 'ilp.profile-changed';
+
+// A new password by a letter: it may have ended the session of this user and lifted the pause of the sign-in.
+export const NEW_PASSWORD = 'new-password';
+export const NEW_PASSWORD_KEY = 'ilp.new-password';
+
+type Message = typeof USER_CHANGED | typeof PROFILE_CHANGED | typeof NEW_PASSWORD;
+
+const KEY_OF: Record<Message, string> = {
+  [USER_CHANGED]: USER_CHANGED_KEY,
+  [PROFILE_CHANGED]: PROFILE_CHANGED_KEY,
+  [NEW_PASSWORD]: NEW_PASSWORD_KEY,
+};
+
 // A correction of the own address in one tab, told to the others: with it they know the new address for the same user.
 export type Correction = { address: string; state: 'sent' | 'accepted' | 'failed' };
 
 type Way = {
   // The storage may fill up or close at any time after the tab has opened, so a message through it may never come.
   sure: boolean;
-  tellTheChange: () => void;
-  hearTheChange: (heard: () => void) => () => void;
+  tell: (message: Message) => void;
+  hear: (message: Message, heard: () => void) => () => void;
   tellTheCorrection: (correction: Correction) => void;
   hearTheCorrection: (heard: (correction: Correction) => void) => () => void;
 };
@@ -25,23 +41,23 @@ function isACorrection(message: unknown): message is Correction {
 
 function theChannel(): Way {
   const channel = new BroadcastChannel(USER_CHANNEL);
-  const hear = (onMessage: (event: MessageEvent<unknown>) => void) => {
+  const onEachMessage = (onMessage: (event: MessageEvent<unknown>) => void) => {
     channel.addEventListener('message', onMessage);
     return () => channel.removeEventListener('message', onMessage);
   };
   return {
     sure: true,
-    tellTheChange: () => channel.postMessage(USER_CHANGED),
-    hearTheChange: (heard) =>
-      hear(({ data }) => {
-        if (data === USER_CHANGED) {
+    tell: (message) => channel.postMessage(message),
+    hear: (message, heard) =>
+      onEachMessage(({ data }) => {
+        if (data === message) {
           heard();
         }
       }),
     // The address lives only in the open tabs of the application: the channel keeps nothing.
     tellTheCorrection: (correction) => channel.postMessage(correction),
     hearTheCorrection: (heard) =>
-      hear(({ data }) => {
+      onEachMessage(({ data }) => {
         if (isACorrection(data)) {
           heard(data);
         }
@@ -51,19 +67,19 @@ function theChannel(): Way {
 
 // A private window may refuse the storage: then nothing is told or heard through it, and each change is checked.
 function theStorage(): Way {
-  const tellTheChange = () => {
+  const tell = (message: Message) => {
     try {
-      localStorage.setItem(USER_CHANGED_KEY, uniqueName());
+      localStorage.setItem(KEY_OF[message], uniqueName());
     } catch {
       // Nothing to do: a tab that hears only through the storage checks the user itself before each change.
     }
   };
   return {
     sure: false,
-    tellTheChange,
-    hearTheChange: (heard) => {
+    tell,
+    hear: (message, heard) => {
       const onStorage = (event: StorageEvent) => {
-        if (event.key === USER_CHANGED_KEY) {
+        if (event.key === KEY_OF[message]) {
           heard();
         }
       };
@@ -74,7 +90,7 @@ function theStorage(): Way {
     // and do not take someone who gets the earlier address later for the same user.
     tellTheCorrection: ({ state }) => {
       if (state === 'accepted') {
-        tellTheChange();
+        tell(USER_CHANGED);
       }
     },
     hearTheCorrection: () => () => {},
@@ -96,7 +112,23 @@ export function canHearTheOtherTabs(): boolean {
 }
 
 export function tellTheOtherTabs(): void {
-  theWay().tellTheChange();
+  theWay().tell(USER_CHANGED);
+}
+
+export function tellTheChangeOfTheProfile(): void {
+  theWay().tell(PROFILE_CHANGED);
+}
+
+export function listenToTheChangesOfTheProfile(heard: () => void): () => void {
+  return theWay().hear(PROFILE_CHANGED, heard);
+}
+
+export function tellTheNewPassword(): void {
+  theWay().tell(NEW_PASSWORD);
+}
+
+export function listenToTheNewPasswords(heard: () => void): () => void {
+  return theWay().hear(NEW_PASSWORD, heard);
 }
 
 export function tellTheCorrection(correction: Correction): void {
@@ -111,7 +143,7 @@ const inThisTab = new Set<() => void>();
 
 export function listenToTheOtherTabs(onChange: () => void): () => void {
   inThisTab.add(onChange);
-  const stop = theWay().hearTheChange(onChange);
+  const stop = theWay().hear(USER_CHANGED, onChange);
   return () => {
     inThisTab.delete(onChange);
     stop();

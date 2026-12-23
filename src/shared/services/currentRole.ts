@@ -13,7 +13,8 @@ export type RoleMemory = { role: Role | null; section: string | null };
 
 type CurrentRoleState = RoleMemory & {
   chooseRole: (role: Role) => void;
-  rememberSection: (section: string) => void;
+  // The section opened and the role it is opened in: another tab may have remembered another pair meanwhile.
+  openSection: (role: Role, section: string) => void;
 };
 
 // A browser may refuse to keep anything, in a private window for example: then nothing is remembered.
@@ -25,7 +26,11 @@ function read(key: string): string | null {
   }
 }
 
+// The device is compared, not the copy of this tab: the other tabs write there too.
 function write(key: string, value: string): void {
+  if (read(key) === value) {
+    return;
+  }
   try {
     localStorage.setItem(key, value);
   } catch {
@@ -42,19 +47,16 @@ export function rememberedOnTheDevice(): RoleMemory {
   };
 }
 
-export const useCurrentRole = create<CurrentRoleState>()((set, get) => ({
+export const useCurrentRole = create<CurrentRoleState>()((set) => ({
   ...rememberedOnTheDevice(),
   chooseRole: (role) => {
-    if (get().role !== role) {
-      write(REMEMBERED_ROLE, role);
-      set({ role });
-    }
+    write(REMEMBERED_ROLE, role);
+    set({ role });
   },
-  rememberSection: (section) => {
-    if (get().section !== section) {
-      write(REMEMBERED_SECTION, section);
-      set({ section });
-    }
+  openSection: (role, section) => {
+    write(REMEMBERED_ROLE, role);
+    write(REMEMBERED_SECTION, section);
+    set({ role, section });
   },
 }));
 

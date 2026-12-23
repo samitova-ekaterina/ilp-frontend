@@ -1,7 +1,7 @@
 import { useQueryClient } from '@tanstack/react-query';
 import { type ReactNode, Suspense, useEffect } from 'react';
 import { useTranslation } from 'react-i18next';
-import { Navigate, Outlet, useLocation, useNavigation } from 'react-router';
+import { Outlet, useLocation, useNavigation } from 'react-router';
 import { ErrorMessage } from '../shared/components/ErrorMessage';
 import { LanguageSwitcher } from '../shared/components/LanguageSwitcher';
 import { LoadingPlaceholder } from '../shared/components/LoadingPlaceholder';
@@ -10,17 +10,25 @@ import { ToastList } from '../shared/components/ToastList';
 import { chooseLanguage } from '../shared/i18n/i18n';
 import { useCurrentRole } from '../shared/services/currentRole';
 import {
+  hasMissedAChange,
   noteTheCorrection,
-  showTheChange,
+  takeTheChangeOfAnotherTab,
   theUserHasChanged,
   useChangesOfTheUser,
   useMe,
 } from '../shared/services/me';
-import { listenToTheCorrections, listenToTheOtherTabs } from '../shared/services/otherTabs';
+import {
+  listenToTheChangesOfTheProfile,
+  listenToTheCorrections,
+  listenToTheNewPasswords,
+  listenToTheOtherTabs,
+} from '../shared/services/otherTabs';
 import { failureKey } from '../shared/services/request';
-import { arrivedAfterTheSignOut, useSigningOut } from '../shared/services/session';
+import { forgetThePauseOf } from '../shared/services/shownRefusal';
+import { arrivedAfterTheSignOut, SIGN_IN_PATH, useSigningOut } from '../shared/services/session';
 import { EMAIL_CONFIRMATION_PATH, redirectFor } from './access';
 import styles from './AppLayout.module.css';
+import { LeadTo } from '../shared/components/LeadTo';
 import { EmailConfirmationLine } from './EmailConfirmationLine';
 import { GuestMenu } from './GuestMenu';
 import { MainMenu } from './MainMenu';
@@ -50,6 +58,34 @@ export function AppLayout() {
   const changesOfTheUser = useChangesOfTheUser();
 
   useEffect(() => listenToTheOtherTabs(() => void theUserHasChanged(client)), [client]);
+  // The own data changed in another tab: a name, a role, a confirmed address, the answer about the statistics.
+  useEffect(
+    () => listenToTheChangesOfTheProfile(() => void takeTheChangeOfAnotherTab(client)),
+    [client],
+  );
+  // The server may have lifted the pause of the sign-in, which a guest waits out here, and ended the session.
+  useEffect(
+    () =>
+      listenToTheNewPasswords(() => {
+        forgetThePauseOf('sign-in');
+        void takeTheChangeOfAnotherTab(client);
+      }),
+    [client],
+  );
+  // The letter may have been opened on another device: a user back at the tab with an address still not confirmed
+  // is asked about anew, and so is a user whose change in another tab could not be read here when it was made.
+  // For any other change made elsewhere nothing is asked, so most users send nothing here.
+  const waitsForTheConfirmation = me.data?.emailConfirmed === false;
+  useEffect(() => {
+    const onReturn = () => {
+      const outOfDate = waitsForTheConfirmation || hasMissedAChange();
+      if (outOfDate && document.visibilityState === 'visible') {
+        void takeTheChangeOfAnotherTab(client);
+      }
+    };
+    document.addEventListener('visibilitychange', onReturn);
+    return () => document.removeEventListener('visibilitychange', onReturn);
+  }, [client, waitsForTheConfirmation]);
   // The own address corrected in another tab: the profile shows the new one and the tab is not started anew.
   // The address is known from the moment it is sent: an answer here may name it before the correction is answered there.
   useEffect(
@@ -57,7 +93,7 @@ export function AppLayout() {
       listenToTheCorrections((correction) => {
         noteTheCorrection(correction);
         if (correction.state === 'accepted') {
-          void showTheChange(client);
+          void takeTheChangeOfAnotherTab(client);
         }
       }),
     [client],
@@ -89,8 +125,13 @@ export function AppLayout() {
       />
     );
   } else if (signingOut && !forGuest) {
-    // A user who signs out is already on the way to the sign-in page: no return address is added on the way.
-    page = <LoadingPlaceholder />;
+    // A user who signs out goes to the sign-in page itself: no return address is added on the way.
+    page = (
+      <>
+        <LoadingPlaceholder />
+        <LeadTo to={SIGN_IN_PATH} />
+      </>
+    );
   } else {
     const address = redirectFor(
       me.data,
@@ -108,7 +149,7 @@ export function AppLayout() {
       ) : (
         <>
           <LoadingPlaceholder />
-          <Navigate to={address} replace />
+          <LeadTo to={address} />
         </>
       );
   }

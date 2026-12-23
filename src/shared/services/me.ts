@@ -10,8 +10,9 @@ import { create } from 'zustand';
 import type { MeResponse } from '../models/api';
 import { type Role, ROLES } from '../models/role';
 import { rememberTheAcceptedAction } from './acceptedAction';
+import { isOnItsWay, sayThatTheUserIsStillSignedIn } from './actions';
 import { LANGUAGES_KEY } from './languages';
-import type { Correction } from './otherTabs';
+import { canHearTheOtherTabs, type Correction, tellTheChangeOfTheProfile } from './otherTabs';
 import {
   currentSession,
   isAnswerOfAnEarlierSession,
@@ -145,6 +146,20 @@ type Question = Pick<QueryFunctionContext, 'client' | 'signal'>;
 // The session whose end is no news: a new password may have ended it, and the check after the password has failed.
 let mayHaveEnded: symbol | null = null;
 
+// Where the end of the session comes to light only now, the other tabs do not know of it either: each asks itself.
+function tellTheEndLeftOpen(): void {
+  if (mayHaveEnded === currentSession()) {
+    tellTheChangeOfTheProfile();
+  }
+}
+
+// The session in which another tab has changed the own data and the question about them has failed here.
+let missed: symbol | null = null;
+
+export function hasMissedAChange(): boolean {
+  return missed === currentSession();
+}
+
 // The answer "nobody has signed in" is a state of the application, not a failure of the request.
 // An answer no longer waited for, as one asked before a change, does nothing at all.
 export async function fetchMe({ client, signal }: Question): Promise<MeResponse | null> {
@@ -161,6 +176,7 @@ export async function fetchMe({ client, signal }: Question): Promise<MeResponse 
       return fetchMe({ client, signal });
     }
     if (isApiError(error) && error.status === UNAUTHORIZED) {
+      tellTheEndLeftOpen();
       endTheSession(client, mayHaveEnded !== currentSession());
       return null;
     }
@@ -171,7 +187,9 @@ export async function fetchMe({ client, signal }: Question): Promise<MeResponse 
   }
   // Someone has signed in: neither the end of the earlier session nor a result still unknown is news any more.
   mayHaveEnded = null;
+  missed = null;
   takeTheUser(client, me);
+  sayThatTheUserIsStillSignedIn();
   forgetTheEndOfTheSession();
   rememberTheAcceptedAction(null);
   return me;
@@ -210,36 +228,88 @@ export function showTheChange(client: QueryClient): Promise<MeResponse | null | 
   return askWhoAmIAnew(client).catch(() => undefined);
 }
 
-// After a change that may have ended the session of this tab: that nobody is signed in now is no news to tell.
-// A failure of the question leaves the user as known, and the page says only what it knows.
-export async function askWhetherStillSignedIn(
+// The own data changed here: the other tabs show the same user and would go on asking for what is done already.
+export function showAndTellTheChange(client: QueryClient): Promise<MeResponse | null | undefined> {
+  tellTheChangeOfTheProfile();
+  return showTheChange(client);
+}
+
+type Quietly = { tellTheEnd: boolean; onFailure: () => void };
+
+// Asked beside what is on the screen: a failure leaves the user as known and does not take the place of the page.
+async function askQuietly(
   client: QueryClient,
+  { tellTheEnd, onFailure }: Quietly,
 ): Promise<MeResponse | null | undefined> {
   await client.cancelQueries({ queryKey: ME_KEY });
   asked += 1;
   const mine = asked;
-  const session = currentSession();
   try {
     const me = await request<MeResponse>('/api/v1/users/me');
     // A later answer, asked after a change made meanwhile, is newer: this one only tells the result of the link.
     if (asked === mine) {
       mayHaveEnded = null;
+      missed = null;
       takeTheUser(client, me);
+      sayThatTheUserIsStillSignedIn();
       client.setQueryData(ME_KEY, me);
     }
     return me;
   } catch (error) {
     if (!isApiError(error) || error.status !== UNAUTHORIZED) {
       if (asked === mine) {
-        mayHaveEnded = session;
+        onFailure();
       }
       return undefined;
     }
     if (asked === mine) {
-      forgetTheUser(client, { tellThatTheSessionEnded: false });
+      tellTheEndLeftOpen();
+      forgetTheUser(client, {
+        tellThatTheSessionEnded: tellTheEnd && mayHaveEnded !== currentSession(),
+      });
     }
     return null;
   }
+}
+
+// After a change that may have ended the session of this tab: that nobody is signed in now is no news to tell.
+export function askWhetherStillSignedIn(
+  client: QueryClient,
+): Promise<MeResponse | null | undefined> {
+  const session = currentSession();
+  return askQuietly(client, {
+    tellTheEnd: false,
+    onFailure: () => {
+      mayHaveEnded = session;
+    },
+  });
+}
+
+// Another tab has changed the own data of the user: the page here shows it and keeps what has been typed in it.
+export async function takeTheChangeOfAnotherTab(client: QueryClient): Promise<void> {
+  const known = client.getQueryState<MeResponse | null>(ME_KEY);
+  // The session the user is ending here may be over already, and its end is then no news.
+  // A tab without the channel does not expect its own new address yet and would take it for another user's.
+  const waitsForItsOwn = isOnItsWay('sign-out') || (isOnItsWay('email') && !canHearTheOtherTabs());
+  if (known?.data === null) {
+    return;
+  }
+  if (waitsForItsOwn) {
+    missed = currentSession();
+    return;
+  }
+  // Nothing is shown yet: the answer on its way may have been asked before the change.
+  if (known?.data === undefined || known.status === 'error') {
+    await showTheChange(client);
+    return;
+  }
+  const session = currentSession();
+  await askQuietly(client, {
+    tellTheEnd: true,
+    onFailure: () => {
+      missed = session;
+    },
+  });
 }
 
 // The user has changed, in another tab or by a late answer in this one: the tab forgets the user and asks anew,

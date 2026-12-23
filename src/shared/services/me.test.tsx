@@ -1,7 +1,7 @@
 import { onlineManager, QueryClient } from '@tanstack/react-query';
 import { act, renderHook, waitFor } from '@testing-library/react';
 import { http, HttpResponse } from 'msw';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { silenceTheErrorLog } from '../testing/log';
 import { newRequests, withRequests } from '../testing/render';
 import {
@@ -15,8 +15,11 @@ import {
   teacherAndLearner,
 } from '../testing/server';
 import type { MeResponse } from '../models/api';
+import { askOnce, endTheLink, numberOf, ofTheLink, useResultOfTheLink } from './actions';
 import type { Correction } from './otherTabs';
+import * as otherTabs from './otherTabs';
 import { anAnswerHeldBack } from '../testing/heldAnswer';
+import { anotherTab } from '../testing/otherTab';
 import {
   theUserHasChanged,
   askWhetherStillSignedIn,
@@ -26,11 +29,13 @@ import {
   askWhoAmIAnew,
   fetchMe,
   forgetTheUser,
+  hasMissedAChange,
   ME_KEY,
   nobodyIsKnown,
   rolesOf,
   showAtOnce,
   showTheChange,
+  takeTheChangeOfAnotherTab,
   useMe,
 } from './me';
 import { AnswerOfAnEarlierSession, currentSession, request, startAnotherSession } from './request';
@@ -1198,4 +1203,230 @@ it('keeps the message that there is no connection when the user changes while th
   ]);
   onlineManager.setOnline(true);
   await waitFor(() => expect(requests.getQueryData(ME_KEY)).toBeNull());
+});
+
+describe('a change of the own data in another tab', () => {
+  it('is shown here without a new start of the page', async () => {
+    server.use(signedInAs({ ...learner, displayName: 'Nina' }));
+    const requests = newRequests();
+    requests.setQueryData(ME_KEY, learner);
+    requests.setQueryData(['groups'], ['a group']);
+    const session = currentSession();
+
+    await takeTheChangeOfAnotherTab(requests);
+
+    expect(requests.getQueryData<MeResponse>(ME_KEY)?.displayName).toBe('Nina');
+    expect(requests.getQueryData(['groups'])).toEqual(['a group']);
+    expect(currentSession()).toBe(session);
+  });
+
+  it('asks nothing for a guest', async () => {
+    const requests = newRequests();
+    requests.setQueryData(ME_KEY, null);
+
+    // No answer is prepared: a question would fail the test.
+    await takeTheChangeOfAnotherTab(requests);
+
+    expect(requests.getQueryData(ME_KEY)).toBeNull();
+  });
+
+  it('leaves the user as known when the answer fails, and shows no failure', async () => {
+    server.use(
+      http.get(ME_PATH, () =>
+        HttpResponse.json(problem(503, 'common.unavailable'), { status: 503 }),
+      ),
+    );
+    const requests = newRequests();
+    requests.setQueryData(ME_KEY, learner);
+
+    await takeTheChangeOfAnotherTab(requests);
+
+    expect(requests.getQueryState(ME_KEY)).toMatchObject({ status: 'success', data: learner });
+    expect(useToasts.getState().toasts).toEqual([]);
+  });
+
+  it('after which nobody is signed in ends the session here with a message', async () => {
+    server.use(nobodySignedIn);
+    const requests = newRequests();
+    requests.setQueryData(ME_KEY, learner);
+
+    await takeTheChangeOfAnotherTab(requests);
+
+    expect(requests.getQueryData(ME_KEY)).toBeNull();
+    expect(useToasts.getState().toasts).toMatchObject([
+      { refusal: { code: 'auth.unauthenticated' } },
+    ]);
+  });
+
+  it('is not asked about while the user is signing out: the session may be over by then', async () => {
+    const requests = newRequests();
+    requests.setQueryData(ME_KEY, learner);
+    askOnce('sign-out');
+
+    // No answer is prepared: a question would fail the test.
+    await takeTheChangeOfAnotherTab(requests);
+
+    expect(requests.getQueryData(ME_KEY)).toEqual(learner);
+  });
+
+  it('is asked about while the own address is on its way, with the channel that tells the address', async () => {
+    server.use(signedInAs({ ...learner, displayName: 'Nina' }));
+    const requests = newRequests();
+    requests.setQueryData(ME_KEY, learner);
+    askOnce('email');
+
+    await takeTheChangeOfAnotherTab(requests);
+
+    expect(requests.getQueryData<MeResponse>(ME_KEY)?.displayName).toBe('Nina');
+  });
+
+  it('tells no end of a session that a new password may have ended', async () => {
+    let fails = true;
+    server.use(
+      http.get(ME_PATH, () =>
+        fails
+          ? HttpResponse.json(problem(503, 'common.unavailable'), { status: 503 })
+          : HttpResponse.json(problem(401, 'auth.unauthenticated'), { status: 401 }),
+      ),
+    );
+    const requests = newRequests();
+    requests.setQueryData(ME_KEY, learner);
+    await askWhetherStillSignedIn(requests);
+    fails = false;
+
+    await takeTheChangeOfAnotherTab(requests);
+
+    expect(requests.getQueryData(ME_KEY)).toBeNull();
+    expect(useToasts.getState().toasts).toEqual([]);
+  });
+
+  it.each([
+    ['this tab asks beside the screen', askWhetherStillSignedIn],
+    ['Try again asks in place of the page', askWhoAmIAnew],
+  ])('is asked for in the other tabs too when %s and the session proves over', async (_, ask) => {
+    const tab = anotherTab();
+    let fails = true;
+    server.use(
+      http.get(ME_PATH, () =>
+        fails
+          ? HttpResponse.json(problem(503, 'common.unavailable'), { status: 503 })
+          : HttpResponse.json(problem(401, 'auth.unauthenticated'), { status: 401 }),
+      ),
+    );
+    const requests = newRequests();
+    requests.setQueryData(ME_KEY, learner);
+    await askWhetherStillSignedIn(requests);
+    fails = false;
+
+    await ask(requests);
+
+    await waitFor(() => expect(tab.heard).toEqual(['profile-changed']));
+    tab.close();
+  });
+
+  it('replaces the first answer asked before it', async () => {
+    const early = anAnswerHeldBack();
+    let asked = 0;
+    server.use(
+      http.get(ME_PATH, async () => {
+        asked += 1;
+        if (asked === 1) {
+          await early.held();
+          return HttpResponse.json({ ...learner, statisticsConsentQuestionPending: true });
+        }
+        return HttpResponse.json(learner);
+      }),
+    );
+    const requests = newRequests();
+    const { result } = renderMe(requests);
+    await waitFor(() => expect(early.asked()).toBe(1));
+
+    await act(() => takeTheChangeOfAnotherTab(requests));
+    early.letItGo();
+
+    await waitFor(() => expect(result.current.data).toEqual(learner));
+  });
+
+  it('asks anew when the last answer here has failed', async () => {
+    let fails = true;
+    server.use(
+      http.get(ME_PATH, () =>
+        fails
+          ? HttpResponse.json(problem(503, 'common.unavailable'), { status: 503 })
+          : HttpResponse.json(learner),
+      ),
+    );
+    const requests = newRequests();
+    requests.setQueryData(ME_KEY, learner);
+    const { result } = renderMe(requests);
+    await act(() => showTheChange(requests));
+    await waitFor(() => expect(result.current.isError).toBe(true));
+    fails = false;
+
+    await act(() => takeTheChangeOfAnotherTab(requests));
+
+    await waitFor(() => expect(result.current.isSuccess).toBe(true));
+  });
+
+  it('is missed when the answer fails, until an answer comes', async () => {
+    let fails = true;
+    server.use(
+      http.get(ME_PATH, () =>
+        fails
+          ? HttpResponse.json(problem(503, 'common.unavailable'), { status: 503 })
+          : HttpResponse.json(learner),
+      ),
+    );
+    const requests = newRequests();
+    requests.setQueryData(ME_KEY, learner);
+    // A change missed in the session of another test says nothing of this one.
+    startAnotherSession();
+    expect(hasMissedAChange()).toBe(false);
+
+    await takeTheChangeOfAnotherTab(requests);
+    expect(hasMissedAChange()).toBe(true);
+
+    fails = false;
+    await askWhoAmIAnew(requests);
+    expect(hasMissedAChange()).toBe(false);
+  });
+
+  it('waits for the answer to the own address when no channel tells the address', async () => {
+    vi.spyOn(otherTabs, 'canHearTheOtherTabs').mockReturnValue(false);
+    const requests = newRequests();
+    requests.setQueryData(ME_KEY, learner);
+    askOnce('email');
+
+    // No answer is prepared: a question would fail the test.
+    await takeTheChangeOfAnotherTab(requests);
+
+    expect(hasMissedAChange()).toBe(true);
+    vi.restoreAllMocks();
+  });
+
+  it('is asked for also when nothing is known yet', async () => {
+    server.use(signedInAs(learner));
+    const requests = newRequests();
+
+    await takeTheChangeOfAnotherTab(requests);
+
+    expect(requests.getQueryData(ME_KEY)).toEqual(learner);
+  });
+});
+
+it('tells the page of a new password that the user is still signed in once an answer names the user', async () => {
+  server.use(signedInAs(learner));
+  const requests = newRequests();
+  requests.setQueryData(ME_KEY, learner);
+  const link = ofTheLink('password-reset', 'a-link-with-a-late-answer');
+  askOnce(link);
+  endTheLink(link, numberOf(link), null);
+  const { result } = renderHook(() =>
+    useResultOfTheLink('password-reset', 'a-link-with-a-late-answer'),
+  );
+  expect(result.current?.signedIn).toBeNull();
+
+  await act(() => askWhoAmIAnew(requests));
+
+  expect(result.current?.signedIn).toBe(true);
 });

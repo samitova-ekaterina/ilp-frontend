@@ -146,7 +146,7 @@ it('shows wrong data under the password, marks both fields and starts the passwo
   expect(password).toHaveValue('');
   expect(password).toHaveFocus();
   expect(email).toHaveValue('anna@example.com');
-  expect(marks).toEqual([{ refusalShownByForm: true }]);
+  expect(marks).toEqual([{ refusalShownByForm: true, nameOfTheForm: 'auth:signIn.title' }]);
 });
 
 it('takes the refusal away at the next try', async () => {

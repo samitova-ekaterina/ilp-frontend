@@ -1,4 +1,5 @@
 import { test as base, expect, type Page } from '@playwright/test';
+import { keepTheAnswers } from './answers.ts';
 import type {
   CountryResponse,
   FindAllResponse,
@@ -62,7 +63,8 @@ type Fixtures = {
 export const test = base.extend<Fixtures>({
   user: [teacherAndLearner, { option: true }],
   preparedServer: [
-    async ({ page, user }, use) => {
+    async ({ page, context, user }, use) => {
+      await keepTheAnswers(context);
       const unprepared: string[] = [];
       await page.route('**/api/**', (route) => {
         unprepared.push(route.request().url());

@@ -17,6 +17,7 @@ import { useLanguages } from '../../../shared/services/languages';
 import { useLearningLinks } from '../../../shared/services/learningLinks';
 import { rolesOf, useMe } from '../../../shared/services/me';
 import { useSignOut } from '../../../shared/services/session';
+import { useCancelNotSent, useNotSentAfterLeaving } from '../../../shared/services/owner';
 import { askOnce, useChoiceOnItsWay, useOnItsWay } from '../../../shared/services/actions';
 import { useGiveStatisticsConsent } from '../../../shared/services/statisticsConsent';
 import { PasswordForm } from '../components/PasswordForm';
@@ -70,6 +71,8 @@ function GroupsRow() {
 
 type Kind = 'teaching' | 'learning';
 
+const ROLE_OF = { teaching: 'teacher', learning: 'learner' } as const;
+
 type RoleRowProps = {
   kind: Kind;
   has: boolean;
@@ -94,11 +97,15 @@ type RoleQuestionProps = {
 };
 
 // Cancel closes the window also while the server answers; the message still comes with the answer.
+// A role not asked for yet, without the network for example, is then not asked for at all,
+// and neither is it when the page is left with the window open, by Back of the browser.
 function RoleQuestion({ kind, start, onClose }: RoleQuestionProps) {
   const { t } = useTranslation(['profile', 'common']);
   const texts = kind === 'learning' ? 'learn' : 'teach';
   const action = kind ?? 'teaching';
   const onItsWay = useOnItsWay(action);
+  const cancelNotSent = useCancelNotSent(action, start.reset);
+  useNotSentAfterLeaving(action, start.reset);
   return (
     <QuestionDialog
       open={kind !== null}
@@ -111,7 +118,10 @@ function RoleQuestion({ kind, start, onClose }: RoleQuestionProps) {
           start.mutate(undefined, { onSuccess: onClose });
         }
       }}
-      onCancel={onClose}
+      onCancel={() => {
+        cancelNotSent();
+        onClose();
+      }}
     />
   );
 }
@@ -133,6 +143,8 @@ export default function ProfilePage() {
   }
   const roles = rolesOf(user);
   const language = languages.data?.find((known) => known.code === user.interfaceLanguage);
+  // A role the user has got meanwhile, in another tab for example, is not asked about any more.
+  const question = asking !== null && !roles.includes(ROLE_OF[asking]) ? asking : null;
   return (
     <>
       <PageHeading>{t('common:menu.profile')}</PageHeading>
@@ -180,7 +192,7 @@ export default function ProfilePage() {
         </div>
       </div>
       <RoleQuestion
-        kind={asking}
+        kind={question}
         start={asking === 'learning' ? startLearning : startTeaching}
         onClose={() => setAsking(null)}
       />

@@ -2,7 +2,16 @@ import { act, renderHook } from '@testing-library/react';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { startAnotherSession } from './request';
 import { ofTheLink } from './actions';
-import { forgetThePauses, isAPause, rememberThePause, useShownRefusal } from './shownRefusal';
+import {
+  forgetThePauseOf,
+  forgetThePauses,
+  formOf,
+  isAPause,
+  isFormOpen,
+  rememberThePause,
+  useShownRefusal,
+} from './shownRefusal';
+import { useToasts } from './toasts';
 
 beforeEach(() => {
   vi.useFakeTimers();
@@ -155,4 +164,29 @@ it.each([
   [{ code: 'auth.too-many-attempts', waitSeconds: 5 }, true],
 ])('tells a pause from other refusals: %j', (refusal, pause) => {
   expect(isAPause(refusal)).toBe(pause);
+});
+
+it('knows no form of an action that has none on the screen', () => {
+  expect(formOf('time-zone')).toBeNull();
+  expect(isFormOpen('time-zone', Symbol('none'))).toBe(false);
+});
+
+it('stands for the action it shows now, and not for the one before', () => {
+  const { rerender } = renderHook(({ action }) => useShownRefusal(action), {
+    initialProps: { action: 'sign-in' as 'sign-in' | 'name' },
+  });
+
+  rerender({ action: 'name' });
+
+  expect(formOf('name')).not.toBeNull();
+  expect(formOf('sign-in')).toBeNull();
+});
+
+it('takes a pause lifted by the server away from the messages too', () => {
+  const pause = { code: 'auth.too-many-attempts', waitSeconds: 60 };
+  useToasts.getState().show('errors.unexpected', pause, null, { action: 'sign-in' });
+
+  forgetThePauseOf('sign-in');
+
+  expect(useToasts.getState().toasts).toEqual([]);
 });

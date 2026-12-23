@@ -70,7 +70,7 @@ it('saves the name, goes back to the profile and says it is saved', async () => 
   answer.letItGo();
   await waitFor(() => expect(router.state.location.pathname).toBe('/profile'));
   expect(sent).toEqual({ displayName: 'Liza K.' });
-  expect(useToasts.getState().toasts).toMatchObject([{ kind: 'done', text: 'Saved.' }]);
+  expect(useToasts.getState().toasts).toMatchObject([{ kind: 'done', text: 'Name saved.' }]);
 });
 
 it('puts the refusal of the server about the name under the field', async () => {

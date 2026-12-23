@@ -1,13 +1,14 @@
 import { type QueryClient, useMutation, useQueryClient } from '@tanstack/react-query';
-import { useNavigate } from 'react-router';
 import { create } from 'zustand';
 import type { SignInRequest } from '../models/api';
 import { type AcceptedAction, rememberTheAcceptedAction } from './acceptedAction';
 import type { MeResponse } from '../models/api';
+import { carryIntoTheNewSession } from './actions';
 import { forgetTheUser, ME_KEY, showTheChange, theUserHasChanged } from './me';
 import { tellTheOtherTabs } from './otherTabs';
 import { owned } from './owner';
-import { request, startAnotherSession } from './request';
+import { isApiError, request, startAnotherSession } from './request';
+import { useToasts } from './toasts';
 
 export const SIGN_IN_PATH = '/sign-in';
 
@@ -27,13 +28,19 @@ export function aSessionHasOpened(
   // A user was shown in this tab meanwhile, signed in in another tab: what was shown and typed for that user goes.
   if (client.getQueryData(ME_KEY)) {
     tellTheOtherTabs();
-    return theUserHasChanged(client, { tellTheEnd: false });
+    const now = theUserHasChanged(client, { tellTheEnd: false });
+    carryIntoTheNewSession(action);
+    return now;
   }
   aNewUserHasSignedIn();
+  // What a guest was refused says nothing to the user there is now.
+  useToasts.getState().forgetTheRefusals();
+  carryIntoTheNewSession(action);
   // Asked anew also when no page is waiting for the answer: the next page must find the new user.
   return showTheChange(client);
 }
 
+const UNAUTHORIZED = 401;
 const SESSIONS_PATH = '/api/v1/sessions';
 const CURRENT_SESSION_PATH = '/api/v1/sessions/current';
 
@@ -57,11 +64,11 @@ export function useSignIn() {
       },
       { resultKeptAfterAChange: true, action: 'sign-in' },
     ),
-    meta: { refusalShownByForm: true },
+    meta: { refusalShownByForm: true, nameOfTheForm: 'auth:signIn.title' },
   });
 }
 
-// While the user who signed out is on the way to the sign-in page, the frame shows no page and sends nowhere else.
+// While the user who signed out is on the way to the sign-in page, the frame shows no page and leads there.
 const signingOut = create<{ leaving: boolean }>(() => ({ leaving: false }));
 
 export function useSigningOut(): boolean {
@@ -76,22 +83,28 @@ export function arrivedAfterTheSignOut(): void {
 // After a sign-out the next user starts at the sign-in page itself, not at the page of the one who left.
 export function useSignOut() {
   const client = useQueryClient();
-  const navigate = useNavigate();
   return useMutation({
     ...owned(
-      (_: void, asked) =>
-        request<void>(
-          CURRENT_SESSION_PATH,
-          { method: 'DELETE' },
-          { ...asked, keptAfterAChange: true },
-        ),
+      async (_: void, asked) => {
+        try {
+          await request<void>(
+            CURRENT_SESSION_PATH,
+            { method: 'DELETE' },
+            { ...asked, keptAfterAChange: true },
+          );
+        } catch (error) {
+          // The session was over already: the user is signed out, as asked.
+          if (!isApiError(error) || error.status !== UNAUTHORIZED) {
+            throw error;
+          }
+        }
+      },
       { resultKeptAfterAChange: true, action: 'sign-out' },
     ),
     onSuccess: () => {
       signingOut.setState({ leaving: true });
       forgetTheUser(client, { tellThatTheSessionEnded: false });
       tellTheOtherTabs();
-      void navigate(SIGN_IN_PATH, { replace: true });
     },
   });
 }

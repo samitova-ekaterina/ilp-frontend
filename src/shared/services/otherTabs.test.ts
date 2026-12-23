@@ -4,7 +4,12 @@ import {
   listenToTheCorrections,
   tellTheCorrection,
   canHearTheOtherTabs,
+  listenToTheChangesOfTheProfile,
+  listenToTheNewPasswords,
   listenToTheOtherTabs,
+  PROFILE_CHANGED,
+  tellTheChangeOfTheProfile,
+  tellTheNewPassword,
   tellTheOtherTabs,
   USER_CHANGED,
   USER_CHANGED_KEY,
@@ -230,4 +235,65 @@ it('writes no address into the storage: an accepted correction is told there as 
   expect(localStorage.getItem(USER_CHANGED_KEY)).toMatch(/^[0-9a-z]+(-[0-9a-z]+){3}$/);
   expect(onCorrection).not.toHaveBeenCalled();
   stop();
+});
+
+it('tells the other tabs that the own data have changed, apart from a change of the user, and names nothing', async () => {
+  const onChange = vi.fn();
+  const onUser = vi.fn();
+  const stop = listenToTheChangesOfTheProfile(onChange);
+  const stopUser = listenToTheOtherTabs(onUser);
+  const heard = heardByAnotherTab();
+
+  tellTheChangeOfTheProfile();
+  anotherTab.postMessage(PROFILE_CHANGED);
+
+  await expect(heard).resolves.toBe('profile-changed');
+  await vi.waitFor(() => expect(onChange).toHaveBeenCalledOnce());
+  expect(onUser).not.toHaveBeenCalled();
+  stop();
+  stopUser();
+});
+
+it('tells of the own data through a key of its own in the storage where the channel is missing', async () => {
+  vi.stubGlobal('BroadcastChannel', undefined);
+  const withoutTheChannel = await import('./otherTabs');
+  const onChange = vi.fn();
+  const stop = withoutTheChannel.listenToTheChangesOfTheProfile(onChange);
+
+  withoutTheChannel.tellTheChangeOfTheProfile();
+  window.dispatchEvent(new StorageEvent('storage', { key: USER_CHANGED_KEY, newValue: 'x' }));
+  expect(onChange).not.toHaveBeenCalled();
+  window.dispatchEvent(new StorageEvent('storage', { key: 'ilp.profile-changed', newValue: 'x' }));
+
+  expect(localStorage.getItem('ilp.profile-changed')).toMatch(/^[0-9a-z]+(-[0-9a-z]+){3}$/);
+  expect(localStorage.getItem(USER_CHANGED_KEY)).toBeNull();
+  expect(onChange).toHaveBeenCalledOnce();
+  stop();
+});
+
+it('tells of a new password and hears of it apart from any other change', async () => {
+  const onPassword = vi.fn();
+  const onChange = vi.fn();
+  const stop = listenToTheNewPasswords(onPassword);
+  const stopChanges = listenToTheChangesOfTheProfile(onChange);
+  const heard = heardByAnotherTab();
+
+  tellTheNewPassword();
+  anotherTab.postMessage('new-password');
+
+  await expect(heard).resolves.toBe('new-password');
+  await vi.waitFor(() => expect(onPassword).toHaveBeenCalledOnce());
+  expect(onChange).not.toHaveBeenCalled();
+  stop();
+  stopChanges();
+});
+
+it('tells of a new password through a key of its own where the channel is missing', async () => {
+  vi.stubGlobal('BroadcastChannel', undefined);
+  const withoutTheChannel = await import('./otherTabs');
+
+  withoutTheChannel.tellTheNewPassword();
+
+  expect(localStorage.getItem('ilp.new-password')).not.toBeNull();
+  expect(localStorage.getItem('ilp.profile-changed')).toBeNull();
 });

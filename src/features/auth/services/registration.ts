@@ -5,6 +5,10 @@ import { owned } from '../../../shared/services/owner';
 import { request } from '../../../shared/services/request';
 import { aSessionHasOpened } from '../../../shared/services/session';
 
+export const EMAIL_TAKEN = 'user.email-taken';
+// Both screens tell that the terms have changed, and both tell a pause.
+const TERMS = 'acceptedPolicyVersion';
+
 export const COUNTRIES_KEY = ['countries'];
 
 function fetchCountries(): Promise<CountryResponse[]> {
@@ -43,6 +47,18 @@ export function useRegister() {
       },
       { resultKeptAfterAChange: true, action: 'registration' },
     ),
-    meta: { refusalShownByForm: true },
+    meta: {
+      refusalShownByForm: true,
+      nameOfTheForm: 'auth:createAccount.title',
+      mayBeOnAnotherScreen: ({ problem }) =>
+        problem?.code === EMAIL_TAKEN ||
+        problem?.errors?.some(({ field }) => field !== TERMS) === true,
+      valuesOfTheTexts: (sent, client) => ({
+        age: client
+          .getQueryData<CountryResponse[]>(COUNTRIES_KEY)
+          ?.find((country) => country.code === (sent as RegistrationRequest).countryCode)
+          ?.consentAge,
+      }),
+    },
   });
 }
