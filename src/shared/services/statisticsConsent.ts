@@ -22,7 +22,11 @@ export function useGiveStatisticsConsent() {
         await showAndTellTheChange(client);
       },
       // The switch of the profile and the question after 18 are one choice: one answer is waited for by both.
-      { action: 'statistics-consent' },
+      {
+        action: 'statistics-consent',
+        saved: ({ statisticsConsent, statisticsConsentQuestionPending }) =>
+          `${statisticsConsent} ${statisticsConsentQuestionPending}`,
+      },
     ),
   );
 }

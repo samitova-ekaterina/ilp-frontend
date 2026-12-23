@@ -5,7 +5,8 @@ import { createMemoryRouter } from 'react-router';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { newRequests, withRequests } from '../testing/render';
 import { ME_PATH, server, teacher, problem } from '../testing/server';
-import { ME_KEY } from './me';
+import type { MeResponse } from '../models/api';
+import { askWhetherStillSignedIn, forgetTheUser, ME_KEY, takeTheChangeOfAnotherTab } from './me';
 import { anAnswerHeldBack } from '../testing/heldAnswer';
 import {
   ActionTakenBack,
@@ -293,6 +294,164 @@ function aPageWithAnAction(requests = newRequests(), openTheForm = () => {}) {
     { wrapper: ({ children }) => withRequests(children, requests) },
   );
 }
+
+describe('a choice saved in another tab after the press here', () => {
+  const saved = ({ statisticsConsent }: MeResponse) => String(statisticsConsent);
+
+  function aWaitingChoice() {
+    const changes = theServerCountsTheChanges();
+    const requests = newRequests();
+    requests.setQueryData(ME_KEY, teacher);
+    const { result } = renderHook(
+      () =>
+        useMutation(
+          owned((_: void, asked) => request<void>(PATH, { method: 'PATCH' }, asked), {
+            action: 'statistics-consent',
+            saved,
+          }),
+        ),
+      { wrapper: ({ children }) => withRequests(children, requests) },
+    );
+    onlineManager.setOnline(false);
+    act(() => {
+      askOnce('statistics-consent', true);
+      result.current.mutate();
+    });
+    return { changes, requests, result };
+  }
+
+  // A change read or missed in one test must not be known in the next one: the end of the session forgets it.
+  afterEach(() => {
+    const requests = newRequests();
+    requests.setQueryData(ME_KEY, teacher);
+    forgetTheUser(requests, { tellThatTheSessionEnded: false });
+  });
+
+  const later: MeResponse = { ...teacher, statisticsConsent: !teacher.statisticsConsent };
+
+  it('is not undone by the choice still waiting here', async () => {
+    const { changes, requests, result } = aWaitingChoice();
+    await waitFor(() => expect(result.current.isPaused).toBe(true));
+
+    act(() => {
+      requests.setQueryData(ME_KEY, later);
+      onlineManager.setOnline(true);
+    });
+
+    await waitFor(() => expect(result.current.error).toBeInstanceOf(ActionTakenBack));
+    expect(changes.count).toBe(0);
+  });
+
+  it('lets the waiting choice go when only other data have changed', async () => {
+    const { changes, requests, result } = aWaitingChoice();
+    await waitFor(() => expect(result.current.isPaused).toBe(true));
+
+    act(() => {
+      requests.setQueryData(ME_KEY, { ...teacher, displayName: 'Another name' });
+      onlineManager.setOnline(true);
+    });
+
+    await waitFor(() => expect(result.current.isSuccess).toBe(true));
+    expect(changes.count).toBe(1);
+  });
+
+  it.each([
+    ['is not undone', later, 0],
+    ['lets the waiting choice go when it is the same', teacher, 1],
+  ])('%s while the change of the other tab could not be read here', async (_, now, sent) => {
+    const { changes, requests, result } = aWaitingChoice();
+    await waitFor(() => expect(result.current.isPaused).toBe(true));
+    server.use(http.get(ME_PATH, () => HttpResponse.json({}, { status: 503 })));
+    await act(() => takeTheChangeOfAnotherTab(requests));
+    server.use(http.get(ME_PATH, () => HttpResponse.json(now)));
+
+    act(() => onlineManager.setOnline(true));
+
+    await waitFor(() => expect(result.current.isPending).toBe(false));
+    expect(changes.count).toBe(sent);
+    expect(requests.getQueryData<MeResponse>(ME_KEY)?.statisticsConsent).toBe(
+      now.statisticsConsent,
+    );
+  });
+
+  function theProfileFails() {
+    server.use(http.get(ME_PATH, () => HttpResponse.json({}, { status: 503 })));
+  }
+
+  it('is not undone when the profile could not be read here before the change either', async () => {
+    const { changes, requests, result } = aWaitingChoice();
+    // The choice waits for the token now, so the profile can be asked for meanwhile.
+    document.cookie = 'XSRF-TOKEN=; Path=/; Max-Age=0';
+    const token = anAnswerHeldBack();
+    server.use(
+      http.get('/api/v1/languages', async () => {
+        await token.held();
+        document.cookie = 'XSRF-TOKEN=a-token; Path=/';
+        return HttpResponse.json([]);
+      }),
+    );
+    act(() => onlineManager.setOnline(true));
+    await waitFor(() => expect(token.asked()).toBe(1));
+    theProfileFails();
+    requests.getQueryCache().find({ queryKey: ME_KEY })?.setState({ status: 'error' });
+    await act(() => takeTheChangeOfAnotherTab(requests));
+    server.use(http.get(ME_PATH, () => HttpResponse.json(later)));
+
+    token.letItGo();
+
+    await waitFor(() => expect(result.current.error).toBeInstanceOf(ActionTakenBack));
+    expect(changes.count).toBe(0);
+  });
+
+  it('is not undone when a question asked after the change of the other tab fails', async () => {
+    const { changes, requests, result } = aWaitingChoice();
+    await waitFor(() => expect(result.current.isPaused).toBe(true));
+    const early = anAnswerHeldBack();
+    server.use(
+      http.get(ME_PATH, async () => {
+        await early.held();
+        return HttpResponse.json(later);
+      }),
+    );
+    const reading = takeTheChangeOfAnotherTab(requests);
+    await waitFor(() => expect(early.asked()).toBe(1));
+    theProfileFails();
+    await act(() => askWhetherStillSignedIn(requests));
+    early.letItGo();
+    await act(() => reading);
+    server.use(http.get(ME_PATH, () => HttpResponse.json(later)));
+
+    act(() => onlineManager.setOnline(true));
+
+    await waitFor(() => expect(result.current.error).toBeInstanceOf(ActionTakenBack));
+    expect(changes.count).toBe(0);
+  });
+
+  it('is not undone while the change of the other tab is still being read', async () => {
+    const { changes, requests, result } = aWaitingChoice();
+    await waitFor(() => expect(result.current.isPaused).toBe(true));
+    const early = anAnswerHeldBack();
+    let asked = 0;
+    server.use(
+      http.get(ME_PATH, async () => {
+        asked += 1;
+        if (asked === 1) {
+          await early.held();
+        }
+        return HttpResponse.json(later);
+      }),
+    );
+    const reading = takeTheChangeOfAnotherTab(requests);
+    await waitFor(() => expect(asked).toBe(1));
+
+    act(() => onlineManager.setOnline(true));
+
+    await waitFor(() => expect(result.current.error).toBeInstanceOf(ActionTakenBack));
+    expect(changes.count).toBe(0);
+    early.letItGo();
+    await act(() => reading);
+  });
+});
 
 it('does not send an action that waits for the token once its page is left', async () => {
   const changes = theServerCountsTheChanges();

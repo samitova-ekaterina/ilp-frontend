@@ -6,7 +6,7 @@ import {
 import { useEffect, useEffectEvent } from 'react';
 import type { createBrowserRouter } from 'react-router';
 import type { MeResponse } from '../models/api';
-import { isTheSameUser, ME_KEY } from './me';
+import { hasMissedAChange, isTheSameUser, ME_KEY } from './me';
 import {
   type ActionKey,
   ActionTakenBack,
@@ -44,6 +44,9 @@ import { useToasts } from './toasts';
 const owners = new WeakMap<MutationFunctionContext, symbol>();
 // An action asked for once at a time and its number, which its request checks right before it goes.
 const numbers = new WeakMap<MutationFunctionContext, { action: ActionKey; number: symbol }>();
+
+// What was saved when the user made the choice: a later choice saved in another tab is not undone by this one.
+const savedAtThePress = new WeakMap<MutationFunctionContext, unknown>();
 
 // The form an action was asked from: the form shows the result itself, unless the user has left it.
 const askedFrom = new WeakMap<
@@ -103,30 +106,44 @@ type Settings<TVariables> = {
   // An action asked for once at a time in the whole tab, which Cancel or leaving its page takes back until it goes.
   // An action by a link of a letter is known only with the link it is sent for.
   action?: ActionKey | ((variables: TVariables) => ActionKey);
+  // The saved data the action changes: when another tab has changed them since the press, the action is not sent.
+  saved?: (user: MeResponse) => string;
 };
 
+function knownUser(client: QueryClient): MeResponse | null | undefined {
+  return client.getQueryData<MeResponse | null>(ME_KEY);
+}
+
 // A tab that cannot hear of a change asks who is signed in before each change it sends for the user it knows.
-async function sameUserAsBefore(client: QueryClient): Promise<void> {
-  const known = client.getQueryData<MeResponse | null>(ME_KEY);
-  if (canHearTheOtherTabs() || !known) {
-    return;
+async function sameUserAsBefore(
+  client: QueryClient,
+  asksAnyway: boolean,
+): Promise<MeResponse | null | undefined> {
+  const known = knownUser(client);
+  if ((canHearTheOtherTabs() && !asksAnyway) || !known) {
+    return known;
   }
   const now = await request<MeResponse>('/api/v1/users/me');
   if (!isTheSameUser(known, now)) {
     actOnAChangeOfTheUser();
     throw new AnswerOfAnEarlierSession();
   }
+  return now;
 }
 
 // An action belongs to the user who started it: it is not sent and its result not shown for anyone else.
 export function owned<TData, TVariables = void>(
   run: Run<TData, TVariables>,
-  { resultKeptAfterAChange = false, action }: Settings<TVariables> = {},
+  { resultKeptAfterAChange = false, action, saved }: Settings<TVariables> = {},
 ) {
   return {
     onMutate: (variables: TVariables, context: MutationFunctionContext): Pressed => {
       owners.set(context, currentSession());
       rememberTheWindowOf(context);
+      const known = knownUser(context.client);
+      if (saved && known) {
+        savedAtThePress.set(context, saved(known));
+      }
       const key = typeof action === 'function' ? action(variables) : action;
       if (key !== undefined) {
         numbers.set(context, { action: key, number: numberOf(key) });
@@ -145,7 +162,14 @@ export function owned<TData, TVariables = void>(
       const theUserHasChanged = () => !resultKeptAfterAChange && owner !== currentSession();
       let sent = false;
       const beforeSending = async () => {
-        await sameUserAsBefore(context.client);
+        const now = await sameUserAsBefore(
+          context.client,
+          saved !== undefined && hasMissedAChange(),
+        );
+        if (saved && now && savedAtThePress.get(context) !== saved(now)) {
+          context.client.setQueryData(ME_KEY, now);
+          throw new ActionTakenBack();
+        }
         if (once !== undefined) {
           goingOut(once.action, once.number);
           sent = true;

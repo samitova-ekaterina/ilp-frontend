@@ -546,6 +546,68 @@ test.describe('what another tab has made out of date', () => {
     expect(server.consents).toEqual([true]);
   });
 
+  // A choice made here first and not sent yet, and a later one saved in the other tab: the later one stays.
+  for (const { here, there } of [
+    { here: true, there: false },
+    { here: false, there: true },
+  ]) {
+    for (const read of [true, false]) {
+      test(`the answer ${here} not sent yet, once ${there} is saved there${read ? '' : ' and not read here yet'}`, async ({
+        page,
+      }) => {
+        const server = new OneUser({ ...anna, statisticsConsentQuestionPending: true });
+        await server.serve(page);
+        await page.goto('/profile');
+        const other = await anotherTab(page, server);
+        await other.goto('/profile');
+        const question = page.getByRole('dialog', { name: QUESTION });
+        const answered = other.getByRole('dialog', { name: QUESTION });
+        await (here ? question : answered).getByRole('switch', { name: 'Statistics' }).click();
+        const token = heldBack();
+        let waits = false;
+        await page.route('**/api/v1/languages', async (route) => {
+          waits = true;
+          await token.done;
+          return route.fallback();
+        });
+        const profile = heldBack();
+        let reads = 0;
+        await page.context().clearCookies({ name: 'XSRF-TOKEN' });
+        await question.getByRole('button', { name: 'Save' }).click();
+        await expect.poll(() => waits).toBe(true);
+        await withTheToken(page);
+        await page.route('**/api/v1/users/me', async (route) => {
+          reads += 1;
+          if (!read && reads === 1) {
+            await profile.done;
+          }
+          return route.fallback();
+        });
+
+        await answered.getByRole('button', { name: 'Save' }).click();
+        await expect(answered).toBeHidden();
+        if (read) {
+          await expect(question).toBeHidden();
+        } else {
+          await expect.poll(() => reads).toBe(1);
+        }
+        token.letGo();
+
+        if (!read) {
+          // The answer waiting here asks the server itself before it goes.
+          await expect.poll(() => reads).toBe(2);
+          profile.letGo();
+        }
+        await expect(question).toBeHidden();
+        const saved = page.getByRole('switch', { name: 'Statistics' });
+        await expect(saved).toBeChecked({ checked: there });
+        // The next choice is the next one sent: nothing has gone between the two.
+        await saved.click();
+        await expect.poll(() => server.consents).toEqual([there, !there]);
+      });
+    }
+  }
+
   test('the language saved here before the one saved there', async ({ page }) => {
     const server = new OneUser(anna);
     await server.serve(page);

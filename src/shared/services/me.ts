@@ -153,7 +153,7 @@ function tellTheEndLeftOpen(): void {
   }
 }
 
-// The session in which another tab has changed the own data and the question about them has failed here.
+// The session in which another tab has changed the own data and no answer asked after that has come here yet.
 let missed: symbol | null = null;
 
 export function hasMissedAChange(): boolean {
@@ -294,8 +294,8 @@ export async function takeTheChangeOfAnotherTab(client: QueryClient): Promise<vo
   if (known?.data === null) {
     return;
   }
+  missed = currentSession();
   if (waitsForItsOwn) {
-    missed = currentSession();
     return;
   }
   // Nothing is shown yet: the answer on its way may have been asked before the change.
@@ -303,13 +303,7 @@ export async function takeTheChangeOfAnotherTab(client: QueryClient): Promise<vo
     await showTheChange(client);
     return;
   }
-  const session = currentSession();
-  await askQuietly(client, {
-    tellTheEnd: true,
-    onFailure: () => {
-      missed = session;
-    },
-  });
+  await askQuietly(client, { tellTheEnd: true, onFailure: () => {} });
 }
 
 // The user has changed, in another tab or by a late answer in this one: the tab forgets the user and asks anew,
