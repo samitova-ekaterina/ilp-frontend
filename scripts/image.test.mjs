@@ -2,10 +2,19 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { createServer, request as send } from 'node:http';
 import { test } from 'node:test';
-import { checkPages, checkRefusal, checkRequests, imagesOf, pullImages, within } from './image.mjs';
+import {
+  checkPages,
+  checkRefusal,
+  checkRequests,
+  imagesOf,
+  limits,
+  pullImages,
+  within,
+} from './image.mjs';
 import { standIn } from './image-server.mjs';
 
-const PAGE = '<div id="root"></div><script type="module" src="/assets/index-1.js"></script>';
+const PAGE =
+  '<div id="root"></div><script type="module" src="/assets/index-1.js"></script><link rel="stylesheet" href="/assets/index-1.css">';
 
 const listen = (server) =>
   new Promise((resolve) => {
@@ -18,8 +27,25 @@ async function site(t, changes = {}) {
   const address = await listen(server);
   const proxy = createServer((request, response) => {
     if (request.url === '/assets/index-1.js') {
-      response.writeHead(200, { 'Content-Type': changes.scriptType ?? 'application/javascript' });
+      response.writeHead(changes.scriptStatus ?? 200, {
+        'Content-Type': changes.scriptType ?? 'application/javascript',
+      });
       response.end('');
+    } else if (request.url === '/assets/index-1.css') {
+      response.writeHead(changes.styleStatus ?? 200, {
+        'Content-Type': changes.styleType ?? 'text/css',
+      });
+      response.end('');
+    } else if (request.url.startsWith('/locales/')) {
+      response.writeHead(changes.textsStatus ?? 200, {
+        'Content-Type': changes.textsType ?? 'application/json',
+      });
+      response.end('{}');
+    } else if (request.url.startsWith('/assets/')) {
+      response.writeHead(changes.missing ?? 404);
+      response.end(PAGE);
+    } else if (request.url.startsWith('/api/') && changes.silent) {
+      // Never answered.
     } else if (request.url.startsWith('/api/') && changes.server !== false) {
       const { method } = request;
       const headers = { ...request.headers };
@@ -34,14 +60,19 @@ async function site(t, changes = {}) {
           answer.pipe(response);
         },
       );
-      request.pipe(onward);
+      if (changes.body) {
+        request.resume();
+        onward.end(changes.body);
+      } else {
+        request.pipe(onward);
+      }
     } else if (request.url.startsWith('/api/')) {
       response.writeHead(changes.refusal ?? 502);
       response.end(changes.refusalText ?? 'Bad Gateway');
     } else {
-      const known = request.url === '/' || !changes.onlyHome;
-      response.writeHead(known ? 200 : 404);
-      response.end(known ? (changes.page ?? PAGE) : 'Not Found');
+      const spoiled = request.url === changes.at;
+      response.writeHead(spoiled ? 404 : 200, { 'Cache-Control': changes.cache ?? 'no-cache' });
+      response.end(changes.page ?? PAGE);
     }
   });
   t.after(() => {
@@ -60,10 +91,23 @@ test('a right site passes every check', async (t) => {
 });
 
 test('a site that does not open the application at every address fails', async (t) => {
-  await assert.rejects(checkPages(await site(t, { onlyHome: true })), /\/lessons does not open/);
+  for (const at of ['/', '/lessons', '/lessons/7?tab=files', '/api']) {
+    await assert.rejects(checkPages(await site(t, { at })), (failure) =>
+      failure.message.startsWith(`${at} does not open the application: 404`),
+    );
+  }
+  await assert.rejects(checkPages(await site(t, { cache: 'max-age=60' })), /may keep the page/);
   await assert.rejects(checkPages(await site(t, { page: 'Welcome to nginx!' })), /does not open/);
   await assert.rejects(checkPages(await site(t, { page: '<div id="root">' })), /names no script/);
+  const noStyle = PAGE.replace(/<link.*/, '');
+  await assert.rejects(checkPages(await site(t, { page: noStyle })), /names no style file/);
   await assert.rejects(checkPages(await site(t, { scriptType: 'text/html' })), /is not a script/);
+  await assert.rejects(checkPages(await site(t, { scriptStatus: 500 })), /is not a script: 500/);
+  await assert.rejects(checkPages(await site(t, { styleType: 'text/html' })), /is not a style/);
+  await assert.rejects(checkPages(await site(t, { styleStatus: 500 })), /is not a style file: 500/);
+  await assert.rejects(checkPages(await site(t, { textsType: 'text/html' })), /texts of the pages/);
+  await assert.rejects(checkPages(await site(t, { textsStatus: 404 })), /texts of the pages/);
+  await assert.rejects(checkPages(await site(t, { missing: 200 })), /A missing file is answered/);
 });
 
 test('a request that is changed on its way to the server fails', async (t) => {
@@ -76,6 +120,7 @@ test('a request that is changed on its way to the server fails', async (t) => {
     [{ request: (headers) => delete headers['x-xsrf-token'] }, /another token/],
     [{ request: (headers) => (headers.host = 'server:8080') }, /another host/],
     [{ status: 413 }, /did not get the request: 413/],
+    [{ body: 'cut', request: (headers) => (headers['content-length'] = '3') }, /another body/],
   ];
   for (const [changes, message] of cases) {
     await assert.rejects(checkRequests(await site(t, changes)), message);
@@ -86,6 +131,8 @@ test('an answer that is changed on its way back fails', async (t) => {
   const cookies = (change) => ({ answer: (headers) => change(headers['set-cookie'], headers) });
   const cases = [
     [cookies((list) => list.pop()), /cookies/],
+    [cookies((list) => list.push('OTHER=1')), /cookies/],
+    [cookies((list) => (list[1] = 'XSRF-TOKEN=next')), /cookies/],
     [cookies((list) => (list[0] = 'SESSION=new; Path=/')), /cookies/],
     [cookies((list, headers) => delete headers['retry-after']), /Retry-After/],
   ];
@@ -101,6 +148,12 @@ test('without the server only a refusal with 502 passes, not the page of the app
   await assert.rejects(checkRefusal(await site(t)), /answers 201/);
 });
 
+test('a site that never answers fails', async (t) => {
+  t.after(() => (limits.answer = 10_000));
+  limits.answer = 50;
+  await assert.rejects(checkRefusal(await site(t, { silent: true })), { name: 'TimeoutError' });
+});
+
 test('a check is repeated until it passes, and its last failure is told when the time is over', async () => {
   let left = 2;
   await within(5, () => (left-- > 0 ? Promise.reject(new Error('not yet')) : Promise.resolve()), 1);
@@ -113,7 +166,7 @@ test('a check is repeated until it passes, and its last failure is told when the
 
 test('the images are read from every form of FROM, without the stages of the file', () => {
   const file =
-    'FROM node:24 AS Build\n  from --platform=linux/amd64 nginx:1\nFROM build\nFROM node:24\n# FROM no:1\nCOPY --from=build /a /a\n';
+    'FROM node:24 AS Build\n  from --platform=linux/amd64 nginx:1\nFROM BUILD\nFROM node:24\n# FROM no:1\nCOPY --from=build /a /a\n';
   assert.deepEqual(imagesOf(file), ['node:24', 'nginx:1']);
 });
 

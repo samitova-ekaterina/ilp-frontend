@@ -1,5 +1,5 @@
 // The rules of the check of the image; scripts/check-image.mjs and scripts/pull-images.mjs use them.
-import { randomBytes } from 'node:crypto';
+import { createHash, randomBytes } from 'node:crypto';
 
 const SECOND = 'public.ecr.aws/docker/library';
 
@@ -35,9 +35,11 @@ export function pullImages(images, docker, log = console.log) {
   }
 }
 
-// No answer within ten seconds is a failure too.
+/** How long one answer may take, in milliseconds; no answer is a failure too. */
+export const limits = { answer: 10_000 };
+
 const ask = (address, options) =>
-  fetch(address, { signal: AbortSignal.timeout(10_000), ...options });
+  fetch(address, { signal: AbortSignal.timeout(limits.answer), ...options });
 
 function expect(right, message) {
   if (!right) {
@@ -45,27 +47,43 @@ function expect(right, message) {
   }
 }
 
-/** A page of the site answers with the application, also at an address that only the application knows. */
+/** The application opens at every address of a page with its script, its styles and its texts, and is not kept by the browser. */
 export async function checkPages(site) {
   const pages = await Promise.all(
-    ['/', '/lessons', '/lessons/7?tab=files'].map(async (path) => {
-      const answer = await ask(site + path);
+    ['/', '/lessons', '/lessons/7?tab=files', '/api'].map(async (path) => {
+      const answer = await ask(site + path, { redirect: 'manual' });
       const text = await answer.text();
       expect(
         answer.status === 200 && text.includes('<div id="root">'),
         `${path} does not open the application: ${answer.status} ${text.slice(0, 200)}`,
       );
+      const kept = answer.headers.get('cache-control');
+      expect(kept === 'no-cache', `The browser may keep the page of ${path}: '${kept}'.`);
       return text;
     }),
   );
-  const script = /<script [^>]*src="(\/assets\/[^"]+\.js)"/.exec(pages[0])?.[1];
-  expect(script, 'The page names no script of the build.');
-  const answer = await ask(site + script);
-  const type = answer.headers.get('content-type') ?? '';
+  const files = [
+    ['script', /<script [^>]*src="(\/assets\/[^"]+\.js)"/, 'javascript'],
+    ['style file', /<link [^>]*href="(\/assets\/[^"]+\.css)"/, 'text/css'],
+  ];
+  for (const [what, form, kind] of files) {
+    const path = form.exec(pages[0])?.[1];
+    expect(path, `The page names no ${what} of the build.`);
+    const answer = await ask(site + path);
+    const type = answer.headers.get('content-type') ?? '';
+    expect(
+      answer.status === 200 && type.includes(kind),
+      `${path} is not a ${what}: ${answer.status} ${type}`,
+    );
+  }
+  const texts = await ask(`${site}/locales/en/common.json`);
+  const type = texts.headers.get('content-type') ?? '';
   expect(
-    answer.status === 200 && type.includes('javascript'),
-    `${script} is not a script: ${answer.status} ${type}`,
+    texts.status === 200 && type.includes('json'),
+    `The texts of the pages are missing: ${texts.status} ${type}`,
   );
+  const missing = await ask(`${site}/assets/missing.js`);
+  expect(missing.status === 404, `A missing file is answered with ${missing.status} and not 404.`);
 }
 
 /** A request to /api reaches the server as the browser sent it, and the answer comes back whole; the server is scripts/image-server.mjs. */
@@ -90,7 +108,7 @@ export async function checkRequests(site) {
     host: new URL(site).host,
     cookie: 'SESSION=one; XSRF-TOKEN=two',
     token: 'two',
-    length: body.length,
+    body: createHash('sha256').update(body).digest('hex'),
   };
   for (const [name, value] of Object.entries(sent)) {
     expect(

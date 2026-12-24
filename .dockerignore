@@ -3,9 +3,10 @@
 node_modules
 dist
 reports
-*.log
+**/*.log
 # Settings of one computer.
-*.local
-.env*
+**/*.local
+**/.env*
+**/.npmrc
 .idea
 .vscode

@@ -276,12 +276,12 @@ docker run --rm --publish 127.0.0.1:8081:80 --env ILP_SERVER_ADDRESS=http://host
 
 These commands open the site at `http://localhost:8081` with the server that runs at the port 8080 of the same computer; the name `host.docker.internal` works in Docker Desktop.
 
-- The settings of nginx, [`nginx/site.conf.template`](nginx/site.conf.template), repeat the two rules of `render.yaml`: a request that starts with `/api/` goes to the server, any other address opens the application.
-- `ILP_SERVER_ADDRESS` names the server; without it the address is `http://server:8080`, the name of the server in the local environment.
-- The site opens also while the server does not run. A request to `/api/` is then refused with 502, and the page tells the user to try again in a minute.
-- nginx sets no limit for the size of a file: the server checks it and answers with a reason that the page can show.
+- The settings of nginx, [`nginx/site.conf.template`](nginx/site.conf.template), follow the two rules of `render.yaml`: a request that starts with `/api/` goes to the server, any other address opens the application. Only a missing file of the build, under `/assets/`, is answered with 404.
+- `ILP_SERVER_ADDRESS` names the server; without it the address is `http://server:8080`, the name of the server in the local environment. The address begins with `http://` and has no slash or path at the end.
+- The site opens also while the server does not run. A request to `/api/` is then refused with 502; the page repeats it and after some seconds tells the user to try again in a minute.
+- nginx sets no limit for the size of a file and leaves the decision to the server.
 
-The pipeline builds this image in every run and starts it ([`scripts/check-image.mjs`](scripts/check-image.mjs)): the pages open, also by a direct address; a request to `/api/` with its cookies, its anti-forgery token and a body of three megabytes reaches a stand-in for the server unchanged, and the answer comes back with its cookies; without the server the refusal is 502. The image is not published anywhere.
+The pipeline builds this image in every run and starts it ([`scripts/check-image.mjs`](scripts/check-image.mjs)): the pages open, also by a direct address; a request to `/api/` with its cookies, its anti-forgery token and a body of three megabytes reaches a stand-in for the server unchanged, and the answer comes back with its cookies; a server that comes back at another address of the network is found; without the server the refusal is 502. The image is not published anywhere.
 
 ## The pipeline
 

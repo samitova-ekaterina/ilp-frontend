@@ -1,11 +1,12 @@
 // Stands in for the server in the check of the image: tells what it got and answers with two cookies and a header.
+import { createHash } from 'node:crypto';
 import { createServer } from 'node:http';
 
 export const standIn = () =>
   createServer(async (request, response) => {
-    let length = 0;
+    const body = createHash('sha256');
     for await (const part of request) {
-      length += part.length;
+      body.update(part);
     }
     response.writeHead(201, {
       'Content-Type': 'application/json',
@@ -19,7 +20,7 @@ export const standIn = () =>
         host: request.headers.host,
         cookie: request.headers.cookie,
         token: request.headers['x-xsrf-token'],
-        length,
+        body: body.digest('hex'),
       }),
     );
   });
