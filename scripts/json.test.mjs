@@ -44,25 +44,39 @@ test('a text that is not JSON is refused', () => {
 /** The ways of a script to read JSON past readJson: each of them would take the last of two values with one name. */
 function readsJsonItself(text) {
   const nodes = [...nodesOf(parse(text, { ecmaVersion: 'latest', sourceType: 'module' }))];
-  const isJson = (node) => node?.type === 'Identifier' && node.name === 'JSON';
   const nameOf = ({ computed, property }) =>
-    computed ? (property.value ?? property.quasis?.[0].value.cooked) : property.name;
-  const writes = nodes.filter(
-    (node) =>
-      node.type === 'MemberExpression' && isJson(node.object) && nameOf(node) === 'stringify',
-  );
+    computed ? (property.value ?? property.quasis?.[0]?.value.cooked) : property.name;
+  const members = nodes.filter(({ type }) => type === 'MemberExpression');
+  // A name after a point or before a colon is a word of its own and not the object JSON.
+  const words = new Set([
+    ...members.filter(({ computed }) => !computed).map(({ property }) => property),
+    ...nodes
+      .filter(({ type }) => type === 'ObjectExpression')
+      .flatMap(({ properties }) => properties)
+      .filter(({ computed, shorthand }) => !computed && !shorthand)
+      .map(({ key }) => key),
+  ]);
+  const isJson = (node) =>
+    (node?.type === 'Identifier' && node.name === 'JSON' && !words.has(node)) ||
+    (node?.type === 'MemberExpression' &&
+      nameOf(node) === 'JSON' &&
+      ['globalThis', 'global', 'window', 'self'].includes(node.object.name));
+  const writes = members.filter((node) => isJson(node.object) && nameOf(node) === 'stringify');
   return (
     nodes.filter(isJson).length > writes.length ||
+    // Also when the method is only handed over: answer.json.bind(answer).
+    members.some((node) => nameOf(node) === 'json') ||
     nodes.some(
       (node) =>
-        (node.type === 'CallExpression' &&
-          node.callee.type === 'MemberExpression' &&
-          nameOf(node.callee) === 'json') ||
-        (node.type === 'Identifier' && node.name === 'createRequire') ||
+        // The method taken under its name: const { json } = answer.
+        (node.type === 'ImportSpecifier' && node.imported.name === 'json') ||
+        (node.type === 'ObjectPattern' &&
+          node.properties.some(({ key }) => key?.name === 'json')) ||
+        // The scripts are modules, so require is there only for what import cannot take.
+        (node.type === 'Identifier' && ['createRequire', 'require'].includes(node.name)) ||
         (node.type === 'ImportAttribute' && node.value.value === 'json') ||
-        (node.type === 'ImportExpression' &&
-          [...nodesOf(node.options)].some((one) => one.value === 'json')) ||
-        (node.type === 'MemberExpression' && nameOf(node) === 'JSON' && node.computed),
+        // No other settings of an import are in use, and what a variable holds is not seen here.
+        (node.type === 'ImportExpression' && node.options),
     )
   );
 }
@@ -77,14 +91,26 @@ test('the search for another way to read JSON sees the code and not a comment or
     'const { parse } = JSON',
     'const { parse: read } = JSON;',
     'const read = JSON',
+    'const tools = { JSON }',
+    'const tools = { [JSON]: 1 }',
     'list.map(JSON.parse)',
     'globalThis.JSON.parse(a)',
+    'globalThis["JSON"].parse(a)',
+    'const { parse } = globalThis.JSON',
+    'const { JSON: tools } = globalThis',
     'await answer.json()',
     'await answer["json"]()',
+    'const read = answer.json.bind(answer)',
+    'await answer.json.call(answer)',
+    'const { json } = answer',
+    'const { json: read, ...rest } = answer',
+    'import { json } from "node:stream/consumers"',
     'import a from "./a.json" with { type: "json" }',
     'import { createRequire } from "node:module"',
+    'const a = require("./a.json")',
     'await import("./a.json", { with: { type: "json" } })',
-    'globalThis["JSON"].parse(a)',
+    'const options = { with: { type: "json" } }; await import("./a.json", options)',
+    'const attrs = { type: "json" }; await import("./a.json", { with: attrs })',
   ]) {
     assert.ok(readsJsonItself(text), text);
   }
@@ -95,7 +121,12 @@ test('the search for another way to read JSON sees the code and not a comment or
     'const text = `type: "json"`',
     'JSON.stringify(a)',
     'JSON["stringify"](a)',
+    'globalThis.JSON.stringify(a)',
     'const file = "a.json"',
+    'const options = { JSON: "JSON", json: 1 }',
+    'const label = formats.JSON',
+    'const label = formats["JSON"]',
+    'await import("./a.mjs")',
   ]) {
     assert.ok(!readsJsonItself(text), text);
   }
@@ -103,8 +134,14 @@ test('the search for another way to read JSON sees the code and not a comment or
 
 test('no script of the pipeline reads JSON past this check', () => {
   const folder = new URL('.', import.meta.url);
-  const past = readdirSync(folder, { recursive: true })
-    .filter((name) => /\.[cm]?[jt]s$/.test(name) && !/\.test\.|^json\.mjs$/.test(name))
+  const scripts = readdirSync(folder, { recursive: true }).filter((name) => /\.\w+$/.test(name));
+  // Another ending would mean another way to load files or signs that this reading does not know.
+  assert.deepEqual(
+    scripts.filter((name) => !name.endsWith('.mjs')),
+    [],
+  );
+  const past = scripts
+    .filter((name) => !/\.test\.mjs$|^json\.mjs$/.test(name))
     .filter((name) =>
       readsJsonItself(readFileSync(new URL(name.replaceAll('\\', '/'), folder), 'utf8')),
     );

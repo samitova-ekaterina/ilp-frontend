@@ -267,12 +267,17 @@ The free service of the server stops after 15 minutes without requests. A reques
 
 ## The check of the build
 
-`npm run build` ends with [`scripts/check-build.mjs`](scripts/check-build.mjs), so a build that is not whole fails everywhere: on a computer, in the pipeline, in the image of the site and on Render, which then keeps the version before it. Vite itself stops when an imported file is missing; this check reads what Vite has written:
+`npm run build` ends with [`scripts/check-build.mjs`](scripts/check-build.mjs), so a build that is not whole fails everywhere: on a computer, in the pipeline, in the image of the site and on Render, which then keeps the version before it. Vite itself stops when an imported file is missing; this check compares what Vite has written with the list that Vite gives about its own files (`vite build --manifest`):
 
-- the page has the element, the script and the styles of the application;
-- every file of the site that the page, a script or a style file names in one of the ways below is there and not empty. The page is counted from `/` and from an address inside, as `/lessons/7`, because it opens at both.
+- every file of the list is there and not empty;
+- the page starts the application: it has one element with the id `root`, exactly the script that the list names for `index.html`, and exactly the styles and the scripts to load ahead that belong to it, each by its whole address;
+- every file of the site that a script or a style file names in one of the ways below is there and not empty, and the site holds no script or style file that nothing names; any other file of the folder `assets` is in the list or is named.
 
-The files are read by the parsers acorn, parse5 and css-tree, the way a browser reads them, so an address in a comment or inside a text is not taken for a file. Seen are the attributes by which a page loads a file, the scripts and the styles inside the page, `import`, a worker, `new URL(..., import.meta.url)`, the list of files that Vite loads ahead, a text that is as a whole a name that Vite gives to an imported file (`/assets/logo-` with eight signs and an ending), `url()`, `@import` and `image-set()`. Not seen are a file of the folder `public` that a script names, an address that the code puts together while it runs, as those of the interface texts, an address inside a longer text, as in styles taken with `?inline`, rarer elements of a page, as `iframe` and `noscript`, and what a picture or a file of data names inside itself. The check expects the site at the top of its address and its files in the folder `assets`, as Vite does without other settings.
+After a good check the list is removed, so it does not get into the site.
+
+The page may hold only the elements and the attributes named in `PAGE_MAY_HOLD` of [`scripts/build.mjs`](scripts/build.mjs), and a second page is refused, and so are a script and a style file of the folder `public` that nothing names. Anything else could change what the browser does in a way that the check does not see: `base` moves every address, `media` turns styles off. An icon of the site, for example, is therefore added to `index.html` together with its check.
+
+The files are read by the parsers acorn, parse5 and css-tree, so an address in a comment or inside a text is not taken for a file. Seen in a script are `import`, a worker, `new URL(..., import.meta.url)`, the list of files that Vite loads ahead, and a text that is as a whole a name that Vite gives to an imported file (`/assets/logo-` with eight signs and an ending); in styles, `url()`, `@import` and `image-set()`. The address of a worker has to begin with `/` or to stand in `new URL(..., import.meta.url)`: any other one is counted from the page that is open. Not seen are a file of the folder `public` that a script names, an address that the code puts together while it runs, as those of the interface texts, an address inside a longer text, as in styles taken with `?inline`, what a picture or a file of data names inside itself, and what else a script or a style file does. The check expects the site at the top of its address and its files in the folder `assets`, as Vite does without other settings; it accepts neither maps of the sources nor all styles in one file.
 
 ## The image of the site
 

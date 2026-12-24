@@ -3,52 +3,21 @@ import { parse as parseScript } from 'acorn';
 import { ident, string, tokenNames, tokenize, url } from 'css-tree';
 import { parse as parsePage } from 'parse5';
 
-/** The page of the application opens at the address of any of its pages, so what it names has to be found from each of them. */
-const PAGES = ['http://site/', 'http://site/lessons/7'];
-
-const SCRIPTS = ['js', 'mjs'];
-
-/** The attributes of the elements of a page by which the browser loads a file. */
-const LOADING = {
-  script: ['src'],
-  img: ['src', 'srcset'],
-  source: ['src', 'srcset'],
-  video: ['src', 'poster'],
-  audio: ['src'],
-  track: ['src'],
-  embed: ['src'],
-  input: ['src'],
-  object: ['data'],
-  image: ['href'],
-  use: ['href'],
-  link: ['href', 'imagesrcset'],
+/**
+ * What the page of the application may hold: its elements with their attributes. Anything else is refused, because the browser could do with it
+ * what the check does not know: base moves every address, a second element with the same id hides the first, media turns styles off. What the
+ * page needs later is added here together with its check.
+ */
+const PAGE_MAY_HOLD = {
+  html: ['lang'],
+  head: [],
+  meta: ['charset', 'name', 'content'],
+  title: [],
+  script: ['type', 'crossorigin', 'src'],
+  link: ['rel', 'crossorigin', 'href'],
+  body: [],
+  div: ['id'],
 };
-
-/** What a link of a page may be for when the browser loads it; the other links only tell an address. */
-const LOADED_LINKS = [
-  'stylesheet',
-  'modulepreload',
-  'preload',
-  'prefetch',
-  'icon',
-  'apple-touch-icon',
-  'mask-icon',
-  'manifest',
-];
-
-/** The addresses of a list like srcset. An address goes up to a space; a comma at its end begins the next one. */
-const ADDRESSES = /([^\t\n\f\r ,](?:[^\t\n\f\r ]*[^\t\n\f\r ,])?)(?:[\t\n\f\r ]+[^,]*)?(?:,|$)/g;
-
-/** The types by which the browser knows a script of the old kind, https://mimesniff.spec.whatwg.org/#javascript-mime-type. */
-const SCRIPT_TYPE =
-  /^((text|application)\/(x-)?(java|ecma)script|text\/(javascript1\.[0-5]|jscript|livescript))$/;
-
-/** The words of an attribute. Only these signs part them: any other space, as the one that does not break a line, belongs to a word. */
-const wordsOf = (text = '') =>
-  text
-    .toLowerCase()
-    .split(/[\t\n\f\r ]+/)
-    .filter(Boolean);
 
 /** Every node of a tree of a script, whatever its kind. */
 export function* nodesOf(node) {
@@ -88,69 +57,77 @@ const isAddressOfTheFile = (node) =>
     memberOf(node) === 'url') ||
   (node?.type === 'BinaryExpression' && textOf(node.left) === '' && isAddressOfTheFile(node.right));
 
-/** A script as the tree of its parts. A file does not say whether it is a module or a script of the old kind, which allows other things. */
-function readScript(text, sourceType) {
-  try {
-    return parseScript(text, { ecmaVersion: 'latest', sourceType: sourceType ?? 'module' });
-  } catch (failure) {
-    if (!sourceType) {
-      try {
-        return parseScript(text, { ecmaVersion: 'latest', sourceType: 'script' });
-      } catch {
-        // The first reason is told: Vite writes modules.
-      }
-    }
-    throw failure;
-  }
-}
-
 /**
- * The addresses that a script names and the browser asks for, each with the place it is counted from: the file itself or the page. Vite writes
- * a file taken with import as a text /assets/<name>-<8 signs>.<ending>, and what to load ahead into one list without the first slash.
+ * The addresses that a script names and the browser asks for. Vite writes modules, and in them a file taken with import as a text
+ * /assets/<name>-<8 signs>.<ending>, and what to load ahead into one list without the first slash.
  */
-export function namedByScript(text, sourceType) {
+function namedByScript(text) {
   const named = [];
-  const add = (node, from) => {
-    const name = textOf(node);
+  const add = (name) => {
     if (name !== undefined) {
-      named.push({ name, from });
+      named.push(name);
     }
   };
-  for (const node of nodesOf(readScript(text, sourceType))) {
+  for (const node of nodesOf(parseScript(text, { ecmaVersion: 'latest', sourceType: 'module' }))) {
     if (/^(Import|Export(Named|All))/.test(node.type) && node.source) {
-      add(node.source, 'import');
+      const name = textOf(node.source);
+      // The browser takes only a whole address or one with a slash: the name of a library means nothing to it.
+      if (name !== undefined && !/^(\.{0,2}\/|[a-z][a-z\d+.-]*:)/i.test(name)) {
+        throw new Error(`the browser cannot find what is imported as '${name}'`);
+      }
+      add(name);
     } else if (madeBy(node) === 'URL') {
       if (isAddressOfTheFile(node.arguments[1])) {
-        add(node.arguments[0], 'file');
+        add(textOf(node.arguments[0]));
       }
     } else if (['Worker', 'SharedWorker'].includes(madeBy(node))) {
-      add(node.arguments[0], 'page');
+      const name = textOf(node.arguments[0]);
+      // Such an address is counted from the page that is open, or from the worker that starts another one, and not from the file.
+      if (name !== undefined && !/^(\/|[a-z][a-z\d+.-]*:)/i.test(name)) {
+        throw new Error(
+          `'${name}' of a worker has to begin with / or to stand in new URL(..., import.meta.url)`,
+        );
+      }
+      add(name);
     } else if (node.type === 'VariableDeclarator' && node.id.name === '__vite__mapDeps') {
       for (const list of nodesOf(node.init)) {
         if (list.type === 'ArrayExpression') {
-          list.elements.forEach((one) => add({ value: `/${textOf(one)}` }, 'file'));
+          list.elements.forEach((one) => add(`/${textOf(one)}`));
         }
       }
     } else if (/^\/assets\/\S+-[\w-]{8}\.\w+([?#]\S*)?$/.test(textOf(node) ?? '')) {
-      add(node, 'file');
+      add(textOf(node));
     }
   }
   return named;
 }
 
 /** The addresses that styles name: in url(), in @import and in image-set(). A comment, a text and a part of the same page are not among them. */
-export function namedByStyles(text) {
+function namedByStyles(text) {
   const named = [];
   const open = [];
   // What stood before a text: the name of the rule @import, or nothing.
   let rule = '';
+  // The function url that has just begun: a text has to follow.
+  let begun = '';
   tokenize(text, (type, start, end) => {
     const kind = tokenNames[type];
     const part = text.slice(start, end);
     if (kind === 'bad-url-token' || kind === 'bad-string-token') {
       throw new Error(`the styles cannot be read: ${part.slice(0, 60)}`);
     }
-    if (kind === 'comment-token' || kind === 'whitespace-token') {
+    if (kind === 'whitespace-token') {
+      return;
+    }
+    // With a sign written by its number in the name, u\72l(a.png), the parser gives the address in pieces.
+    if (begun && kind !== 'string-token') {
+      throw new Error(`the address in ${begun} cannot be read: write the address in quotes`);
+    }
+    begun = '';
+    if (kind === 'comment-token') {
+      if (!part.endsWith('*/')) {
+        throw new Error('the styles are cut: a comment has no end');
+      }
       return;
     }
     if (kind === 'url-token') {
@@ -162,6 +139,7 @@ export function namedByStyles(text) {
     }
     if (kind === 'function-token') {
       open.push(ident.decode(part.slice(0, -1)).toLowerCase());
+      begun = open.at(-1) === 'url' ? part : '';
     } else if (['(-token', '[-token', '{-token'].includes(kind)) {
       open.push('');
     } else if ([')-token', ']-token', '}-token'].includes(kind)) {
@@ -169,21 +147,22 @@ export function namedByStyles(text) {
     }
     rule = kind === 'at-keyword-token' ? ident.decode(part).toLowerCase() : '';
   });
-  return named
-    .filter((name) => name.trim() && !name.trim().startsWith('#'))
-    .map((name) => ({ name, from: 'file' }));
+  if (open.length > 0) {
+    throw new Error('the styles are cut: a bracket has no end');
+  }
+  // Only these signs around an address mean nothing: any other space, as the one that does not break a line, belongs to it.
+  return named.filter((name) => !/^[\0- ]*(#|$)/.test(name));
 }
 
-/** The elements of a page with their attributes and the text in them. What stands in a comment or in a template is not part of the page yet. */
-export function elementsOf(page) {
+/** The elements of a page with their attributes and the text in them. What stands in a comment is not part of the page. */
+function elementsOf(page) {
   const found = [];
   const walk = (node) => {
     if (node.tagName) {
       found.push({
         name: node.tagName,
-        // The values stand as they are written: a space at an end is a part of an id. In a picture xlink:href is a second name, elsewhere it means nothing.
         has: Object.fromEntries(
-          node.attrs.map(({ prefix, name, value }) => [prefix ? `${prefix} ${name}` : name, value]),
+          node.attrs.map(({ prefix, name, value }) => [prefix ? `${prefix}:${name}` : name, value]),
         ),
         text: (node.childNodes ?? []).map((one) => one.value ?? '').join(''),
       });
@@ -194,143 +173,157 @@ export function elementsOf(page) {
   return found;
 }
 
-/** What the browser does with an element script: runs it as a module or as a script of the old kind, or keeps its text as data. */
-function kindOfScript({ type = '' }) {
-  const [word = '', ...more] = wordsOf(type);
-  if (word === 'importmap') {
-    throw new Error('the check does not know the list importmap');
+/** What Vite says about the page: its script, and in the order of the page the scripts and the styles that the script takes with it at once. */
+function startOf(list) {
+  const entries = Object.values(list).filter(({ isEntry }) => isEntry);
+  if (entries.length !== 1 || !entries[0].file || list['index.html'] !== entries[0]) {
+    throw new Error('The list of Vite does not name one script of the page index.html.');
   }
-  if (word === 'module' && more.length === 0) {
-    return 'module';
-  }
-  return type === '' || (SCRIPT_TYPE.test(word) && more.length === 0) ? 'script' : 'data';
-}
-
-/** The addresses that a page names and the browser asks for, those of the scripts and the styles inside the page included. */
-export function namedByPage(page) {
-  const named = [];
-  for (const { name, has, text } of elementsOf(page)) {
-    const script = name === 'script' && kindOfScript(has);
-    if (script && script !== 'data' && has.src === undefined) {
-      named.push(...namedByScript(text, script));
-    }
-    if (name === 'style' && /^(text\/css)?$/i.test(has.type ?? '')) {
-      named.push(...namedByStyles(text));
-    }
-    named.push(...namedByStyles(has.style ?? ''));
-    const loaded =
-      (name !== 'link' || wordsOf(has.rel).some((word) => LOADED_LINKS.includes(word))) &&
-      (name !== 'input' || has.type?.toLowerCase() === 'image') &&
-      script !== 'data';
-    for (const attribute of loaded ? (LOADING[name] ?? []) : []) {
-      // The older name of an address in a picture counts only without the newer one.
-      const value = has[attribute] ?? has[`xlink ${attribute}`];
-      if (value && attribute.endsWith('srcset')) {
-        for (const [, address] of value.matchAll(ADDRESSES)) {
-          named.push({ name: address, from: 'file' });
-        }
-      } else if (value && !/^[\0- ]*(#|$)/.test(value)) {
-        named.push({ name: value, from: 'file' });
+  const scripts = new Set();
+  const styles = new Set();
+  const take = (part) => {
+    scripts.add(part.file);
+    for (const name of part.imports ?? []) {
+      if (!list[name]) {
+        throw new Error(`The list of Vite does not say what ${name} is.`);
+      }
+      if (!scripts.has(list[name].file)) {
+        take(list[name]);
       }
     }
+    part.css?.forEach((one) => styles.add(one));
+  };
+  take(entries[0]);
+  const [script, ...ahead] = scripts;
+  return { script, ahead, styles: [...styles] };
+}
+
+/** The page starts the application: it has the element of the application and names exactly what Vite lists for it, each in the usual way. Returns these files. */
+function checkPage(page, list) {
+  if (parsePage(page).mode !== 'no-quirks') {
+    throw new Error('The page of the build does not begin with <!doctype html>.');
   }
-  return named;
+  const elements = elementsOf(page);
+  for (const { name, has } of elements) {
+    const known = Object.hasOwn(PAGE_MAY_HOLD, name) ? PAGE_MAY_HOLD[name] : undefined;
+    const other = Object.keys(has).find((one) => !known?.includes(one));
+    if (!known || other !== undefined || has.crossorigin) {
+      throw new Error(
+        `The check does not know <${other ? `${name} ${other}` : name}> in the page: see PAGE_MAY_HOLD in scripts/build.mjs.`,
+      );
+    }
+  }
+  const words = elements.find(
+    ({ name, text }) => !['title', 'script'].includes(name) && text.trim(),
+  );
+  if (words) {
+    throw new Error(
+      `The check does not know the text in <${words.name}> of the page: ${words.text.trim().slice(0, 60)}`,
+    );
+  }
+  const { script, ahead, styles } = startOf(list);
+  const all = (name) => elements.filter((one) => one.name === name);
+  const compare = (what, found, right) => {
+    if (JSON.stringify(found) !== JSON.stringify(right)) {
+      throw new Error(
+        `The page of the build has not the right ${what}: ${JSON.stringify(found)}, and Vite lists ${JSON.stringify(right)}.`,
+      );
+    }
+  };
+  const links = all('link').map(({ has }) => [has.rel, has.href]);
+  const linked = (rel) => links.filter(([one]) => one === rel).map(([, href]) => href);
+  const inSite = (paths) => paths.map((path) => `/${path}`);
+  compare(
+    'element for the application',
+    all('div').map(({ has }) => has.id),
+    ['root'],
+  );
+  compare(
+    'script of the application',
+    all('script').map(({ has, text }) => [has.type, has.src, text]),
+    [['module', `/${script}`, '']],
+  );
+  // The later of two styles is the stronger one, so their order counts.
+  compare('styles of the application', linked('stylesheet'), inSite(styles));
+  compare('scripts to load ahead', linked('modulepreload').toSorted(), inSite(ahead).toSorted());
+  const other = links.find(([rel]) => !['stylesheet', 'modulepreload'].includes(rel));
+  if (other) {
+    throw new Error(`The check does not know <link rel="${other[0]}"> in the page of the build.`);
+  }
+  return inSite([script, ...styles, ...ahead]);
 }
 
-/** The address of the first element base that has one, also an empty one: from it a page counts what it names. */
-const baseOf = (page) =>
-  elementsOf(page).find(({ name, has }) => name === 'base' && has.href !== undefined)?.has.href;
-
-/** The place that the base gives; one that is no address, or an address of data or of a script, changes nothing. */
-function placeWith(base, place) {
-  const moved = base !== undefined && URL.canParse(base, place) ? new URL(base, place) : undefined;
-  return moved && !/^(data|javascript):$/.test(moved.protocol) ? moved : place;
-}
-
-const formOf = (path) => path.split('.').at(-1).toLowerCase();
-
-/**
- * The files of the site that a file loads, by their addresses, each with the name that leads to it. An address of another site is left out.
- * The base is the one of the page of the application: a worker of its scripts is counted from it too.
- */
-function loadsOf(path, text, pageBase) {
-  const form = formOf(path);
-  const isPage = form === 'html';
-  const named = isPage
-    ? namedByPage(text)
-    : SCRIPTS.includes(form)
-      ? namedByScript(text)
-      : namedByStyles(text);
+/** The addresses of the site that a file names, each with the name that leads to it. An address of another site is left out. */
+function loadsOf(path, text) {
+  const named = /\.css$/i.test(path) ? namedByStyles(text) : namedByScript(text);
   // A name of a file is not an address yet: signs like # and % have a meaning there.
   const own = `http://site${path.split('/').map(encodeURIComponent).join('/')}`;
-  return named.flatMap(({ name, from }) => {
-    // The browser takes only a whole address or one with a slash: the name of a library means nothing to it.
-    if (from === 'import' && !/^(\.{0,2}\/|[a-z][a-z\d+.-]*:)/i.test(name)) {
-      throw new Error(`the browser cannot find what is imported as '${name}'`);
+  return named.flatMap((name) => {
+    try {
+      const { host, pathname } = new URL(name, own);
+      return host === 'site' ? [{ name, address: decodeURIComponent(pathname) }] : [];
+    } catch (failure) {
+      throw new Error(`'${name}' is not an address`, { cause: failure });
     }
-    const places = path === '/index.html' || (from === 'page' && !isPage) ? PAGES : [own];
-    const base = isPage ? baseOf(text) : from === 'page' ? pageBase : undefined;
-    return places.map((place) => {
-      try {
-        const { host, pathname } = new URL(name, placeWith(base, place));
-        return { name, address: host === 'site' ? decodeURIComponent(pathname) : '' };
-      } catch (failure) {
-        throw new Error(`'${name}' is not an address`, { cause: failure });
-      }
-    });
   });
 }
 
-function checkPage(page) {
-  const elements = elementsOf(page);
-  const has = (name, right) => elements.some((one) => one.name === name && right(one.has));
-  const isAsset = (address, ending) =>
-    new RegExp(`^[\\0- ]*/assets/[^?#]+\\.${ending}([?#\\0- ]|$)`).test(address ?? '');
-  for (const [what, found] of Object.entries({
-    'element for the application': has('div', ({ id }) => id === 'root'),
-    'script of the application': has(
-      'script',
-      (script) => kindOfScript(script) === 'module' && isAsset(script.src, 'js'),
-    ),
-    'styles of the application': has(
-      'link',
-      ({ rel, href }) => wordsOf(rel).includes('stylesheet') && isAsset(href, 'css'),
-    ),
-  })) {
-    if (!found) {
-      throw new Error(`The page of the build has no ${what}.`);
-    }
-  }
-}
-
-/** The site is whole: its page starts the application, and every file that a page, a script or a style file names is there and not empty. */
-export function checkSite(files) {
-  if (!files['/index.html']?.length) {
+/**
+ * The site is whole: every file that Vite lists is there and not empty; the page starts the application; every file of the site that a script or
+ * a style file names is there; and no script and no style file is left that nothing names. Returns how many addresses were looked for.
+ */
+export function checkSite(files, list) {
+  // The browser passes over the mark of the encoding at the beginning.
+  const page = files['/index.html']?.toString().replace(/^\uFEFF/, '');
+  if (!page) {
     throw new Error('The build gave no page.');
   }
-  const page = files['/index.html'].toString();
-  checkPage(page);
-  let checked = 0;
-  for (const [path, content] of Object.entries(files)) {
-    if (!/\.(html|css|m?js)$/i.test(path)) {
-      continue;
+  const listed = Object.values(list)
+    .flatMap(({ file, css = [], assets = [] }) => [file, ...css, ...assets])
+    .map((path) => `/${path}`);
+  for (const path of listed) {
+    if (!files[path]?.length) {
+      throw new Error(
+        `Vite lists ${path}, but the build gave ${files[path] ? 'nothing in it' : 'no such file'}.`,
+      );
     }
-    if (content.length === 0) {
-      throw new Error(`The build gave nothing in ${path}.`);
+  }
+  // The files that the page leads to, one after another: a file joins them when another one names it. So also the files that a worker takes
+  // are known, which Vite does not list.
+  const known = new Set(checkPage(page, list));
+  let checked = known.size;
+  for (const path of known) {
+    if (!/\.(css|[cm]?js)$/i.test(path)) {
+      continue;
     }
     let loads;
     try {
-      loads = loadsOf(path, content.toString(), baseOf(page));
+      loads = loadsOf(path, files[path].toString());
     } catch (failure) {
       throw new Error(`${path} cannot be checked: ${failure.message}`, { cause: failure });
     }
     for (const { name, address } of loads) {
-      if (address && !files[address]?.length) {
+      if (!files[address]?.length) {
         throw new Error(
           `${path} names ${name}, but the build gave ${files[address] ? 'nothing in' : 'no'} ${address}.`,
         );
       }
-      checked += address ? 1 : 0;
+      known.add(address);
+      checked += 1;
+    }
+  }
+  for (const path of Object.keys(files)) {
+    if (path !== '/index.html' && /\.x?html?$/i.test(path)) {
+      throw new Error(`The check does not know a second page: ${path}.`);
+    }
+    // A script that nothing names any more means that another file lost its text. The folder public gives texts and pictures only: its scripts
+    // and styles would be read by nobody here. A picture may stay unnamed: Vite writes it also when the code that used it was left out.
+    const isCode = /\.([cm]?js|css)$/i.test(path);
+    const isStrange = isCode || (path.startsWith('/assets/') && !listed.includes(path));
+    if (!known.has(path) && isStrange) {
+      throw new Error(
+        `The build gave ${path}, which neither the page nor a file that it leads to names.`,
+      );
     }
   }
   return checked;

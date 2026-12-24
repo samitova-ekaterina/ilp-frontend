@@ -1,51 +1,151 @@
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { dirname, join } from 'node:path';
 import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { checkSite } from './build.mjs';
 
 const SCRIPT = '/assets/index-0000000a.js';
 const STYLES = '/assets/index-0000000a.css';
-const PAGE = `<!doctype html><html><head><script type="module" crossorigin src="${SCRIPT}"></script><link rel="stylesheet" crossorigin href="${STYLES}"></head><body><div id="root"></div></body></html>`;
+const SHARED = '/assets/shared-0000000d.js';
+const SHARED_STYLES = '/assets/shared-0000000d.css';
+const PAGE = `<!doctype html><html lang="en"><head><meta charset="UTF-8"><title>ILP</title><script type="module" crossorigin src="${SCRIPT}"></script><link rel="modulepreload" crossorigin href="${SHARED}"><link rel="stylesheet" crossorigin href="${SHARED_STYLES}"><link rel="stylesheet" crossorigin href="${STYLES}"></head><body><div id="root"></div></body></html>`;
 const SITE = {
   '/index.html': PAGE,
-  [SCRIPT]: 'import("./page-0000000c.js")',
+  [SCRIPT]: 'import"./shared-0000000d.js";import("./page-0000000c.js")',
   [STYLES]: '@font-face{src:url(/assets/inter-0000000b.woff2)format("woff2")}',
+  [SHARED]: 'import("./page-0000000c.js");',
+  [SHARED_STYLES]: '@font-face{src:url(/assets/inter-0000000b.woff2)}',
   '/assets/page-0000000c.js': 'export {};',
   '/assets/inter-0000000b.woff2': 'font',
+  '/locales/en/common.json': '{}',
+};
+/** The list that Vite writes about these files. */
+const LIST = {
+  'index.html': {
+    file: SCRIPT.slice(1),
+    isEntry: true,
+    imports: ['_shared.js'],
+    dynamicImports: ['src/page.tsx'],
+    css: [STYLES.slice(1)],
+    assets: ['assets/inter-0000000b.woff2'],
+  },
+  '_shared.js': { file: SHARED.slice(1), css: [SHARED_STYLES.slice(1)], imports: ['index.html'] },
+  'src/page.tsx': { file: 'assets/page-0000000c.js', imports: ['_shared.js'] },
 };
 
-const check = (changes = {}) =>
-  checkSite(
-    Object.fromEntries(
-      Object.entries({ ...SITE, ...changes }).map(([path, text]) => [path, Buffer.from(text)]),
-    ),
-  );
-const inPage = (text) => PAGE.replace('</body>', `${text}</body>`);
+const asFiles = (texts) =>
+  Object.fromEntries(Object.entries(texts).map(([path, text]) => [path, Buffer.from(text)]));
+/** Checks the site with these files changed. A new file under /assets/ joins the list, as with Vite, and another script names it. */
+const check = (changes = {}, list = LIST) => {
+  const fresh = Object.keys(changes).filter((path) => path.startsWith('/assets/') && !SITE[path]);
+  const naming = fresh.map((path) => {
+    const address = path.split('/').map(encodeURIComponent).join('/');
+    return `new URL("${address}",import.meta.url);`;
+  });
+  const texts = { ...SITE, [SHARED]: SITE[SHARED] + naming.join(''), ...changes };
+  const parts = Object.fromEntries(fresh.map((path) => [path, { file: path.slice(1) }]));
+  return checkSite(asFiles(texts), { ...list, ...parts });
+};
+const page = (text) => ({ '/index.html': text });
+const inPage = (text) => page(PAGE.replace('</body>', `${text}</body>`));
+const inHead = (text) => page(PAGE.replace('<head>', `<head>${text}`));
 
 test('a whole site passes, and its addresses are counted', () => {
-  // Each of the two addresses of the page is looked for from two pages.
-  assert.equal(check(), 6);
-  assert.equal(check({ '/assets/page-0000000c.js': 'import("https://example.com/a.js")' }), 6);
+  // Four of the page, two of its script, one of the shared script and one of each style file.
+  assert.equal(check(), 9);
+  assert.equal(check({ '/assets/page-0000000c.js': 'import("https://example.com/a.js")' }), 9);
 });
 
-test('a site without its page, or with a named file that is lost or empty, fails', () => {
-  for (const path of Object.keys(SITE)) {
+test('a site without its page, or with a file that is lost, empty or unknown, fails', () => {
+  for (const path of Object.keys(SITE).filter((one) => !one.startsWith('/locales/'))) {
     const { [path]: gone, ...rest } = SITE;
     assert.ok(gone);
-    const files = Object.fromEntries(Object.entries(rest).map(([p, t]) => [p, Buffer.from(t)]));
-    assert.throws(() => checkSite(files), /^Error: (The build gave no page|.* the build gave no )/);
+    assert.throws(
+      () => checkSite(asFiles(rest), LIST),
+      /^Error: (The build gave no page|Vite lists .*, but the build gave no such file)/,
+      path,
+    );
     assert.throws(
       () => check({ [path]: '' }),
-      /^Error: (The build gave|.* gave nothing in )/,
+      /^Error: (The build gave no page|Vite lists .*, but the build gave nothing in it)/,
       path,
     );
   }
-  // Also a file that nothing names.
-  assert.throws(() => check({ '/assets/alone.css': '' }), /gave nothing in \/assets\/alone.css/);
+  for (const path of [
+    '/assets/alone.css',
+    '/assets/note.txt',
+    '/old.js',
+    '/old.MJS',
+    '/more.css',
+  ]) {
+    assert.throws(
+      () => checkSite(asFiles({ ...SITE, [path]: 'text' }), LIST),
+      {
+        message: `The build gave ${path}, which neither the page nor a file that it leads to names.`,
+      },
+      path,
+    );
+  }
+});
+
+test('a script that lost its text or took the one of another file fails, though it can be read', () => {
+  for (const text of [' ', 'a()', 'import"./shared-0000000d.js"']) {
+    assert.throws(
+      () => check({ [SCRIPT]: text, [SHARED]: 'export {};' }),
+      /The build gave \/assets\/page-0000000c.js, which neither the page/,
+      text,
+    );
+  }
+  // A picture or a font that Vite lists may stay unnamed: the code that used it was left out.
+  check({ [STYLES]: 'a{}', [SHARED_STYLES]: 'a{}' });
+});
+
+test('the files that a worker takes are known though Vite does not list them', () => {
+  const worker = {
+    [SCRIPT]: 'new Worker(new URL("./worker-0000000e.js",import.meta.url))',
+    '/assets/worker-0000000e.js': 'image.src="/assets/sign-0000000f.png"',
+  };
+  const own = '/assets/sign-0000000f.png';
+  const list = { ...LIST, worker: { file: 'assets/worker-0000000e.js' } };
+  const files = asFiles({ ...SITE, ...worker, [own]: 'picture' });
+  checkSite(files, list);
+  const { [own]: gone, ...rest } = files;
+  assert.ok(gone);
+  assert.throws(() => checkSite(rest, list), /sign-0000000f.png, but the build gave no/);
+  const empty = { ...files, [own]: Buffer.alloc(0) };
+  assert.throws(() => checkSite(empty, list), /sign-0000000f.png, but the build gave nothing in/);
+});
+
+test('a second page is refused, also when Vite lists it', () => {
+  for (const path of [
+    '/assets/help.html',
+    '/assets/help.HTmL',
+    '/help.html',
+    '/help.HTM',
+    '/help.xhtml',
+  ]) {
+    assert.throws(() => check({ [path]: PAGE }), {
+      message: `The check does not know a second page: ${path}.`,
+    });
+  }
+});
+
+test('the list of Vite has to name one script of the page and every part of it', () => {
+  const { 'index.html': entry, ...parts } = LIST;
+  for (const list of [
+    { ...parts, 'index.html': { ...entry, isEntry: false } },
+    { ...parts, 'other.html': entry },
+    { ...LIST, 'other.html': { ...LIST['src/page.tsx'], isEntry: true } },
+  ]) {
+    assert.throws(() => check({}, list), /does not name one script of the page index.html/);
+  }
+  const { '_shared.js': shared, ...less } = LIST;
+  assert.ok(shared);
+  const known = { ...less, other: { file: SHARED.slice(1), css: shared.css } };
+  assert.throws(() => check({}, known), /does not say what _shared.js is/);
 });
 
 /** What names a file, with WHERE in its place: the same text passes with a right address and fails with a wrong one. */
@@ -69,7 +169,7 @@ const NAMING = {
   [STYLES]: [
     'a{background:url(WHERE)}',
     'a{background:URL( "WHERE" )}',
-    "a{background:u\\72l('WHERE')}",
+    "a{background:u\\72l( 'WHERE')}",
     'a{--icon:url(WHERE)}',
     '@IMPORT/**/"WHERE";',
     'a{background:image-set("page-0000000c.js" type("image/png") calc((1 + 0)*1x),"WHERE" 2x)}',
@@ -121,97 +221,101 @@ test('a file that Vite names from the top of the site is seen in a script', () =
     'new SharedWorker("WHERE")',
   ]) {
     check({ [SCRIPT]: text.replace('WHERE', '/assets/page-0000000c.js') });
-    const lost = text.replace('WHERE', '/assets/page-0000000d.js');
-    assert.throws(() => check({ [SCRIPT]: lost }), /gave no \/assets\/page-0000000d.js/, text);
-  }
-  // A worker without import.meta.url is counted from the page and not from the script.
-  for (const worker of ['Worker', 'SharedWorker']) {
-    const beside = { [SCRIPT]: `new ${worker}("./page-0000000c.js")` };
-    assert.throws(() => check(beside), /gave no \/page-0000000c.js/, worker);
+    const lost = text.replace('WHERE', '/assets/page-0000000e.js');
+    assert.throws(() => check({ [SCRIPT]: lost }), /gave no \/assets\/page-0000000e.js/, text);
   }
 });
 
-test('every way in which a page names a file is seen, wherever the page is open', () => {
+test('the address of a worker that the browser would count from another place is refused', () => {
+  for (const name of ['page-0000000c.js', './page-0000000c.js', '../assets/page-0000000c.js']) {
+    for (const text of [
+      `new Worker("${name}")`,
+      `new SharedWorker("${name}")`,
+      `new window["Worker"]("${name}",{type:"module"})`,
+    ]) {
+      assert.throws(() => check({ [SCRIPT]: text }), /of a worker has to begin with \//, text);
+    }
+  }
+  check({ [SCRIPT]: 'new Worker("https://example.com/a.js");new Worker(name);new Worker()' });
+});
+
+test('the page holds only what the check knows, also when the files that it names are there', () => {
+  const FILE = '/assets/page-0000000c.js';
   for (const text of [
-    '<script src="WHERE"></script>',
-    '<SCRIPT TYPE = "module" SRC = "WHERE"></SCRIPT>',
-    '<script src=WHERE></script>',
-    '<script type="module">import("WHERE")</script>',
-    '<script type="module">import{a}from"WHERE"</script>',
-    '<script>import("WHERE");with(a){}</script>',
-    "<link rel='icon' href='WHERE'>",
-    '<link href="WHERE" rel="alternate Stylesheet">',
-    ...[
-      'stylesheet',
-      'modulepreload',
-      'preload',
-      'prefetch',
-      'shortcut icon',
-      'apple-touch-icon',
-      'mask-icon',
-      'manifest',
-    ].map((rel) => `<link rel="${rel}" href="WHERE">`),
-    '<script type="text/JavaScript">import("WHERE")</script>',
-    '<script type="application/javascript">import("WHERE")</script>',
-    '<script type="Module">import{a}from"WHERE"</script>',
-    ...[
-      '',
-      ' text/javascript\t',
-      'application/x-javascript',
-      'text/x-javascript',
-      'application/ecmascript',
-      'application/x-ecmascript',
-      'text/javascript1.5',
-      'text/JScript',
-      'text/livescript',
-    ].map((type) => `<script type="${type}" src="WHERE"></script>`),
-    '<script>new window["SharedWorker"]("WHERE")</script>',
-    '<style type="text/CSS">a{background:url(WHERE)}</style>',
-    '<link rel="&#10;icon&#9;alternate" href=" WHERE&#32;">',
-    '<svg><use xlink:href="/wrong.svg" href="WHERE"/></svg>',
-    '<svg><image href="WHERE" xlink:href="/wrong.svg"/></svg>',
-    '<link rel="preload" as="image" imagesrcset="WHERE 2x">',
-    '<img src="WHERE">',
-    '<img alt="a > b" src="WHERE">',
-    '<img srcset="/assets/inter-0000000b.woff2, WHERE 2x">',
-    '<picture><source srcset="WHERE 100w, /assets/inter-0000000b.woff2 200w"></picture>',
-    '<video poster="WHERE"></video>',
-    '<video src="WHERE"></video>',
-    '<audio src="WHERE"></audio>',
-    '<audio><source src="WHERE"></audio>',
-    '<video><track src="WHERE"></video>',
-    '<embed src="WHERE">',
-    '<object data="WHERE"></object>',
-    '<input type="IMAGE" src="WHERE">',
-    '<svg><use href="WHERE#sign" /></svg>',
-    '<svg><image xlink:href="WHERE" /></svg>',
-    '<style>a{background:url(WHERE)}</style>',
-    '<p style="background:url(WHERE)">Text</p>',
+    '<base href="/">',
+    '<base target="_blank">',
+    '<script type="module" src="FILE"></script>',
+    '<script src="FILE"></script>',
+    '<script type="module">import("FILE")</script>',
+    '<script type="application/json">{}</script>',
+    '<script language="json" src="/missing.js"></script>',
+    '<script type="importmap">{}</script>',
+    '<link rel="icon" href="FILE">',
+    '<link rel="preload" href="FILE">',
+    '<link rel="stylesheet" href="/assets/index-0000000a.css">',
+    '<link rel="modulepreload" href="FILE">',
+    '<link rel="stylesheet&#160;" href="/assets/index-0000000a.css">',
+    '<link href="FILE">',
+    '<meta http-equiv="refresh" content="0;url=/other">',
+    '<style>a{color:red}</style>',
+    '<template id="root"></template>',
+    '<noscript>Text</noscript>',
   ]) {
-    const page = (where) => ({ '/index.html': inPage(text.replaceAll('WHERE', where)) });
-    check(page('/assets/page-0000000c.js'));
-    assert.throws(() => check(page('/wrong.js')), /index.html names \s*\/wrong.js.*, but/, text);
-    // From /lessons/7 it leads to another folder.
-    const beside = page('./assets/page-0000000c.js');
-    assert.throws(() => check(beside), /gave no \/lessons\/assets\/page-0000000c.js/, text);
-    // With base every page counts from one place.
-    const based = beside['/index.html'].replace('<head>', '<head><base href="/">');
-    check({ '/index.html': based });
-    // The first base counts, also when it is empty and changes nothing.
-    const empty = based.replace('<base', '<base href=""><base');
-    assert.throws(() => check({ '/index.html': empty }), /gave no \/lessons\/assets/, text);
+    for (const changed of [inHead, inPage]) {
+      assert.throws(
+        () => check(changed(text.replace('FILE', FILE))),
+        /^Error: The (check does not know <|page of the build has not the right )/,
+        text,
+      );
+    }
   }
+  for (const text of [
+    '<div id="root"></div>',
+    '<div></div>',
+    '<input type="hidden" id="root">',
+    '<p>Text</p>',
+    '<img src="FILE">',
+    '<svg><use href="FILE"/></svg>',
+    '<iframe src="FILE"></iframe>',
+    '<constructor a="b"></constructor>',
+    'Text',
+    '<div id="other"><div id="root"></div></div>',
+  ]) {
+    const extra = text.replace('FILE', FILE);
+    assert.throws(() => check(inPage(extra)), /^Error: The (check|page)/, text);
+    assert.throws(
+      () => check(page(PAGE.replace('<body>', `<body>${extra}`))),
+      /^Error: The (check|page)/,
+      text,
+    );
+  }
+  // What the browser passes over changes nothing.
+  check(inPage('<!-- <img src="/wrong.png"> -->\n'));
+  check(page(PAGE.replaceAll('"', "'").replace("<div id='root'", '<DIV\n id = root\t')));
 });
 
-test('a worker of a script counts from the page with its base, a file of the script does not', () => {
-  const based = { '/index.html': PAGE.replace('<head>', '<head><base href="/">') };
-  for (const worker of ['Worker', 'SharedWorker']) {
-    const script = { [SCRIPT]: `new ${worker}("./assets/page-0000000c.js")` };
-    check({ ...based, ...script });
-    assert.throws(() => check(script), /gave no \/lessons\/assets\/page-0000000c.js/, worker);
+test('an attribute that the check does not know is refused on every element', () => {
+  for (const [from, more] of [
+    ['<link rel="stylesheet"', ['disabled', 'media="print"', 'type="text/plain"', 'title="a"']],
+    ['<script type="module"', ['async', 'nomodule', 'language="json"', 'integrity="sha256-a"']],
+    ['<div id="root"', ['hidden', 'style="display:none"', 'class="a"', 'data-id="root"']],
+    ['<body', ['hidden', 'onload="a()"', 'style="background:url(/a.png)"']],
+    ['<html lang="en"', ['manifest="/a"']],
+    ['<head', ['profile="/a"']],
+    ['<title', ['id="root"']],
+    ['<meta charset="UTF-8"', ['http-equiv="refresh"']],
+  ]) {
+    for (const one of more) {
+      const [name] = one.split('=');
+      assert.throws(
+        () => check(page(PAGE.replace(from, `${from} ${one}`))),
+        new RegExp(`does not know <\\w+ ${name}> in the page`),
+        `${from} ${one}`,
+      );
+    }
   }
-  const file = { [SCRIPT]: 'new URL("./assets/page-0000000c.js",import.meta.url)' };
-  assert.throws(() => check({ ...based, ...file }), /gave no \/assets\/assets\/page-0000000c.js/);
+  const asked = page(PAGE.replace('crossorigin', 'crossorigin="use-credentials"'));
+  assert.throws(() => check(asked), /does not know <script>/);
 });
 
 test('a file in a folder with a sign that means something in an address counts from this folder', () => {
@@ -219,7 +323,6 @@ test('a file in a folder with a sign that means something in an address counts f
     for (const [ending, text] of [
       ['css', 'a{background:url(x.png)}'],
       ['js', 'import"./x.png"'],
-      ['html', '<img src="x.png">'],
     ]) {
       const path = `/assets/p${sign}1/a.${ending}`;
       check({ [path]: text, [`/assets/p${sign}1/x.png`]: 'picture' });
@@ -228,17 +331,12 @@ test('a file in a folder with a sign that means something in an address counts f
   }
 });
 
-test('files with other endings are read too, and a page beside the one of the application counts from its own place', () => {
+test('a script and styles with another ending are read too', () => {
   for (const [path, text] of [
     ['/assets/worker.mjs', 'import"./WHERE"'],
+    ['/assets/worker.cjs', 'import"./WHERE"'],
     ['/assets/OLD.JS', 'import"./WHERE"'],
     ['/assets/more.CSS', 'a{background:url(WHERE)}'],
-    ['/assets/help.html', '<img src="WHERE">'],
-    ['/assets/help.HTML', '<script src="WHERE"></script>'],
-    ['/assets/help.HTmL', '<link rel="stylesheet" href="WHERE"><p>url(no.jpg)</p>'],
-    ['/assets/work.html', '<script>new Worker("WHERE")</script>'],
-    // A script of the old kind may hold what a module may not.
-    ['/old.js', 'with(a){}new Worker("/assets/WHERE")'],
   ]) {
     check({ [path]: text.replace('WHERE', 'page-0000000c.js') });
     assert.throws(() => check({ [path]: text.replace('WHERE', 'lost.js') }), /lost.js, but/, path);
@@ -253,32 +351,9 @@ test('what the browser does not load is not taken for a file', () => {
     [STYLES, '@import "page-0000000c.js";a{content:"missing.png"}'],
     [STYLES, 'a{background:image-set("page-0000000c.js" 1x);content:"missing.png"}'],
     [STYLES, 'a{background:url(page\\-0000000c.js);b:url("page\\-0000000c.js")}'],
-    ['/index.html', inPage('<style>a{mask:url(#a);b:url()}</style>')],
-    [
-      '/index.html',
-      inPage('<base target="_blank"><base href="/"><img src="assets/page-0000000c.js">'),
-    ],
-    ['/assets/index.html', '<img src="page-0000000c.js">'],
     [SCRIPT, 'const files=["assets/wrong.js"];new Map(["./wrong.js"])'],
-    ['/index.html', inPage('<svg><use href="#sign"/></svg><img src="#"><a href="#top">Up</a>')],
-    ['/index.html', inPage('<svg><use href="#sign" xlink:href="/wrong.svg"/></svg>')],
-    ['/index.html', inPage('<svg><use href="" xlink:href="/wrong.svg"/></svg>')],
-    ['/index.html', inPage('<link rel="icon" xlink:href="/wrong.png">')],
-    ['/index.html', inPage('<script type=" " src="/wrong.js"></script>')],
-    ['/index.html', inPage('<base href="data:,a"><img src="/assets/page-0000000c.js">')],
-    ['/index.html', inPage('<base href="http://["><img src="/assets/page-0000000c.js">')],
-    ['/index.html', inPage('<img src=" "><img src=" #sign"><input type=" image " src="/no.js">')],
-    ['/index.html', inPage('<style type="text/plain">a{background:url(/wrong.png)}</style>')],
-    ['/index.html', inPage('<style type=" text/css">a{background:url(/wrong.png)}</style>')],
-    ['/index.html', inPage('<script type="text/javascript;a=b" src="/wrong.js"></script>')],
-    ['/index.html', inPage('<script type="module text/javascript" src="/wrong.js"></script>')],
-    ['/index.html', inPage('<script type="text/javascript module" src="/wrong.js"></script>')],
-    ['/index.html', inPage('<script type="&#160;module" src="/wrong.js"></script>')],
-    ['/index.html', inPage('<link rel="icon&#160;" href="/wrong.png">')],
+    [STYLES, 'a{mask:url(#a);b:url();c:url( "#a" );d:url("")}'],
     [SCRIPT, 'new window[Worker]("/wrong.js");new URL("./wrong.js",import.meta[url])'],
-    ['/index.html', inPage('<script type="text/plain" src="/wrong.js"></script>')],
-    ['/index.html', inPage(`<script src="${SCRIPT}">import("/wrong.js")</script>`)],
-    ['/index.html', inPage('<base target="_blank"><img src="/assets/page-0000000c.js">')],
     [SCRIPT, 'const example="assets/note.js",from="missing.js",other="example-20261224.js"'],
     [SCRIPT, 'const example="/assets/",sentence="Look at /assets/page-0000000d.js"'],
     [SCRIPT, '/* import "./example.js" */// import("./example.js")\nexport{}'],
@@ -289,13 +364,6 @@ test('what the browser does not load is not taken for a file', () => {
     [STYLES, 'a{content:"url(missing.png)";quotes:"missing.png" "b"}'],
     [STYLES, `a{background:url("data:image/svg+xml,<a fill='url(%23a)'/>");mask:url(#a),url()}`],
     [STYLES, '@font-face{src:url(//example.com/a.woff2)}'],
-    ['/index.html', inPage('<a href="/lessons">Lessons</a><!-- <img src="/wrong.png"> -->')],
-    ['/index.html', inPage('<link rel="canonical" href="/lessons"><link href="/wrong.css">')],
-    ['/index.html', inPage('<template><img src="/wrong.png"></template>')],
-    ['/index.html', inPage('<script type="application/json">{"src":"/wrong.js"}</script>')],
-    ['/index.html', inPage('<input type="text" src="/wrong.js"><p data-src="/wrong.js">')],
-    ['/index.html', inPage('<p>&lt;img src="/wrong.png"&gt;</p>')],
-    ['/index.html', inPage('<img src="data:image/gif;base64,R0lGODlhAQABAAAAACw=">')],
   ]) {
     assert.doesNotThrow(() => check({ [path]: text }), text);
   }
@@ -304,85 +372,146 @@ test('what the browser does not load is not taken for a file', () => {
 test('what cannot be read or found by a browser fails with the name of the file', () => {
   for (const [path, text, message] of [
     [SCRIPT, 'import(', /index-0000000a.js cannot be checked: Unexpected token/],
+    // Vite writes modules, and a module may not hold these.
+    [SCRIPT, 'with(window){}', /index-0000000a.js cannot be checked: /],
+    [SCRIPT, 'const eval=2', /index-0000000a.js cannot be checked: /],
     [SCRIPT, 'import"react"', /the browser cannot find what is imported as 'react'/],
     [SCRIPT, 'import("page-0000000c.js")', /cannot find what is imported as 'page-0000000c.js'/],
     [SCRIPT, 'import("./%E0%A4%A.js")', /'.\/%E0%A4%A.js' is not an address/],
     [STYLES, 'a{background:url(a b)}', /index-0000000a.css cannot be checked: the styles/],
     [STYLES, 'a{content:"a\n"}', /the styles cannot be read/],
-    ['/index.html', inPage('<script type="ImportMap">{}</script>'), /does not know .* importmap/],
+    [STYLES, 'a{color:red', /the styles are cut: a bracket has no end/],
+    [STYLES, 'a{color:red}/* b{}', /the styles are cut: a comment has no end/],
+    // The browser reads these three; the parser does not, so they are refused and not passed over.
+    [STYLES, 'a{background:u\\72l(page-0000000c.js)}', /the address in u\\72l\( cannot be read/],
+    [STYLES, 'a{background:\\75rl( page-0000000c.js)}', /the address in \\75rl\( cannot be read/],
+    [STYLES, 'a{background:u\\72l(/**/"page-0000000c.js")}', /cannot be read/],
     // A space that does not break a line is a part of the address.
-    [
-      '/index.html',
-      inPage('<img srcset="/assets/page-0000000c.js&#160; 2x">'),
-      /but the build gave no/,
-    ],
-    ['/index.html', inPage('<img srcset="a 1x, /assets/page-0000000c.js 2x">'), /names a, but/],
-    ['/index.html', inPage('<img src="/assets/page-0000000c.js&#160;">'), /but the build gave no/],
+    [STYLES, 'a{background:url("\u00A0#sign")}', /names \u00A0#sign, but the build gave no/],
+    [STYLES, 'a{background:url("\u00A0")}', /names \u00A0, but the build gave no/],
   ]) {
     assert.throws(() => check({ [path]: text }), message, text);
   }
 });
 
-test('a page that does not start the application fails', () => {
+test('a page that does not start the application as Vite lists it fails', () => {
+  const OTHER = '/assets/page-0000000c.js';
+  const tag = (address) => `<link rel="stylesheet" crossorigin href="${address}">`;
+  const ahead = `<link rel="modulepreload" crossorigin href="${SHARED}">`;
+  const element = '<div id="root"></div>';
   for (const [from, to, what] of [
-    [/^/, '<!--', 'element'],
-    [/(<div.*<\/div>)/, '<template>$1</template>', 'element'],
-    ['id="root"', 'id="other"', 'element'],
-    ['id="root"', 'id="root-2"', 'element'],
-    ['id="root"', 'data-id="root"', 'element'],
-    // A space inside the quotes belongs to the name, so the application would not find its element.
-    ...[' root', 'root ', ' root ', 'root\t', 'root&#32;', 'root&#160;', 'Root'].map((id) => [
-      'id="root"',
-      `id="${id}"`,
-      'element',
-    ]),
-    ['rel="stylesheet"', 'rel="stylesheet&#160;"', 'styles'],
-    ['rel="stylesheet"', 'rel="alternate&#160;stylesheet"', 'styles'],
-    [' type="module"', ' type="module&#160;"', 'script'],
+    [element, '', 'element'],
+    [element, `<!-- ${element} -->`, 'element'],
+    ...[
+      'other',
+      'root-2',
+      '',
+      ' root',
+      'root ',
+      ' root ',
+      'root\t',
+      'root&#32;',
+      'root&#160;',
+      'Root',
+    ].map((id) => ['id="root"', `id="${id}"`, 'element']),
     [/<script.*script>/, '', 'script'],
-    [/<script.*script>/, (tag) => `<!-- ${tag} -->`, 'script'],
+    [/<script.*script>/, (one) => `<!-- ${one} -->`, 'script'],
+    [/<script.*script>/, (one) => one + one, 'script'],
     [' type="module"', '', 'script'],
+    ...['module&#160;', ' Module ', 'text/javascript'].map((type) => [
+      'type="module"',
+      `type="${type}"`,
+      'script',
+    ]),
     [`src="${SCRIPT}"`, '', 'script'],
-    ['src="/', 'src="https://example.com/', 'script'],
-    [/<link[^>]*>/, '', 'styles'],
-    ['rel="stylesheet"', 'rel="preload"', 'styles'],
-    [`href="${STYLES}"`, 'href="/assets/page-0000000c.js"', 'styles'],
-    [`src="${SCRIPT}"`, 'src="/assets/inter-0000000b.woff2"', 'script'],
-    ['<div id="root"></div>', '<p id="root"></p>', 'element'],
+    ['></script>', '>a()</script>', 'script'],
+    ...[
+      // Another script of the site is there, but the application would not start.
+      OTHER,
+      SHARED,
+      STYLES,
+      `https://example.com${SCRIPT}`,
+      SCRIPT.slice(1),
+      `..${SCRIPT}`,
+      ` ${SCRIPT}`,
+      `${SCRIPT} .txt`,
+      `${SCRIPT}?v=1`,
+    ].map((address) => [`src="${SCRIPT}"`, `src="${address}"`, 'script']),
+    [tag(STYLES), '', 'styles'],
+    [tag(SHARED_STYLES), '', 'styles'],
+    [tag(STYLES), tag(SHARED_STYLES), 'styles'],
+    [tag(STYLES), tag(STYLES) + tag(STYLES), 'styles'],
+    // The later styles are stronger.
+    [tag(SHARED_STYLES) + tag(STYLES), tag(STYLES) + tag(SHARED_STYLES), 'styles'],
+    [tag(STYLES), tag(`${STYLES} .txt`), 'styles'],
+    [tag(STYLES), tag(`https://example.com${STYLES}`), 'styles'],
+    [tag(STYLES), tag(STYLES).replace('stylesheet', 'preload'), 'styles'],
+    [ahead, '', 'scripts to load ahead'],
+    [ahead, ahead.replace(SHARED, OTHER), 'scripts to load ahead'],
+    [ahead, ahead.replace(SHARED, SCRIPT), 'scripts to load ahead'],
   ]) {
-    const page = PAGE.replace(from, to);
-    assert.notEqual(page, PAGE);
+    const changed = PAGE.replace(from, to);
+    assert.notEqual(changed, PAGE);
     assert.throws(
-      () => check({ '/index.html': page }),
-      new RegExp(`The page of the build has no ${what}`),
-      page,
+      () => check(page(changed)),
+      new RegExp(`The page of the build has not the right ${what}`),
+      changed,
     );
   }
-  check({ '/index.html': PAGE.replace('"module"', '" Module "') });
-  check({ '/index.html': PAGE.replace('<div id="root"', '<div\n id = "root"\t') });
-  check({ '/index.html': PAGE.replace(SCRIPT, ` ${SCRIPT}\n`).replace(STYLES, `\t${STYLES} `) });
-  check({ '/index.html': PAGE.replace('"stylesheet"', '"\n Stylesheet\tpreload "') });
-  check({ '/index.html': PAGE.replaceAll('"', "'").replace(SCRIPT, `${SCRIPT}?v=1`) });
+  for (const begin of [
+    '',
+    '<!doctype html PUBLIC "-//W3C//DTD XHTML 1.0 Transitional//EN" "http://www.w3.org/TR/xhtml1/DTD/xhtml1-transitional.dtd">',
+  ]) {
+    assert.throws(
+      () => check(page(PAGE.replace('<!doctype html>', begin))),
+      /does not begin with <!doctype html>/,
+    );
+  }
+  // The browser passes over the mark of the encoding.
+  check(page(`\uFEFF${PAGE}`));
+  // What is left after a merge or of a cut tag would be shown to the user.
+  for (const [from, to, place] of [
+    ['</html>', '</html>\n>>>>>>> other', 'body'],
+    ['<head>', '<head>&lt;', 'body'],
+  ]) {
+    assert.throws(
+      () => check(page(PAGE.replace(from, to))),
+      new RegExp(`does not know the text in <${place}>`),
+    );
+  }
 });
 
-test('the check that npm run build ends with fails on a folder with a lost file', (t) => {
+test('the check that npm run build ends with reads the list of Vite and takes it out of the site', (t) => {
   const folder = mkdtempSync(join(tmpdir(), 'build-check-'));
   t.after(() => rmSync(folder, { recursive: true }));
-  mkdirSync(join(folder, 'assets'));
   const run = (...args) =>
     spawnSync(
       process.execPath,
       [fileURLToPath(new URL('check-build.mjs', import.meta.url)), ...args],
       { encoding: 'utf8' },
     );
-  for (const [path, text] of Object.entries(SITE)) {
+  const write = (path, text) => {
+    mkdirSync(dirname(join(folder, path)), { recursive: true });
     writeFileSync(join(folder, path), text);
+  };
+  const list = '.vite/manifest.json';
+  for (const [path, text] of Object.entries(SITE)) {
+    write(path, text);
   }
+  assert.match(run(folder).stderr, /Vite wrote no list of its files/);
+  write(list, JSON.stringify(LIST));
   const { status, stdout } = run(folder);
-  assert.deepEqual([status, stdout], [0, 'The build is whole: 5 files, 6 addresses.\n']);
+  assert.deepEqual([status, stdout], [0, 'The build is whole: 8 files, 9 addresses.\n']);
+  assert.ok(!existsSync(join(folder, '.vite')));
+  write(list, JSON.stringify(LIST).replace('{', '{"index.html":{},'));
+  assert.match(run(folder).stderr, /A value is named twice: index.html/);
+  write(list, JSON.stringify(LIST));
   rmSync(join(folder, 'assets/page-0000000c.js'));
   const lost = run(folder);
   assert.equal(lost.status, 1);
-  assert.match(lost.stderr, /names .\/page-0000000c.js, but the build gave no/);
+  assert.match(
+    lost.stderr,
+    /Vite lists \/assets\/page-0000000c.js, but the build gave no such file/,
+  );
   assert.match(run().stderr, /The folder is not named/);
 });
