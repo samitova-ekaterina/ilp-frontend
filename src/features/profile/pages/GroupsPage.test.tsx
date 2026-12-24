@@ -6,6 +6,7 @@ import { createMemoryRouter } from 'react-router';
 import { RouterProvider } from 'react-router/dom';
 import { expect, it } from 'vitest';
 import type { LearningLinkResponse } from '../../../shared/models/api';
+import { LEARNING_LINKS_KEY } from '../../../shared/services/learningLinks';
 import { shownMessages } from '../../../shared/testing/messages';
 import { anAnswerHeldBack } from '../../../shared/testing/heldAnswer';
 import { silenceTheErrorLog } from '../../../shared/testing/log';
@@ -129,6 +130,23 @@ it('says why the links did not come and asks them again on Try again', async () 
   await user.click(screen.getByRole('button', { name: 'Try again' }));
 
   expect(await screen.findByText('You are not in any group yet.')).toBeVisible();
+});
+
+it('keeps the list on the screen when a new reading of it fails, and tells nothing', async () => {
+  silenceTheErrorLog();
+  const { requests } = openTheGroups([withTeacher]);
+  await screen.findByText('B1 Evening');
+  server.use(http.get(LEARNING_LINKS_PATH, () => new HttpResponse(null, { status: 500 })));
+
+  await act(() => requests.refetchQueries({ queryKey: LEARNING_LINKS_KEY }));
+  await waitFor(() =>
+    expect(requests.getQueryState(LEARNING_LINKS_KEY)).toMatchObject({ status: 'error' }),
+  );
+  await act(() => new Promise((resolve) => setTimeout(resolve, 50)));
+
+  expect(screen.getByText('B1 Evening')).toBeVisible();
+  expect(screen.queryByText('This page failed to open')).not.toBeInTheDocument();
+  expect(shownMessages()).toEqual([]);
 });
 
 it('asks before leaving a group, names it and leaves it with the danger button', async () => {

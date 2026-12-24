@@ -5,6 +5,7 @@ import { createBrowserRouter, RouterProvider } from 'react-router';
 import { afterEach, describe, expect, it } from 'vitest';
 import type { Problem } from '../../../shared/models/api';
 import { startAnotherSession } from '../../../shared/services/request';
+import { enter } from '../../../shared/testing/enter';
 import { silenceTheErrorLog } from '../../../shared/testing/log';
 import { anAnswerHeldBack } from '../../../shared/testing/heldAnswer';
 import { newRequests, withRequests } from '../../../shared/testing/render';
@@ -62,7 +63,7 @@ function openAt(address: string, requests = newRequests()) {
 async function save(user: ReturnType<typeof userEvent.setup>, password: string) {
   await screen.findByRole('heading', { level: 1, name: 'New password' });
   if (password) {
-    await user.type(screen.getByLabelText('New password'), password);
+    await enter(user, screen.getByLabelText('New password'), password);
   }
   await user.click(screen.getByRole('button', { name: 'Save password' }));
 }

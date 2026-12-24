@@ -7,6 +7,7 @@ import { createMemoryRouter } from 'react-router';
 import { RouterProvider } from 'react-router/dom';
 import { describe, expect, it, vi } from 'vitest';
 import type { CountryResponse, PolicyVersionResponse, Problem } from '../../../shared/models/api';
+import { enter } from '../../../shared/testing/enter';
 import { aTurnForTheMessages } from '../../../shared/testing/otherTab';
 import { newRequests, withRequests } from '../../../shared/testing/render';
 import { rememberTheAcceptedAction } from '../../../shared/services/acceptedAction';
@@ -765,7 +766,7 @@ it.each([
 ])('stops an address with %s on the first screen', async (_, address, why) => {
   prepare();
   const { router, user } = open();
-  await user.type(await screen.findByLabelText('E-mail'), address);
+  await enter(user, await screen.findByLabelText('E-mail'), address);
   await user.type(screen.getByLabelText('Password'), PASSWORD);
   await user.selectOptions(screen.getByLabelText('Country'), 'LT');
 

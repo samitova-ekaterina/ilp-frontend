@@ -1,5 +1,6 @@
-import { createContext, type ReactNode, useContext } from 'react';
+import { createContext, type ReactNode, useContext, useEffect, useRef } from 'react';
 import { useTranslation } from 'react-i18next';
+import { takeTheLostFocus } from '../services/lostFocus';
 import styles from './PageHeading.module.css';
 
 // What the frame of the page puts under the heading of every page, as the request to confirm the e-mail.
@@ -16,7 +17,14 @@ type PageHeadingProps = {
 export function PageHeading({ children, aside, note }: PageHeadingProps) {
   const { t } = useTranslation();
   const under = useContext(UnderTheHeading);
-  const heading = <h1 className={styles.heading}>{children}</h1>;
+  const own = useRef<HTMLHeadingElement>(null);
+  // After each drawing: a new page, the next screen of a form, a list without the row that was pressed.
+  useEffect(() => takeTheLostFocus(own.current));
+  const heading = (
+    <h1 ref={own} tabIndex={-1} className={styles.heading}>
+      {children}
+    </h1>
+  );
   return (
     <>
       <title>{t('pageTitle', { page: children })}</title>

@@ -7,6 +7,7 @@ import { render } from '@testing-library/react';
 import { expect, it } from 'vitest';
 import { shownMessages } from '../../../shared/testing/messages';
 import { anAnswerHeldBack } from '../../../shared/testing/heldAnswer';
+import { enter } from '../../../shared/testing/enter';
 import { silenceTheErrorLog } from '../../../shared/testing/log';
 import { withRequests } from '../../../shared/testing/render';
 import { setWideScreen } from '../../../shared/testing/screenWidth';
@@ -36,7 +37,7 @@ async function fillAndSend(current = 'the current one', fresh = NEW_PASSWORD) {
     await user.type(await screen.findByLabelText('Current password'), current);
   }
   if (fresh) {
-    await user.type(screen.getByLabelText('New password'), fresh);
+    await enter(user, screen.getByLabelText('New password'), fresh);
   }
   await user.click(screen.getByRole('button', { name: 'Save password' }));
 }

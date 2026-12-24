@@ -356,7 +356,9 @@ test.describe('a group left', () => {
     user: { ...learner, roles: ['learner'] },
   });
 
-  test('is not offered to be left again while the list is asked again', async ({ page }) => {
+  test('is not offered to be left again when the list asked again has not come', async ({
+    page,
+  }) => {
     await withTheToken(page);
     const two = [
       {
@@ -372,17 +374,13 @@ test.describe('a group left', () => {
       },
     ];
     let left = false;
-    const again = heldBack();
-    let afterTheFailures = false;
-    await page.route('**/api/v1/learning-links', async (route) => {
+    let failures = 0;
+    await page.route('**/api/v1/learning-links', (route) => {
       if (!left) {
         return route.fulfill({ json: two });
       }
-      if (!afterTheFailures) {
-        return route.fulfill({ status: 503, json: { code: 'common.unavailable', requestId: 'r' } });
-      }
-      await again.done;
-      return route.fulfill({ json: [{ ...two[0], groups: [two[0].groups[1]] }] });
+      failures += 1;
+      return route.fulfill({ status: 503, json: { code: 'common.unavailable', requestId: 'r' } });
     });
     await page.route('**/api/v1/groups/*/membership', (route) => {
       left = true;
@@ -391,15 +389,13 @@ test.describe('a group left', () => {
     await page.goto('/profile/groups');
     await page.getByRole('button', { name: 'Leave group' }).first().click();
     await page.getByRole('button', { name: 'Leave', exact: true }).click();
-    const tryAgain = page.getByRole('button', { name: 'Try again' });
-    await expect(tryAgain).toBeVisible({ timeout: 15000 });
-    afterTheFailures = true;
-
-    await tryAgain.click();
+    // The message comes after the last try to read the list.
+    await expect(page.getByText('You left the group.')).toBeVisible({ timeout: 15000 });
+    expect(failures).toBe(3);
 
     await expect(page.getByText('Group one')).toHaveCount(0);
-    again.letGo();
     await expect(page.getByText('Group two')).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Leave group' })).toHaveCount(1);
   });
 });
 

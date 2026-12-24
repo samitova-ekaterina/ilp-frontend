@@ -1,12 +1,13 @@
-import { render, screen } from '@testing-library/react';
+import { act, render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { http, HttpResponse } from 'msw';
 import { MemoryRouter } from 'react-router';
 import { expect, it } from 'vitest';
 import type { LearningLinkResponse, MeResponse } from '../../../shared/models/api';
+import { LEARNING_LINKS_KEY } from '../../../shared/services/learningLinks';
 import { anAnswerHeldBack } from '../../../shared/testing/heldAnswer';
 import { silenceTheErrorLog } from '../../../shared/testing/log';
-import { withRequests } from '../../../shared/testing/render';
+import { newRequests, withRequests } from '../../../shared/testing/render';
 import {
   LEARNING_LINKS_PATH,
   learner,
@@ -39,8 +40,26 @@ function openThePage(links: LearningLinkResponse[] | null, user: MeResponse = en
   if (links !== null) {
     server.use(http.get(LEARNING_LINKS_PATH, () => HttpResponse.json(links)));
   }
-  render(<MemoryRouter>{withRequests(<DailyQueuePage />)}</MemoryRouter>);
+  const requests = newRequests();
+  render(<MemoryRouter>{withRequests(<DailyQueuePage />, requests)}</MemoryRouter>);
+  return requests;
 }
+
+it('stays on the screen when a new reading of the links fails', async () => {
+  silenceTheErrorLog();
+  const requests = openThePage([withTeacher]);
+  await screen.findByText('No tasks for today');
+  server.use(http.get(LEARNING_LINKS_PATH, () => new HttpResponse(null, { status: 500 })));
+
+  await act(() => requests.refetchQueries({ queryKey: LEARNING_LINKS_KEY }));
+  await waitFor(() =>
+    expect(requests.getQueryState(LEARNING_LINKS_KEY)).toMatchObject({ status: 'error' }),
+  );
+  await act(() => new Promise((resolve) => setTimeout(resolve, 50)));
+
+  expect(screen.getByText('No tasks for today')).toBeVisible();
+  expect(screen.queryByText('This page failed to open')).not.toBeInTheDocument();
+});
 
 it.each([
   ['no link', []],

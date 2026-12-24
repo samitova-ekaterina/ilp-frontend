@@ -31,7 +31,8 @@ export default function GroupsPage() {
   // The answer about one group waits and closes only the question about that group.
   const leavingAsked = leave.isPending && leave.variables === leaving;
 
-  if (links.isError && !links.isFetching) {
+  // Read again beside what is on the screen: a failure then leaves the list as known and does not take its place.
+  if (links.data === undefined && links.isError && !links.isFetching) {
     return (
       <ErrorMessage
         title={t('common:errors.page.title')}

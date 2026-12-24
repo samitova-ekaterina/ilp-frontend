@@ -1,3 +1,5 @@
+import { existsSync, readFileSync } from 'node:fs';
+import { dirname, join } from 'node:path';
 import type { RouteObject } from 'react-router';
 import { expect, it } from 'vitest';
 import type { RouteHandle } from './openedRoute';
@@ -58,4 +60,34 @@ it('gives every page of the router the kind written in the table, and the table 
   const pages = Object.fromEntries(pagesOf(router.routes));
 
   expect(pages).toEqual(KINDS);
+});
+
+// Every section of the texts named in the code of the page, by the page itself or by what it is made of.
+function sectionsOfTheTexts(file: string, seen = new Set<string>()): Set<string> {
+  const path = ['.tsx', '.ts', ''].map((end) => `${file}${end}`).find((name) => existsSync(name));
+  if (path === undefined || seen.has(path) || !/\.tsx?$/.test(path)) {
+    return new Set();
+  }
+  seen.add(path);
+  const code = readFileSync(path, 'utf8');
+  const own = [...code.matchAll(/useTranslation\(([^)]*)\)/g)].flatMap(([, names = '']) =>
+    [...names.matchAll(/'([\w-]+)'/g)].map(([, name = '']) => name),
+  );
+  const inner = [...code.matchAll(/from '(\.[^']+)'/g)].flatMap(([, name = '']) => [
+    ...sectionsOfTheTexts(join(dirname(path), name), seen),
+  ]);
+  return new Set([...own, ...inner].filter((name) => name !== 'common'));
+}
+
+it('waits with every page for the texts of the sections the page is written with', () => {
+  const pages = [
+    ...readFileSync('src/app/router.tsx', 'utf8').matchAll(
+      /page\(\s*\(\) => import\('\.\.\/([^']+)'\)(?:,\s*'(\w+)')?/g,
+    ),
+  ].map(([, file = '', texts]) => ({ file, texts: texts === undefined ? [] : [texts] }));
+
+  expect(pages.length).toBeGreaterThan(20);
+  expect(
+    pages.map(({ file }) => ({ file, texts: [...sectionsOfTheTexts(join('src', file))] })),
+  ).toEqual(pages);
 });

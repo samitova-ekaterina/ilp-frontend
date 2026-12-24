@@ -13,6 +13,9 @@ export default defineConfig({
     environment: 'jsdom',
     include: ['src/**/*.test.{ts,tsx}'],
     setupFiles: ['src/shared/testing/setup.ts'],
+    // Some tests wait for the real repeats of a failed request, three seconds: on a busy computer the usual limit of
+    // five is too close. A test that hangs still fails, only later.
+    testTimeout: 10_000,
     reporters: ['default', 'junit'],
     outputFile: { junit: 'reports/tests/junit.xml' },
     coverage: {

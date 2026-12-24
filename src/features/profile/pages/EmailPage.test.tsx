@@ -6,6 +6,7 @@ import { afterEach, expect, it } from 'vitest';
 import { noteAnActionDone } from '../../../shared/services/owner';
 import { shownMessages } from '../../../shared/testing/messages';
 import { anAnswerHeldBack } from '../../../shared/testing/heldAnswer';
+import { enter } from '../../../shared/testing/enter';
 import { silenceTheErrorLog } from '../../../shared/testing/log';
 import { openPageAt } from '../../../shared/testing/pageAt';
 import { liza, ME_PATH, problem, server } from '../../../shared/testing/server';
@@ -22,7 +23,7 @@ function openTheEmail(user = unconfirmed) {
 
 async function fillAndSend(email = 'new@example.com', password = 'the current one') {
   const user = userEvent.setup();
-  await user.type(await screen.findByRole('textbox', { name: 'New e-mail' }), email);
+  await enter(user, await screen.findByRole('textbox', { name: 'New e-mail' }), email);
   await user.type(screen.getByLabelText('Current password'), password);
   await user.click(screen.getByRole('button', { name: 'Save' }));
 }

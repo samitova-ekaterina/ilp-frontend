@@ -2,6 +2,7 @@ import { useEffect, useId, useRef, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Button } from './Button';
 import styles from './QuestionDialog.module.css';
+import { takeTheLostFocus } from '../services/lostFocus';
 import { closeTheWindow, openTheWindow } from '../services/toastHost';
 
 type QuestionDialogProps = {
@@ -45,6 +46,8 @@ export function QuestionDialog({
       cancel.current?.focus();
     } else if (!open && element?.open) {
       element.close();
+      // The button that opened the window may have gone with what the window asked about.
+      takeTheLostFocus(document.querySelector('h1'));
     }
     if (open && element) {
       const opening = openTheWindow(element);

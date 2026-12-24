@@ -6,6 +6,7 @@ import { afterEach, expect, it } from 'vitest';
 import { noteAnActionDone } from '../../../shared/services/owner';
 import { shownMessages } from '../../../shared/testing/messages';
 import { anAnswerHeldBack } from '../../../shared/testing/heldAnswer';
+import { enter } from '../../../shared/testing/enter';
 import { silenceTheErrorLog } from '../../../shared/testing/log';
 import { openPageAt } from '../../../shared/testing/pageAt';
 import { liza, ME_PATH, problem, server, signedInAs } from '../../../shared/testing/server';
@@ -42,7 +43,7 @@ it.each([
   await waitFor(() => expect(field).toHaveValue('Liza'));
 
   await user.clear(field);
-  await user.type(field, name);
+  await enter(user, field, name);
   await user.click(screen.getByRole('button', { name: 'Save' }));
 
   expect(await screen.findByText(why)).toBeVisible();
