@@ -123,6 +123,14 @@ it('keeps the record of a new asking when the one taken back before it ends late
   expect(result.current).toMatchObject({ step: 'done', signedIn: true });
 });
 
+it('says that the user is still signed in also when the new password of a link was taken back', () => {
+  const link = ofTheLink('password-reset', 'given-up');
+  askOnce(link);
+  takeBack(link);
+
+  expect(sayThatTheUserIsStillSignedIn).not.toThrow();
+});
+
 it('names no link whose action waits since the user before, only one sent already', () => {
   const waiting = ofTheLink('email-confirmation', 'waiting');
   const sent = ofTheLink('email-confirmation', 'sent');

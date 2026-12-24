@@ -124,14 +124,14 @@ type LinkRecord = {
 };
 
 // What the store of the actions keeps from the press on.
-type Pressed = { action: ActionKey | undefined };
+type Pressed = { action: ActionKey };
 
 type Settings<TVariables> = {
+  // An action asked for once at a time in the whole tab, which Cancel or leaving its page takes back until it goes.
+  // An action by a link of a letter is known only with the link it is sent for. Without a name no action is written.
+  action: ActionKey | ((variables: TVariables) => ActionKey);
   // A result of the link or of a new session is shown also when the user has changed meanwhile.
   resultKeptAfterAChange?: boolean;
-  // An action asked for once at a time in the whole tab, which Cancel or leaving its page takes back until it goes.
-  // An action by a link of a letter is known only with the link it is sent for.
-  action?: ActionKey | ((variables: TVariables) => ActionKey);
   // The saved data the action changes: when another tab has changed them since the press, the action is not sent.
   saved?: (user: MeResponse) => string;
   // The actions which, done in another tab since the press, make this one out of date also with the same data saved.
@@ -177,7 +177,7 @@ export function owned<TData, TVariables = void>(
     saved,
     outdatedBy = [],
     toldWhenOutdated = false,
-  }: Settings<TVariables> = {},
+  }: Settings<TVariables>,
 ) {
   return {
     onMutate: (variables: TVariables, context: MutationFunctionContext): Pressed => {
@@ -188,30 +188,27 @@ export function owned<TData, TVariables = void>(
       const known = knownUser(context.client);
       // A role or a letter is sent with nothing chosen in it: its own lost try leaves nothing to take for another's.
       const unsure =
-        key !== undefined &&
-        variables !== undefined &&
-        leftUnanswered.get(nameOf(key)) === currentSession();
+        variables !== undefined && leftUnanswered.get(nameOf(key)) === currentSession();
       if (saved && known && !unsure) {
         savedAtThePress.set(context, saved(known));
       }
-      if (key !== undefined) {
-        numbers.set(context, { action: key, number: numberOf(key) });
-        // Asked anew: what was told of the last asking is no news any more.
-        useToasts.getState().forgetTheRefusals(nameOf(key));
-        const form = formOf(key);
-        if (form !== null) {
-          askedFrom.set(context, { action: key, form, at: addressOfTheForm(key, form) });
-        }
+      numbers.set(context, { action: key, number: numberOf(key) });
+      // Asked anew: what was told of the last asking is no news any more.
+      useToasts.getState().forgetTheRefusals(nameOf(key));
+      const form = formOf(key);
+      if (form !== null) {
+        askedFrom.set(context, { action: key, form, at: addressOfTheForm(key, form) });
       }
       return { action: key };
     },
     mutationFn: async (variables: TVariables, context: MutationFunctionContext): Promise<TData> => {
       const owner = owners.get(context) ?? currentSession();
-      const once = numbers.get(context);
+      // The press has always come first: onMutate runs before this for every action.
+      const once = numbers.get(context)!;
       const theUserHasChanged = () => !resultKeptAfterAChange && owner !== currentSession();
       let sent = false;
       // Until the request goes, the lifts are counted from the start: the last count is the one of the sending.
-      let liftedAtTheSending = once && timesLifted(once.action);
+      let liftedAtTheSending = timesLifted(once.action);
       const outdated = () => (toldWhenOutdated ? new ChangedElsewhere() : new ActionTakenBack());
       const beforeSending = async () => {
         const now = await sameUserAsBefore(
@@ -230,18 +227,14 @@ export function owned<TData, TVariables = void>(
         if (doneAtThePress.get(context) !== timesDone(outdatedBy)) {
           throw outdated();
         }
-        if (once !== undefined) {
-          goingOut(once.action, once.number);
-          sent = true;
-          liftedAtTheSending = timesLifted(once.action);
-        }
+        goingOut(once.action, once.number);
+        sent = true;
+        liftedAtTheSending = timesLifted(once.action);
       };
       const onAccepted = () => {
-        if (once !== undefined) {
-          leftUnanswered.delete(nameOf(once.action));
-        }
+        leftUnanswered.delete(nameOf(once.action));
         // Only for the actions that may still hold another one back: nobody asks about the others.
-        if (once !== undefined && outdatedBy.length > 0) {
+        if (outdatedBy.length > 0) {
           noteAnActionDone(nameOf(once.action));
           tellTheActionDone(nameOf(once.action));
         }
@@ -249,9 +242,9 @@ export function owned<TData, TVariables = void>(
       let result: TData;
       try {
         result = await run(variables, { owner, beforeSending, onAccepted }, context.client, {
-          end: (signedIn) => once && endTheLink(once.action, once.number, signedIn),
+          end: (signedIn) => endTheLink(once.action, once.number, signedIn),
           fail: (failure) =>
-            once && failTheLink(once.action, once.number, asToldHere(context.client, failure)),
+            failTheLink(once.action, once.number, asToldHere(context.client, failure)),
         });
       } catch (caught) {
         const error = asToldHere(context.client, caught);
@@ -259,17 +252,16 @@ export function owned<TData, TVariables = void>(
         if (theUserHasChanged()) {
           throw new AnswerOfAnEarlierSession();
         }
-        if (once !== undefined && sent && mayBeSavedAlready(error)) {
+        if (sent && mayBeSavedAlready(error)) {
           leftUnanswered.set(nameOf(once.action), owner);
         }
         // Taken back while the token was asked for: a failure of the token is no news for a user who has left.
-        if (once !== undefined && !sent && isTakenBack(once.action, once.number)) {
+        if (!sent && isTakenBack(once.action, once.number)) {
           throw new ActionTakenBack();
         }
         // Refused before the pause was lifted: with a form of the action on the screen the refusal is told without its
         // time, and the next try asks the server itself. Elsewhere a message would only speak of what is over.
         if (
-          once !== undefined &&
           isApiError(error) &&
           error.retryAfterSeconds !== null &&
           timesLifted(once.action) !== liftedAtTheSending
@@ -279,7 +271,7 @@ export function owned<TData, TVariables = void>(
             : new ApiError(error.status, error.problem, error);
         }
         // A pause holds the action also when its form was left before the answer came.
-        if (once !== undefined && isApiError(error)) {
+        if (isApiError(error)) {
           const refusal = refusalOf(error);
           if (refusal !== null) {
             rememberThePause(once.action, refusal);
@@ -287,9 +279,7 @@ export function owned<TData, TVariables = void>(
         }
         throw error;
       } finally {
-        if (once !== undefined) {
-          answered(once.action, once.number);
-        }
+        answered(once.action, once.number);
       }
       if (theUserHasChanged()) {
         throw new AnswerOfAnEarlierSession();
@@ -350,6 +340,7 @@ export function hearOfEveryLeaving(router: Router): () => void {
   });
   return () => {
     forget();
+    onTheWay = false;
     rememberTheAddresses(null, null);
   };
 }

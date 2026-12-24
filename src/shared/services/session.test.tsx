@@ -3,7 +3,7 @@ import { QueryClient } from '@tanstack/react-query';
 import { act, renderHook, waitFor } from '@testing-library/react';
 import { http, HttpResponse } from 'msw';
 import { MemoryRouter } from 'react-router';
-import { expect, it } from 'vitest';
+import { expect, it, vi } from 'vitest';
 import { newRequests, withRequests } from '../testing/render';
 import { ME_PATH, problem, server, signedInAs, teacher } from '../testing/server';
 import { anAnswerHeldBack } from '../testing/heldAnswer';
@@ -79,6 +79,15 @@ it('asks "who am I" anew after the sign-in, also when no page is waiting for it'
 
   expect(asked).toBe(1);
   await waitFor(() => expect(requests.getQueryData(['me'])).toEqual(teacher));
+});
+
+it('is on no way to the sign-in page when the application has just opened', async () => {
+  vi.resetModules();
+  const opened = await import('./session');
+
+  const { result } = renderHook(() => opened.useSigningOut());
+
+  expect(result.current).toBe(false);
 });
 
 it('is on the way to the sign-in page after the sign-out until the frame says it has arrived, with no message', async () => {

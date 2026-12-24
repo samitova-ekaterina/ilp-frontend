@@ -1,5 +1,6 @@
 import { test as base, expect, type Page } from '@playwright/test';
 import { keepTheAnswers } from './answers.ts';
+import { countThePresses, repeatThePressesLost } from './presses.ts';
 import type {
   CountryResponse,
   FindAllResponse,
@@ -63,8 +64,17 @@ type Fixtures = {
 export const test = base.extend<Fixtures>({
   user: [teacherAndLearner, { option: true }],
   preparedServer: [
-    async ({ page, context, user }, use) => {
+    async ({ page, context, user, browserName }, use, info) => {
       await keepTheAnswers(context);
+      if (browserName === 'firefox') {
+        await countThePresses(context);
+        repeatThePressesLost(page, () => {
+          const type = 'a press lost by Firefox';
+          info.annotations.push({ type, description: page.url() });
+          // The list of a run shows no annotations, and how often it happens is worth seeing.
+          console.log(`${type}: ${info.titlePath.join(' > ')}`);
+        });
+      }
       const unprepared: string[] = [];
       await page.route('**/api/**', (route) => {
         unprepared.push(route.request().url());

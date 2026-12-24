@@ -1,5 +1,4 @@
 import { useMutation } from '@tanstack/react-query';
-import i18n from 'i18next';
 import { chooseLanguage } from '../../../shared/i18n/i18n';
 import type {
   EmailCorrectionRequest,
@@ -127,7 +126,6 @@ const FIELD_OF = {
 async function turnToTheLanguage(language: string | undefined, { owner }: Owner): Promise<void> {
   if (language !== undefined && owner === currentSession()) {
     await chooseLanguage(language);
-    await i18n.loadNamespaces('profile');
   }
 }
 

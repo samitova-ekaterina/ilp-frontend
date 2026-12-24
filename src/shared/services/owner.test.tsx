@@ -61,11 +61,14 @@ function anAction(settings?: { resultKeptAfterAChange?: boolean }, after = () =>
   const view = renderHook(
     () =>
       useMutation({
-        ...owned(async (name: string, asked) => {
-          await request<void>(PATH, { method: 'PATCH', body: JSON.stringify({ name }) }, asked);
-          after();
-          return name;
-        }, settings),
+        ...owned(
+          async (name: string, asked) => {
+            await request<void>(PATH, { method: 'PATCH', body: JSON.stringify({ name }) }, asked);
+            after();
+            return name;
+          },
+          { action: 'name', ...settings },
+        ),
         onSuccess,
       }),
     { wrapper: ({ children }) => withRequests(children, requests) },
@@ -149,7 +152,7 @@ it('keeps the result when the user changes after the request has been sent', asy
             await request<void>(PATH, { method: 'PATCH' }, { ...asked, keptAfterAChange: true });
             return 'kept';
           },
-          { resultKeptAfterAChange: true },
+          { action: 'sign-in', resultKeptAfterAChange: true },
         ),
       ),
     { wrapper: ({ children }) => withRequests(children, requests) },
@@ -192,8 +195,9 @@ it('asks who is signed in before a change when the tab cannot hear the other tab
   const { result } = renderHook(
     () =>
       useMutation(
-        modules.owner.owned((_: void, asked) =>
-          modules.request.request<void>(PATH, { method: 'PATCH' }, asked),
+        modules.owner.owned(
+          (_: void, asked) => modules.request.request<void>(PATH, { method: 'PATCH' }, asked),
+          { action: 'time-zone' },
         ),
       ),
     { wrapper: ({ children }) => withRequests(children, requests) },
@@ -216,8 +220,9 @@ it('does not send the change of the earlier user when the tab finds another user
   const { result } = renderHook(
     () =>
       useMutation(
-        modules.owner.owned((_: void, asked) =>
-          modules.request.request<void>(PATH, { method: 'PATCH' }, asked),
+        modules.owner.owned(
+          (_: void, asked) => modules.request.request<void>(PATH, { method: 'PATCH' }, asked),
+          { action: 'time-zone' },
         ),
       ),
     { wrapper: ({ children }) => withRequests(children, requests) },
@@ -241,8 +246,9 @@ it('sends the change of the user who has just corrected the own address in this 
   const { result } = renderHook(
     () =>
       useMutation(
-        modules.owner.owned((_: void, asked) =>
-          modules.request.request<void>(PATH, { method: 'PATCH' }, asked),
+        modules.owner.owned(
+          (_: void, asked) => modules.request.request<void>(PATH, { method: 'PATCH' }, asked),
+          { action: 'time-zone' },
         ),
       ),
     { wrapper: ({ children }) => withRequests(children, requests) },
@@ -262,8 +268,9 @@ it('asks nothing before an action of a guest, also in a tab that cannot hear the
   const { result } = renderHook(
     () =>
       useMutation(
-        modules.owner.owned((_: void, asked) =>
-          modules.request.request<void>(PATH, { method: 'PATCH' }, asked),
+        modules.owner.owned(
+          (_: void, asked) => modules.request.request<void>(PATH, { method: 'PATCH' }, asked),
+          { action: 'time-zone' },
         ),
       ),
     { wrapper: ({ children }) => withRequests(children, requests) },
@@ -1031,6 +1038,7 @@ function aRouter() {
   const forget = hearOfEveryLeaving(router);
   return {
     router,
+    forget,
     goes: (to: string) => act(() => void router.navigate(to)),
     close: () => {
       forget();
@@ -1388,8 +1396,9 @@ it('asks nothing for a user who has changed while the action waited, in a tab th
   const { result } = renderHook(
     () =>
       useMutation(
-        modules.owner.owned((_: void, asked) =>
-          modules.request.request<void>(PATH, { method: 'PATCH' }, asked),
+        modules.owner.owned(
+          (_: void, asked) => modules.request.request<void>(PATH, { method: 'PATCH' }, asked),
+          { action: 'time-zone' },
         ),
       ),
     { wrapper: ({ children }) => withRequests(children, requests) },
@@ -1406,22 +1415,27 @@ it('asks nothing for a user who has changed while the action waited, in a tab th
   expect(changes.count).toBe(0);
 });
 
-it('leaves a waiting action without a name alone when a page is left', async () => {
+it('leaves a waiting action of another page alone when a page is left', async () => {
   const changes = theServerCountsTheChanges();
   const requests = newRequests();
-  const nameless = renderHook(
-    () => useMutation(owned((_: void, asked) => request<void>(PATH, { method: 'PATCH' }, asked))),
+  const another = renderHook(
+    () =>
+      useMutation(
+        owned((_: void, asked) => request<void>(PATH, { method: 'PATCH' }, asked), {
+          action: 'leaving-a-group',
+        }),
+      ),
     { wrapper: ({ children }) => withRequests(children, requests) },
   );
   const page = aPageWithAnAction(requests);
   onlineManager.setOnline(false);
-  act(() => nameless.result.current.mutate());
-  await waitFor(() => expect(nameless.result.current.isPaused).toBe(true));
+  act(() => another.result.current.mutate());
+  await waitFor(() => expect(another.result.current.isPaused).toBe(true));
 
   page.unmount();
   onlineManager.setOnline(true);
 
-  await waitFor(() => expect(nameless.result.current.isSuccess).toBe(true));
+  await waitFor(() => expect(another.result.current.isSuccess).toBe(true));
   expect(changes.count).toBe(1);
 });
 
@@ -1465,14 +1479,17 @@ function aRefusedAction(settings: { resultKeptAfterAChange?: boolean }, meanwhil
   const view = renderHook(
     () =>
       useMutation({
-        ...owned(async (_: void, asked) => {
-          try {
-            await request<void>(PATH, { method: 'PATCH' }, asked);
-          } catch (error) {
-            meanwhile();
-            throw error;
-          }
-        }, settings),
+        ...owned(
+          async (_: void, asked) => {
+            try {
+              await request<void>(PATH, { method: 'PATCH' }, asked);
+            } catch (error) {
+              meanwhile();
+              throw error;
+            }
+          },
+          { action: 'name', ...settings },
+        ),
         onError,
       }),
     { wrapper: ({ children }) => withRequests(children, requests) },
@@ -1526,8 +1543,9 @@ it('asks who is signed in again before a second try after the token was refused,
   const { result } = renderHook(
     () =>
       useMutation(
-        modules.owner.owned((_: void, asked) =>
-          modules.request.request<void>(PATH, { method: 'PATCH' }, asked),
+        modules.owner.owned(
+          (_: void, asked) => modules.request.request<void>(PATH, { method: 'PATCH' }, asked),
+          { action: 'time-zone' },
         ),
       ),
     { wrapper: ({ children }) => withRequests(children, requests) },
@@ -1712,13 +1730,29 @@ it('keeps the refusal while the user, not arrived yet, chooses one more page', (
   close();
 });
 
-it('knows where the user goes before the page has come, and nothing once the router is not heard', () => {
-  const { goes, close } = aRouter();
+it('knows where the user goes before the page has come, and nothing once the router is not heard', async () => {
+  const { router, goes, forget, close } = aRouter();
   expect([openAddress(), chosenAddress()]).toEqual(['/sign-in', '/sign-in']);
 
   goes('/lessons');
 
   expect([openAddress(), chosenAddress()]).toEqual(['/sign-in', '/lessons']);
-  close();
+  forget();
   expect([openAddress(), chosenAddress()]).toEqual([null, null]);
+  expect(hasLeft('/sign-in')).toBe(false);
+  goes('/today');
+  await waitFor(() => expect(router.state.location.pathname).toBe('/today'));
+  expect([openAddress(), chosenAddress()]).toEqual([null, null]);
+  close();
+});
+
+it('does not compile for an action whose name is left out or is nothing', () => {
+  const run = () => Promise.resolve();
+
+  // @ts-expect-error The settings of an action name it.
+  owned(run, {});
+  // @ts-expect-error A name that is nothing is no name.
+  const { mutationFn } = owned(run, { action: undefined });
+
+  expect(mutationFn).toBeTypeOf('function');
 });

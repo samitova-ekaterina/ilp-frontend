@@ -265,8 +265,10 @@ it('turns the statistics on at once, waits for the server and keeps the saved ch
   expect(row).toHaveAttribute('aria-checked', 'true');
   expect(row).toHaveAttribute('aria-disabled', 'true');
   answer.letItGo();
-  await waitFor(() => expect(row).not.toHaveAttribute('aria-disabled'));
-  expect(row).toHaveAttribute('aria-checked', 'true');
+  await waitFor(() => {
+    expect(row).not.toHaveAttribute('aria-disabled');
+    expect(row).toHaveAttribute('aria-checked', 'true');
+  });
   expect(sent).toEqual({ given: true });
 });
 

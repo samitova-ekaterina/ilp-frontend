@@ -85,7 +85,7 @@ it('names the age of consent of the country sent in the words of a refusal', asy
   ]);
 
   expect(meta?.valuesOfTheTexts?.(FORM, requests)).toEqual({ age: 14 });
-  requests.removeQueries({ queryKey: COUNTRIES_KEY });
+  requests.setQueryData(COUNTRIES_KEY, [{ code: 'XX', name: 'Another', consentAge: 16 }]);
   expect(meta?.valuesOfTheTexts?.(FORM, requests)).toEqual({ age: undefined });
 });
 
@@ -205,6 +205,7 @@ it.each([
   const meta = requests.getMutationCache().getAll()[0]?.meta;
   const told = { ...problem(400, 'common.validation'), ...refused } as ReturnType<typeof problem>;
   expect(meta?.mayBeOnAnotherScreen?.(new ApiError(400, told))).toBe(may);
+  expect(meta?.mayBeOnAnotherScreen?.(new ApiError(400, null))).toBe(false);
 });
 
 it('names no age in the words of a refusal while the countries are not known', async () => {
@@ -237,6 +238,13 @@ describe('the month of birth right before the request goes', () => {
     ['not named by an adult', FORM, COUNTRIES, AFTER, true],
     ['left to the server without the list of countries', MINOR, undefined, AFTER, true],
     ['left to the server for a country not in the list', MINOR, [], AFTER, true],
+    [
+      'offered by the age of consent of the country chosen',
+      { ...MINOR, birthYear: 2012 },
+      [{ code: 'XX', consentAge: 16, name: 'Another' }, ...COUNTRIES],
+      BEFORE,
+      true,
+    ],
   ])('is %s', (_, form, countries, now, expected) => {
     vi.useFakeTimers({ now, toFake: ['Date'] });
 

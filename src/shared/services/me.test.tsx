@@ -127,7 +127,7 @@ it('does not let an answer that was asked before the end of the session bring th
 
   await waitFor(() => expect(requests.isFetching()).toBe(0));
   expect(requests.getQueryData(['me'])).toBeNull();
-  expect(result.current.data).toBeNull();
+  await waitFor(() => expect(result.current.data).toBeNull());
 });
 
 it('neither tells nor asks again when a question that was withdrawn is answered 401 after the user has signed in again', async () => {
@@ -1282,6 +1282,26 @@ it('keeps the message that there is no connection when the user changes while th
 });
 
 describe('a change of the own data in another tab', () => {
+  it('shows a failure of the server when nothing about the user is known yet', async () => {
+    let questions = 0;
+    server.use(
+      http.get(ME_PATH, () => {
+        questions += 1;
+        return new HttpResponse(null, { status: 503 });
+      }),
+    );
+    const requests = newRequests();
+    const { result } = renderHook(() => useMe(), {
+      wrapper: ({ children }) => withRequests(children, requests),
+    });
+
+    await act(() => takeTheChangeOfAnotherTab(requests));
+
+    await waitFor(() => expect(result.current.isError).toBe(true));
+    // The failure is of the question asked after the news, not only of the first one of the page.
+    expect(questions).toBe(2);
+  });
+
   it('is shown here without a new start of the page', async () => {
     server.use(signedInAs({ ...learner, displayName: 'Nina' }));
     const requests = newRequests();

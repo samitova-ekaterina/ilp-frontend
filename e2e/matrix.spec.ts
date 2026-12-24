@@ -2,7 +2,7 @@ import type { Locator, Page } from '@playwright/test';
 import type { MeResponse } from '../src/shared/models/api/index.ts';
 import type { LetterAction, OnceAtATime } from '../src/shared/services/actions.ts';
 import { expect, GUEST, learner, teacherAndLearner, test, withTheToken } from './app.ts';
-import { untilUsed } from './answers.ts';
+import { countTheMessages, everythingHasGone, untilUsed } from './answers.ts';
 import { aLink, bob, type Held, heldBack } from './twoUsers.ts';
 
 // Each action that changes something against each event that may come between its press and its answer.
@@ -402,11 +402,22 @@ function isARow(row: Row | Record<string, Row>): row is Row {
   return typeof row.path === 'string';
 }
 
-const rows = Object.entries(ROWS).flatMap(([action, row]) =>
-  isARow(row)
-    ? [{ name: action, row }]
-    : Object.entries(row).map(([how, one]) => ({ name: `${action} ${how}`, row: one })),
-);
+// An action with an empty group of rows would lose every test in silence: the run stops instead.
+function rowsOf(action: string, row: Row | Record<string, Row>): { name: string; row: Row }[] {
+  if (isARow(row)) {
+    return [{ name: action, row }];
+  }
+  const ways = Object.entries(row);
+  if (ways.length === 0) {
+    throw new Error(`The action "${action}" has no row in the table`);
+  }
+  return ways.map(([how, one]) => ({ name: `${action} ${how}`, row: one }));
+}
+
+const rows = Object.entries(ROWS).flatMap(([action, row]) => rowsOf(action, row));
+
+// The address of the action as the page asks for it, while its answer is held back.
+const pathOf = ({ api }: Row) => new RegExp(`${api.replace('**', '').replace('*', '[^/]+')}$`);
 
 // The server of one row: whose session it is, the answer to the action and what holds it.
 class TheServer {
@@ -485,16 +496,6 @@ class TheServer {
 const network = (page: Page, event: 'offline' | 'online') =>
   page.evaluate((name) => window.dispatchEvent(new Event(name)), event);
 
-// What the page still had to send is sent before these two requests of its own are answered, one after the other.
-async function everythingHasGone(page: Page): Promise<void> {
-  await page.evaluate(async () => {
-    for (let request = 0; request < 2; request += 1) {
-      await fetch('/api/v1/languages').then((answer) => answer.text());
-      await new Promise((resolve) => setTimeout(resolve, 0));
-    }
-  });
-}
-
 // Opened, filled in and, unless the action goes by itself, not pressed yet. A letter is opened from another page,
 // so that the network or the token can be taken away before its action goes.
 async function open(page: Page, server: TheServer, before?: () => Promise<unknown>): Promise<void> {
@@ -568,19 +569,6 @@ async function turnToRussian(page: Page, server: TheServer): Promise<void> {
   await expect(text('Язык сохранён.')(page)).toBeVisible();
 }
 
-// The messages of the other tabs that have reached this one.
-async function countTheMessages(page: Page): Promise<() => Promise<number>> {
-  await page.evaluate(() => {
-    const kept = { messages: 0 };
-    Object.assign(window, { kept });
-    new BroadcastChannel('ilp.user').addEventListener('message', () => {
-      kept.messages += 1;
-    });
-  });
-  return () =>
-    page.evaluate(() => (window as unknown as { kept: { messages: number } }).kept.messages);
-}
-
 test.describe.configure({ mode: 'parallel' });
 
 for (const { name, row } of rows) {
@@ -599,7 +587,7 @@ for (const { name, row } of rows) {
 
         await row.button!(page).dblclick();
         await expect.poll(() => server.sent).toBe(1);
-        await everythingHasGone(page);
+        await everythingHasGone(page, pathOf(row));
 
         expect(server.sent).toBe(1);
       });
@@ -770,7 +758,7 @@ for (const { name, row } of rows) {
           server.heldProfile = profile;
           server.held.letGo();
           await answered;
-          await everythingHasGone(page);
+          await everythingHasGone(page, /\/users\/me$/);
           await expect(row.done(page)).toHaveCount(0);
           profile.letGo();
           await everythingHasGone(page);

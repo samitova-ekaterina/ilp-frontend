@@ -142,7 +142,8 @@ it('says on the page that the list did not come, once, and asks for it again', a
   failing = false;
   await user.click(tryAgain);
 
-  expect(await screen.findByRole('combobox', { name: 'Language' })).toHaveValue('en');
+  const list = await screen.findByRole('combobox', { name: 'Language' });
+  await waitFor(() => expect(list).toHaveValue('en'));
 });
 
 it('closes the list while the choice is being saved', async () => {

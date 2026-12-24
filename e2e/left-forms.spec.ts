@@ -1,5 +1,6 @@
 import type { Page } from '@playwright/test';
 import type { MeResponse } from '../src/shared/models/api/index.ts';
+import { everythingHasGone } from './answers.ts';
 import { expect, GUEST, learner, openWithHistory, test, withTheToken } from './app.ts';
 import { aLink, anna, heldBack, Server, signIn } from './twoUsers.ts';
 
@@ -810,9 +811,7 @@ test.describe('a question window left by Back of the browser', () => {
       await expect(page.getByRole('dialog')).toBeHidden();
       await page.evaluate(() => window.dispatchEvent(new Event('online')));
 
-      await page.evaluate(() => fetch('/api/v1/languages').then(() => undefined));
-      await page.goto('/profile');
-      await expect(heading(page, 'Profile')).toBeVisible();
+      await everythingHasGone(page);
       expect(sent).toBe(0);
     });
   }

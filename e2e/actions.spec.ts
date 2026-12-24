@@ -1,5 +1,6 @@
 import type { Page } from '@playwright/test';
 import type { MeResponse } from '../src/shared/models/api/index.ts';
+import { everythingHasGone } from './answers.ts';
 import { expect, GUEST, learner, teacherAndLearner, test, withTheToken } from './app.ts';
 import { heldBack } from './twoUsers.ts';
 
@@ -219,10 +220,7 @@ test.describe('an action not sent yet', () => {
     await expect(page.getByLabel('New password', { exact: true })).toHaveCount(0);
 
     token.letGo();
-    // The groups are asked after the token has come: a new password would have gone before them.
-    const asked = page.waitForRequest('**/api/v1/learning-links');
-    await page.getByRole('link', { name: /^My groups/ }).click();
-    await asked;
+    await everythingHasGone(page);
 
     expect(sent).toBe(0);
   });
@@ -245,14 +243,7 @@ test.describe('an action not sent yet', () => {
       await expect(page.getByRole('heading', { level: 1, name: 'Forgot password' })).toBeVisible();
 
       token.letGo();
-      // The letter is asked after the token has come: a sign-in would have gone before it.
-      const asked = page.waitForRequest('**/api/v1/password-reset-letters');
-      await page.route('**/api/v1/password-reset-letters', (route) =>
-        route.fulfill({ status: 204 }),
-      );
-      await page.getByLabel('E-mail').fill('anna@example.com');
-      await page.getByRole('button', { name: 'Send link' }).click();
-      await asked;
+      await everythingHasGone(page);
 
       expect(sent).toBe(0);
     });

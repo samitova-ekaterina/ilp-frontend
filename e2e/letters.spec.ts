@@ -1,5 +1,5 @@
 import type { Page } from '@playwright/test';
-import { untilUsed } from './answers.ts';
+import { everythingHasGone, untilUsed } from './answers.ts';
 import { expect, GUEST, learner, test, withTheToken } from './app.ts';
 import { anna, bob, type Held, heldBack, Server } from './twoUsers.ts';
 
@@ -109,14 +109,6 @@ async function makesRequestsWait(page: Page, wait: (typeof WAITS)[number]) {
     isWaiting: () => Promise.resolve(asked),
     end: () => untilUsed(page, TOKEN_SOURCE, token.letGo),
   };
-}
-
-// The network is back, or the token has been used: what the application still had to send has been sent at once,
-// before this later request of the page.
-async function everythingHasGone(page: Page): Promise<void> {
-  await untilUsed(page, TOKEN_SOURCE, () =>
-    page.evaluate(() => fetch('/api/v1/languages').then(() => undefined)),
-  );
 }
 
 test.describe('an entry of the history holds its own link', () => {

@@ -74,7 +74,7 @@ it('puts the question off on Cancel until the user signs in again', async () => 
 
   const dialog = await screen.findByRole('dialog', { name: 'Count how you use ILP?' });
   await user.click(within(dialog).getByRole('button', { name: 'Cancel' }));
-  expect(dialog).not.toHaveAttribute('open');
+  await waitFor(() => expect(dialog).not.toHaveAttribute('open'));
 
   await act(async () => {
     forgetTheUser(requests, { tellThatTheSessionEnded: false });

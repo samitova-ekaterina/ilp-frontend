@@ -11,6 +11,7 @@ import {
   takeTheChangeOfTheLinks,
   useLearningLinks,
 } from './learningLinks';
+import { request } from './request';
 
 const LINKS_PATH = '/api/v1/learning-links';
 
@@ -127,4 +128,26 @@ it('does not keep the first list when it was written before a group was left in 
 
   expect(result.current.data).toEqual([own]);
   expect(asked).toBe(2);
+});
+
+it('leaves the other requests of the page alone when a group was left in another tab', async () => {
+  const other = anAnswerHeldBack();
+  server.use(
+    http.get(LINKS_PATH, () => HttpResponse.json([own])),
+    http.get('/api/v1/languages', async () => {
+      await other.held();
+      return HttpResponse.json(['a language']);
+    }),
+  );
+  const requests = newRequests();
+  const languages = requests.fetchQuery({
+    queryKey: ['languages'],
+    queryFn: () => request('/api/v1/languages'),
+  });
+  await waitFor(() => expect(other.asked()).toBe(1));
+
+  await takeTheChangeOfTheLinks(requests);
+  other.letItGo();
+
+  await expect(languages).resolves.toEqual(['a language']);
 });

@@ -8,6 +8,7 @@ import {
   formOf,
   isAPause,
   isFormOpen,
+  letTheOpenFormsTell,
   rememberThePause,
   useShownRefusal,
 } from './shownRefusal';
@@ -187,6 +188,18 @@ it('takes a pause lifted by the server away from the messages too', () => {
   useToasts.getState().show('errors.unexpected', pause, null, { action: 'sign-in' });
 
   forgetThePauseOf('sign-in');
+
+  expect(useToasts.getState().toasts).toEqual([]);
+});
+
+it('leaves a refusal to the form still open also when the router has named no address', () => {
+  renderHook(() => useShownRefusal('sign-in'));
+  const form = formOf('sign-in')!;
+  useToasts
+    .getState()
+    .show('errors.unexpected', undefined, null, { action: 'sign-in', shownByTheForm: form });
+
+  letTheOpenFormsTell();
 
   expect(useToasts.getState().toasts).toEqual([]);
 });

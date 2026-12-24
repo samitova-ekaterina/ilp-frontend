@@ -1,6 +1,6 @@
 import type { Page } from '@playwright/test';
 import type { LearningLinkResponse, MeResponse } from '../src/shared/models/api/index.ts';
-import { untilUsed } from './answers.ts';
+import { countTheMessages, everythingHasGone, untilUsed } from './answers.ts';
 import { expect, GUEST, learner, teacherAndLearner, test, withTheToken } from './app.ts';
 import { aLink, anna, bob, heldBack, Server, signIn } from './twoUsers.ts';
 
@@ -322,7 +322,7 @@ test.describe('the letter opened on another device', () => {
     await expect(page.getByRole('textbox', { name: 'Name' })).toHaveValue('Anna, not saved yet');
     const next = server.holdTheNextRead();
     await comesBackToTheTab(page);
-    await page.evaluate(() => fetch('/api/v1/languages').then(() => undefined));
+    await everythingHasGone(page);
     expect(server.nextRead).toBe(next);
   });
 });
@@ -345,7 +345,7 @@ test.describe('back at the tab with the e-mail not confirmed', () => {
     await expect.poll(() => server.signedIn).toBe(null);
 
     await comesBackToTheTab(page);
-    await page.evaluate(() => fetch('/api/v1/languages').then(() => undefined));
+    await everythingHasGone(page, /\/sessions\/current$/);
     held.letGo();
 
     await expect(page.getByRole('heading', { level: 1, name: 'Sign in' })).toBeVisible();
@@ -396,7 +396,7 @@ test.describe('back at the tab with the e-mail not confirmed', () => {
     await expect.poll(() => sent).toBe(true);
 
     await comesBackToTheTab(page);
-    await page.evaluate(() => fetch('/api/v1/languages').then(() => undefined));
+    await everythingHasGone(page, /\/users\/me\/email$/);
     await expect(page.getByLabel('New e-mail')).toHaveValue('new@example.com');
     held.letGo();
 
@@ -571,11 +571,12 @@ test.describe('what another tab has made out of date', () => {
     await signIn(page, anna);
     await expect(page.getByText(/^Too many attempts/)).toBeVisible();
     const letter = await anotherTab(page, server);
+    const heard = await countTheMessages(page);
     await letter.goto('/email-confirmation#own');
     await expect(letter.getByText(CONFIRMED)).toBeVisible();
 
-    // What the other tab has told is heard before the answer to this request of the page.
-    await page.evaluate(() => fetch('/api/v1/languages').then(() => undefined));
+    await expect.poll(heard).toBeGreaterThan(0);
+    await everythingHasGone(page);
 
     await expect(page.getByText(/^Too many attempts/)).toBeVisible();
     await expect(page.getByRole('main').getByRole('button', { name: 'Sign in' })).toBeDisabled();
@@ -1078,10 +1079,7 @@ for (const window of WINDOWS) {
         await expect(question).toBeHidden();
         await page.evaluate(() => globalThis.dispatchEvent(new Event('online')));
 
-        // A letter of the same page asked for later would go after it, so by its answer everything has gone.
-        await page.evaluate(() => fetch('/api/v1/languages').then(() => undefined));
-        await page.goto('/profile');
-        await expect(page.getByRole('heading', { level: 1, name: 'Profile' })).toBeVisible();
+        await everythingHasGone(page);
         expect(sent()).toBe(0);
       });
 

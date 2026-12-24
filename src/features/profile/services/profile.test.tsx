@@ -811,9 +811,12 @@ describe('the language of the screen after a change', () => {
       'name',
     );
 
+    localStorage.removeItem('ilp.language');
+
     await act(() => result.current.mutateAsync({ displayName: 'Nina' }));
 
     expect(languageOfTheTexts()).toBe('en');
+    expect(localStorage.getItem('ilp.language')).toBeNull();
   });
 
   it('is not turned for the next user', async () => {
