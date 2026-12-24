@@ -90,8 +90,9 @@ jobs:
       - name: Install the libraries
         run: npm ci
       - name: Run the tests of the scripts of the pipeline
-        run: node --test scripts/summary.test.mjs scripts/mutation.test.mjs scripts/e2e-parts.test.mjs scripts/image.test.mjs
+        run: node --test scripts/summary.test.mjs scripts/mutation.test.mjs scripts/e2e-parts.test.mjs scripts/image.test.mjs scripts/workflow.test.mjs
       - name: Run the component tests and check that the coverage is not below the threshold
+        id: tests
         run: npm run test
       - name: Save the test and coverage reports
         if: always()
@@ -101,6 +102,8 @@ jobs:
           path: reports
       - name: Write the results to the summary of the run
         if: always()
+        env:
+          REPORTED: ${{ steps.tests.outcome }}
         run: node scripts/write-summary.mjs tests >> "$GITHUB_STEP_SUMMARY"
 
   e2e-parts:
@@ -166,6 +169,7 @@ jobs:
           path: reports
           merge-multiple: true
       - name: Join the reports
+        id: join
         run: npx playwright merge-reports --config=playwright.config.ts reports/e2e-blob
       - name: Check that the report holds every test once
         run: |
@@ -188,6 +192,7 @@ jobs:
         if: always()
         env:
           PARTS: ${{ needs.e2e-parts.result }}
+          REPORTED: ${{ steps.join.outcome }}
         run: node scripts/write-summary.mjs e2e >> "$GITHUB_STEP_SUMMARY"
       # Without the report of a failed part the joined one looks complete, so the job must be red.
       - name: Fail when a part is not green
@@ -247,6 +252,7 @@ jobs:
           path: reports/mutation
           merge-multiple: true
       - name: Join the reports and check the threshold
+        id: join
         run: node scripts/join-mutation.mjs
       - name: Save the mutation report
         if: always()
@@ -257,6 +263,8 @@ jobs:
           overwrite: true
       - name: Write the results to the summary of the run
         if: always()
+        env:
+          REPORTED: ${{ steps.join.outcome }}
         run: node scripts/write-summary.mjs mutation >> "$GITHUB_STEP_SUMMARY"
 
   libraries:
@@ -277,6 +285,7 @@ jobs:
         id: licences
         run: npm run libraries:licences
       - name: Check all packages for known vulnerabilities
+        id: audit
         # The full list is saved as a report; only a critical vulnerability fails the run. One question gives both the report and the outcome.
         run: |
           mkdir -p reports/audit
@@ -293,6 +302,7 @@ jobs:
         if: always()
         env:
           LICENCES: ${{ steps.licences.outcome }}
+          REPORTED: ${{ steps.audit.outcome }}
         run: node scripts/write-summary.mjs libraries >> "$GITHUB_STEP_SUMMARY"
 
   image:
@@ -312,10 +322,13 @@ jobs:
         run: node scripts/pull-images.mjs
       - name: Build the image
         id: build
-        run: docker build --tag ilp-frontend:check .
+        # The first stage gets a name too: the check compares the files of the site with those that were built there.
+        run: |
+          docker build --target build --tag ilp-frontend:built .
+          docker build --tag ilp-frontend:check .
       - name: Check the site and the way to the server
         id: check
-        run: node scripts/check-image.mjs ilp-frontend:check
+        run: node scripts/check-image.mjs ilp-frontend:check ilp-frontend:built
       - name: Write the results to the summary of the run
         if: always()
         env:

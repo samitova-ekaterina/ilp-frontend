@@ -1,22 +1,35 @@
 // The rules of the check of the image; scripts/check-image.mjs and scripts/pull-images.mjs use them.
 import { spawnSync } from 'node:child_process';
 import { createHash, randomBytes } from 'node:crypto';
-import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { readFileSync, readdirSync } from 'node:fs';
+import { join, relative } from 'node:path';
+import { REFUSED } from './image-server.mjs';
 
 const SECOND = 'public.ecr.aws/docker/library';
 
 /** The images that a Dockerfile starts from, without the names of its own stages. */
 export function imagesOf(dockerfile) {
-  // Docker leaves the comment lines out first; then an instruction may go on in the next line.
-  const whole = dockerfile.replace(/^[ \t]*#.*$/gm, '').replace(/\\[ \t]*\r?\n\s*/g, ' ');
+  // Docker leaves the comment lines out first; then a line that ends with a backslash goes on in the next one, without a space between them.
+  const whole = dockerfile
+    .replace(/^[ \t]*#.*(?:\r?\n|$)/gm, '')
+    .replace(/\\[ \t]*\r?\n(?:[ \t]*\r?\n)*/g, '');
   const lines = [...whole.matchAll(/^\s*FROM\s+(?:--\S+\s+)*(\S+)(?:\s+AS\s+(\S+))?/gim)];
   const stages = new Set(lines.map(([, , stage]) => stage?.toLowerCase()));
   return [...new Set(lines.map(([, image]) => image))].filter(
     (image) => !stages.has(image.toLowerCase()),
   );
 }
+
+/** Runs docker and says whether the command succeeded; without docker, or when it is stopped, there is no answer to go on with. */
+export const dockerCommand =
+  (run = spawnSync) =>
+  (...args) => {
+    const { status, signal, error } = run('docker', args, { stdio: 'inherit' });
+    if (error || signal) {
+      throw error ?? new Error(`docker ${args[0]} was stopped by ${signal}.`);
+    }
+    return status === 0;
+  };
 
 /** Takes official images from Docker Hub or, after a refusal, from the registry of Amazon, where Docker publishes them too. */
 export function pullImages(images, docker, log = console.log) {
@@ -35,7 +48,9 @@ export function pullImages(images, docker, log = console.log) {
     }
     const copy = `${SECOND}/${image}`;
     if (!docker('pull', '--quiet', copy)) {
-      throw new Error(`Neither Docker Hub nor ${SECOND} gave ${image}; docker says why above.`);
+      throw new Error(
+        `${image} could be taken neither from Docker Hub nor from ${SECOND}; docker says why above.`,
+      );
     }
     if (!docker('tag', copy, image)) {
       throw new Error(`${SECOND} gave ${image}, but docker did not give it its usual name.`);
@@ -47,22 +62,32 @@ export function pullImages(images, docker, log = console.log) {
 /** How long one answer may take, in milliseconds, and the bytes sent to the server: more than a file of 50 megabytes in a form. */
 export const limits = { answer: 10_000, body: 51 * 1024 * 1024 };
 
-/** The whole answer: one that breaks off is a failure. A redirect is an answer of its own and is not followed. */
-async function ask(address, options = {}, time = limits.answer) {
-  const answer = await fetch(address, {
-    redirect: 'manual',
-    signal: AbortSignal.timeout(time),
-    ...options,
-  });
+/** The beginning of an answer: its code and its headers. A redirect is an answer of its own and is not followed. */
+const begin = (address, options = {}, time = limits.answer) =>
+  fetch(address, { redirect: 'manual', signal: AbortSignal.timeout(time), ...options });
+
+/** The whole answer: one that breaks off is a failure, whatever its code was. */
+async function whole(address, answer) {
   const type = answer.headers.get('content-type') ?? '';
+  let body;
+  try {
+    body = Buffer.from(await answer.arrayBuffer());
+  } catch (failure) {
+    throw new Error(`${address} broke off its answer ${answer.status}: ${failure.message}`, {
+      cause: failure,
+    });
+  }
   return {
     status: answer.status,
     headers: answer.headers,
     type,
     kind: type.split(';')[0].trim().toLowerCase(),
-    text: await answer.text(),
+    body,
+    text: body.toString(),
   };
 }
+
+const ask = async (address, options) => whole(address, await begin(address, options));
 
 function expect(right, message) {
   if (!right) {
@@ -77,7 +102,8 @@ const realTime = {
 
 /**
  * Asks until the address answers with this code or the time is over, and gives this first answer back: it is checked like the later
- * ones. Only no answer and the codes that pass by are waited out, any other answer fails at once, so no wrong answer is hidden.
+ * ones. Only no answer and the codes that pass by are waited out. An answer with another code and one that breaks off fail at once,
+ * so no wrong answer is hidden by a later one.
  */
 export async function waitFor(
   address,
@@ -85,95 +111,98 @@ export async function waitFor(
   { seconds = 30, passing = [], pause = 500, options = {}, clock = realTime } = {},
 ) {
   const end = clock.now() + seconds * 1000;
-  const none = 'no answer';
-  let last = none;
+  let last;
+  let lastCode;
   for (;;) {
-    const left = Math.max(1, Math.ceil(end - clock.now()));
+    // No question is begun after the end of the time, also when the pause was longer than it should be.
+    const left = end - clock.now();
+    if (left <= 0) {
+      const seen = lastCode ? `the last answer was ${lastCode}` : last;
+      throw new Error(`${address} did not answer with ${code} in ${seconds} seconds: ${seen}`);
+    }
     let answer;
     try {
-      answer = await ask(address, options, Math.min(limits.answer, left));
+      answer = await begin(address, options, Math.min(limits.answer, Math.ceil(left)));
     } catch (failure) {
-      // A question that the end of the time cuts off says less than the one before it.
-      if (failure.name !== 'TimeoutError' || last === none) {
-        last = `${failure.message} ${failure.cause?.message ?? ''}`.trim();
-      }
+      last = `${failure.message} ${failure.cause?.message ?? ''}`.trim();
     }
-    if (answer && answer.status !== code) {
+    if (answer) {
       expect(
-        passing.includes(answer.status),
+        [code, ...passing].includes(answer.status),
         `${address} answers with ${answer.status} and not with ${code}.`,
       );
-      last = `the last answer was ${answer.status}`;
-    } else if (answer && clock.now() < end) {
-      return answer;
-    }
-    // No question is begun when the time would be over after the pause.
-    if (end - clock.now() <= pause) {
-      throw new Error(`${address} did not answer with ${code} in ${seconds} seconds: ${last}`);
+      const got = await whole(address, answer);
+      if (answer.status === code && clock.now() < end) {
+        return got;
+      }
+      lastCode = answer.status;
     }
     await clock.sleep(pause);
   }
 }
 
-/** A script that Node.js cannot read as a module would not start in a browser either. */
-function isModule(text) {
-  const folder = mkdtempSync(join(tmpdir(), 'image-check-'));
-  try {
-    const file = join(folder, 'script.mjs');
-    writeFileSync(file, text);
-    return spawnSync(process.execPath, ['--check', file], { stdio: 'ignore' }).status === 0;
-  } finally {
-    rmSync(folder, { recursive: true });
+/** The files of a folder by their addresses in the site. */
+export function filesOf(folder) {
+  const files = readdirSync(folder, { recursive: true, withFileTypes: true })
+    .filter((entry) => entry.isFile())
+    .map((entry) => join(entry.parentPath, entry.name));
+  return Object.fromEntries(
+    files.map((file) => [`/${relative(folder, file).replaceAll('\\', '/')}`, readFileSync(file)]),
+  );
+}
+
+const KINDS = {
+  html: ['text/html'],
+  js: ['text/javascript', 'application/javascript'],
+  css: ['text/css'],
+  json: ['application/json'],
+  woff2: ['font/woff2'],
+  svg: ['image/svg+xml'],
+  png: ['image/png'],
+  ico: ['image/x-icon'],
+  txt: ['text/plain'],
+};
+
+/** The first stage lost nothing: its page, its files, and every file of the folder public as it lies in the repository. */
+export function checkBuild(files, sources) {
+  for (const folder of ['/assets/', '/locales/']) {
+    expect(
+      files['/index.html'] && Object.keys(files).some((path) => path.startsWith(folder)),
+      `The build gave no page or nothing in ${folder}.`,
+    );
+  }
+  expect(Object.keys(sources).length > 0, 'No file of the folder public is known.');
+  for (const [path, source] of Object.entries(sources)) {
+    expect(files[path]?.equals(source), `The build lost or changed public${path}.`);
   }
 }
 
-const FILES = {
-  js: ['script', ['text/javascript', 'application/javascript'], (text) => text && isModule(text)],
-  css: ['style file', ['text/css'], (text) => !/^\s*</.test(text) && text.includes('{')],
-};
-
-/** The application opens at every address of a page with its files and its texts, and is not kept by the browser. */
-export async function checkPages(site, texts, ready) {
-  let first;
-  const checkPage = (path, { status, kind, text, headers }) => {
+/**
+ * The site gives every file of the build as it is and with its type, opens the page of the build at every address of a page, and does not
+ * let the browser keep that page. The files come from the first stage of the image, where they were built.
+ */
+export async function checkPages(site, files, ready) {
+  const page = files['/index.html'];
+  const checkFile = (path, right, form, { status, kind, body, text, headers }) => {
+    expect(KINDS[form], `${path}: the check does not know the type of .${form}, see KINDS.`);
     expect(
-      status === 200 && kind === 'text/html' && text.includes('<div id="root">'),
-      `${path} does not open the application: ${status} ${kind} ${text.slice(0, 200)}`,
+      status === 200 && KINDS[form].includes(kind) && body.equals(right),
+      `${path} is not what the build gave: ${status} ${kind} ${text.slice(0, 80)}`,
     );
-    first ??= text;
-    expect(text === first, `${path} opens another page than /.`);
+    // The name of a file of /assets/ changes with its content; anything else is asked for anew.
+    const wanted = path.startsWith('/assets/') ? 'public, max-age=31536000, immutable' : 'no-cache';
     const kept = headers.get('cache-control');
-    expect(kept === 'no-cache', `The browser may keep the page of ${path}: '${kept}'.`);
+    expect(kept === wanted, `How long the browser may keep ${path} is wrong: '${kept}'.`);
   };
+  const checkPage = (path, answer) => checkFile(path, page, 'html', answer);
   if (ready) {
     checkPage('/', ready);
   }
   for (const path of ['/', '/lessons', '/lessons/7?tab=files', '/api']) {
     checkPage(path, await ask(site + path));
   }
-  const start = /<script [^>]*type="module"[^>]*src="(\/assets\/[^"]+\.js)"/.exec(first)?.[1];
-  expect(start, 'The page names no script of the build.');
-  expect(
-    /<link [^>]*rel="stylesheet"[^>]*href="\/assets\/[^"]+\.css"/.test(first),
-    'The page names no style file of the build.',
-  );
-  const named = first.matchAll(/(?:src|href)="(\/assets\/[^"]+\.(js|css))"/g);
-  for (const [, path, form] of named) {
-    const [what, kinds, isRight] = FILES[form];
-    const { status, kind, text } = await ask(site + path);
-    expect(
-      status === 200 && kinds.includes(kind) && isRight(text),
-      `${path} is not a ${what}: ${status} ${kind} ${text.slice(0, 80)}`,
-    );
-    // The first script puts the application into the element of the page.
-    expect(path !== start || text.includes('getElementById'), `${path} starts no application.`);
-  }
-  for (const [path, right] of Object.entries(texts)) {
-    const { status, kind, text } = await ask(site + path);
-    expect(
-      status === 200 && kind === 'application/json' && text === right,
-      `${path} holds other texts than the project: ${status} ${kind} ${text.slice(0, 80)}`,
-    );
+  for (const [path, right] of Object.entries(files)) {
+    checkFile(path, right, path.split('.').at(-1), await ask(site + path));
   }
   const missing = await ask(`${site}/assets/missing.js`);
   expect(missing.status === 404, `A missing file is answered with ${missing.status} and not 404.`);
@@ -184,9 +213,9 @@ const sha256 = (body) => createHash('sha256').update(body).digest('hex');
 const LANGUAGES = '/api/v1/languages';
 const READING = { headers: { Cookie: 'SESSION=one; XSRF-TOKEN=two' } };
 
-function checkAnswer(site, path, options, answer) {
+function checkAnswer(site, path, options, answer, code = 201) {
   expect(
-    answer.status === 201,
+    answer.status === code,
     `The server did not get the request ${path}: ${answer.status} ${answer.text.slice(0, 200)}`,
   );
   expect(answer.type === 'application/json', `The answer came back as '${answer.type}'.`);
@@ -224,18 +253,24 @@ export async function checkRequests(site, ready) {
   if (ready) {
     checkAnswer(site, LANGUAGES, READING, ready);
   }
-  const sending = {
-    method: 'POST',
-    headers: { ...READING.headers, 'X-XSRF-TOKEN': 'two', 'Content-Type': 'application/json' },
-    // More than nginx takes unless it is told otherwise.
-    body: randomBytes(limits.body),
-  };
-  for (const [path, options] of [
+  const token = { ...READING.headers, 'X-XSRF-TOKEN': 'two' };
+  const headers = { ...token, 'Content-Type': 'application/json' };
+  const body = '{"name":"one"}';
+  // Every method that the application uses; the largest body is more than nginx takes unless it is told otherwise.
+  for (const [path, options, code] of [
     [LANGUAGES, READING],
     ['/api/', READING],
-    ['/api/v1/a%2Fb/files?name=%D1%8F&empty=', sending],
+    [
+      '/api/v1/a%2Fb/files?name=%D1%8F&empty=',
+      { method: 'POST', headers, body: randomBytes(limits.body) },
+    ],
+    ['/api/v1/profile', { method: 'PUT', headers, body }],
+    ['/api/v1/profile', { method: 'PATCH', headers, body }],
+    ['/api/v1/session', { method: 'DELETE', headers: token }],
+    // A refusal of the server is an answer too: the application reads from it when to try again.
+    [REFUSED, { method: 'POST', headers, body }, 429],
   ]) {
-    checkAnswer(site, path, options, await ask(site + path, options));
+    checkAnswer(site, path, options, await ask(site + path, options), code);
   }
 }
 
@@ -255,15 +290,18 @@ export async function checkRefusal(site, ready) {
 }
 
 /**
- * Starts the image, first without a server and then with stand-ins, and checks the answers. Only what was made here is stopped, read
+ * Starts the image, first without a server and then with stand-ins, and checks the answers; the files of the site are compared with
+ * those of the image of its first stage. Only what was made here is stopped, read
  * and removed, by the number that Docker gave it: a container of someone else with the same name stays as it is.
  */
 export async function checkImage({
   image,
+  built,
   node,
   script,
   name,
-  texts,
+  readBuilt,
+  sources,
   docker,
   showLogs,
   log,
@@ -277,12 +315,13 @@ export async function checkImage({
     expect(/^[0-9a-f]{64}$/.test(id), `docker ${args[0]} gave no number: '${id}'`);
     return id;
   };
-  const start = (which, ...args) => {
-    const id = numbered(
-      ...['create', '--pull', 'never', '--name', `${name}-${which}`, '--network', network],
-      ...args,
-    );
+  const create = (which, ...args) => {
+    const id = numbered('create', '--pull', 'never', '--name', `${name}-${which}`, ...args);
     containers.push(id);
+    return id;
+  };
+  const start = (which, ...args) => {
+    const id = create(which, '--network', network, ...args);
     docker('start', id);
     return id;
   };
@@ -304,8 +343,10 @@ export async function checkImage({
   let failure;
   try {
     network = numbered('network', 'create', name);
+    const files = readBuilt(create('built', built));
+    checkBuild(files, sources);
     const site = startSite('site');
-    await checkPages(site, texts, await waitFor(`${site}/`, 200));
+    await checkPages(site, files, await waitFor(`${site}/`, 200));
     await checkRefusal(site);
     log('Without the server the pages open and requests to /api/ are refused with 502.');
 
@@ -321,7 +362,7 @@ export async function checkImage({
 
     stop(two);
     await checkRefusal(site, await waitFor(site + LANGUAGES, 502, { passing: [504] }));
-    await checkPages(site, texts);
+    await checkPages(site, files);
     log(
       'After the server has stopped, requests to /api/ are refused again and the pages still open.',
     );

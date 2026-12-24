@@ -12,9 +12,14 @@ const NO_REPORT = 'no report';
 const UNREADABLE = 'report unreadable';
 
 // A job that failed early has no report, and a tool that failed can leave one without numbers.
-// The row says so, and the other rows of the table are still written. A report that is there and cannot be read fails the job.
+// The row says so, and the other rows of the table are still written. A report that is there and cannot be read fails the job, and so
+// does one that is missing though the step that writes it has passed: REPORTED is the outcome of that step.
 function read(file, toText) {
   if (!existsSync(file)) {
+    if (outcome(process.env.REPORTED) === 'passed') {
+      console.error(`${file}: it is missing, though the step that writes it has passed.`);
+      process.exitCode = 1;
+    }
     return NO_REPORT;
   }
   try {

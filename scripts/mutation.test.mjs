@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { after, beforeEach, test } from 'node:test';
@@ -287,6 +287,17 @@ test('the join writes one report and follows the threshold for all the files tog
   assert.match(failed.stdout, /at least 81 % is expected/);
   const joined = JSON.parse(readFileSync(join(folder, 'reports/mutation/mutation.json'), 'utf8'));
   assert.deepEqual(Object.keys(joined.files), ['a.ts', 'b.ts']);
+});
+
+test('a report that cannot be counted is not saved as the whole one', () => {
+  put('stryker.config.json', JSON.stringify({ mutate: ['a.ts'], thresholds: { break: 80 } }));
+  const twice = report({ 'a.ts': ['Killed', 'Killed'] });
+  twice.files['a.ts'].mutants[1].id = twice.files['a.ts'].mutants[0].id;
+  put('reports/mutation/part-1.json', JSON.stringify(twice));
+  const failed = run('join-mutation.mjs');
+  assert.equal(failed.status, 1);
+  assert.match(failed.stderr, /no number of its own/);
+  assert.equal(existsSync(join(folder, 'reports/mutation/mutation.json')), false);
 });
 
 test('the join without any report fails and names the files', () => {

@@ -10,10 +10,11 @@ const reports = (existsSync(folder) ? readdirSync(folder) : [])
   .sort()
   .map((name) => JSON.parse(readFileSync(`${folder}/${name}`, 'utf8')));
 const joined = joinReports(reports, settings);
-writeFileSync(`${folder}/mutation.json`, JSON.stringify(joined));
 
 const least = settings.thresholds.break;
+// A report that cannot be counted is not saved as the whole one.
 const detected = score(joined);
+writeFileSync(`${folder}/mutation.json`, JSON.stringify(joined));
 console.log(
   `The tests noticed ${detected.toFixed(2)} % of the changes; at least ${least} % is expected.`,
 );
