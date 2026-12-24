@@ -2,6 +2,7 @@ import type { OnceAtATime } from '../services/actions';
 import {
   type ActionDone,
   type Correction,
+  LINKS_CHANGED,
   NEW_PASSWORD,
   PROFILE_CHANGED,
   USER_CHANGED,
@@ -17,6 +18,7 @@ export function anotherTab() {
     heard,
     signsInOrOut: () => channel.postMessage(USER_CHANGED),
     setsANewPassword: () => channel.postMessage(NEW_PASSWORD),
+    leavesAGroup: () => channel.postMessage(LINKS_CHANGED),
     changesTheProfile: () => channel.postMessage(PROFILE_CHANGED),
     saves: (done: OnceAtATime) => channel.postMessage({ done } satisfies ActionDone),
     correctsTheAddress: (correction: Correction) => channel.postMessage(correction),

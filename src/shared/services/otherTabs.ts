@@ -15,15 +15,21 @@ export const PROFILE_CHANGED_KEY = 'ilp.profile-changed';
 export const NEW_PASSWORD = 'new-password';
 export const NEW_PASSWORD_KEY = 'ilp.new-password';
 
+// The user has left a group in another tab: the groups are read anew.
+export const LINKS_CHANGED = 'learning-links-changed';
+export const LINKS_CHANGED_KEY = 'ilp.learning-links-changed';
+
 // An action the server has accepted in one tab: the same one still waiting in another tab is out of date.
 export const ACTION_DONE_KEY = 'ilp.action-done';
 
-type Message = typeof USER_CHANGED | typeof PROFILE_CHANGED | typeof NEW_PASSWORD;
+type Message =
+  typeof USER_CHANGED | typeof PROFILE_CHANGED | typeof NEW_PASSWORD | typeof LINKS_CHANGED;
 
 const KEY_OF: Record<Message, string> = {
   [USER_CHANGED]: USER_CHANGED_KEY,
   [PROFILE_CHANGED]: PROFILE_CHANGED_KEY,
   [NEW_PASSWORD]: NEW_PASSWORD_KEY,
+  [LINKS_CHANGED]: LINKS_CHANGED_KEY,
 };
 
 // A correction of the own address in one tab, told to the others: with it they know the new address for the same user.
@@ -154,6 +160,14 @@ export function tellTheNewPassword(): void {
 
 export function listenToTheNewPasswords(heard: () => void): () => void {
   return theWay().hear(NEW_PASSWORD, heard);
+}
+
+export function tellTheChangeOfTheLinks(): void {
+  theWay().tell(LINKS_CHANGED);
+}
+
+export function listenToTheChangesOfTheLinks(heard: () => void): () => void {
+  return theWay().hear(LINKS_CHANGED, heard);
 }
 
 export function tellTheCorrection(correction: Correction): void {

@@ -34,8 +34,9 @@ import {
 import { rememberThePause, useShownRefusal } from '../../../shared/services/shownRefusal';
 import { languageOfTheTexts } from '../../../shared/i18n/i18n';
 import { askOnce, useOnItsWay } from '../../../shared/services/actions';
-import { anotherTab } from '../../../shared/testing/otherTab';
+import { anotherTab, aTurnForTheMessages } from '../../../shared/testing/otherTab';
 import * as otherTabs from '../../../shared/services/otherTabs';
+import { LINKS_CHANGED } from '../../../shared/services/otherTabs';
 import { useToasts } from '../../../shared/services/toasts';
 import { useGiveStatisticsConsent } from '../../../shared/services/statisticsConsent';
 import {
@@ -124,6 +125,50 @@ async function renderTheLeaving() {
   await waitFor(() => expect(view.result.current.links.isSuccess).toBe(true));
   return view;
 }
+
+it.each([
+  ['left', 204, null, [LINKS_CHANGED]],
+  ['left already', 404, problem(404, 'common.not-found'), [LINKS_CHANGED]],
+  ['not left', 409, problem(409, 'common.conflict'), []],
+])('tells the other tabs of a group %s', async (_, status, body, told) => {
+  silenceTheErrorLog();
+  const tab = anotherTab();
+  prepareTheLinks();
+  server.use(
+    http.delete(MEMBERSHIP_PATH, () =>
+      body === null ? new HttpResponse(null, { status }) : HttpResponse.json(body, { status }),
+    ),
+  );
+  const { result } = await renderTheLeaving();
+
+  await act(() => result.current.leave.mutateAsync('g-7').catch(() => undefined));
+  await aTurnForTheMessages();
+
+  expect(tab.heard).toEqual(told);
+  tab.close();
+});
+
+it('tells the other tabs of the group left before the own list is read anew', async () => {
+  const tab = anotherTab();
+  prepareTheLinks();
+  server.use(http.delete(MEMBERSHIP_PATH, () => new HttpResponse(null, { status: 204 })));
+  const { result } = await renderTheLeaving();
+  const list = anAnswerHeldBack();
+  server.use(
+    http.get('/api/v1/learning-links', async () => {
+      await list.held();
+      return HttpResponse.json([]);
+    }),
+  );
+
+  act(() => result.current.leave.mutate('g-7'));
+
+  await waitFor(() => expect(tab.heard).toEqual([LINKS_CHANGED]));
+  expect(result.current.leave.isPending).toBe(true);
+  list.letItGo();
+  await waitFor(() => expect(result.current.leave.isSuccess).toBe(true));
+  tab.close();
+});
 
 it('leaves the group by its id, asks the links anew and says it is done', async () => {
   let left: string | null = null;

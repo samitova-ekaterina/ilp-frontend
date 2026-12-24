@@ -15,6 +15,7 @@ import {
   teacherAndLearner,
 } from '../testing/server';
 import type { MeResponse } from '../models/api';
+import { rolesOf } from '../models/role';
 import { askOnce, endTheLink, numberOf, ofTheLink, useResultOfTheLink } from './actions';
 import type { Correction } from './otherTabs';
 import * as otherTabs from './otherTabs';
@@ -32,13 +33,13 @@ import {
   hasMissedAChange,
   ME_KEY,
   nobodyIsKnown,
-  rolesOf,
   showAtOnce,
   showTheChange,
   takeTheChangeOfAnotherTab,
   useMe,
 } from './me';
 import { AnswerOfAnEarlierSession, currentSession, request, startAnotherSession } from './request';
+import { useCurrentRole } from './currentRole';
 import { useToasts } from './toasts';
 
 function renderMe(requests = newRequests()) {
@@ -1504,4 +1505,67 @@ it('tells the page of a new password that the user is still signed in once an an
   await act(() => askWhoAmIAnew(requests));
 
   expect(result.current?.signedIn).toBe(true);
+});
+
+describe('the section another tab has remembered on the device since', () => {
+  const HERE = { role: 'teacher', section: '/profile' };
+  const THERE = { role: 'learner', section: '/today' };
+
+  function anotherTabHasOpenedToday() {
+    localStorage.setItem('ilp.role', 'learner');
+    localStorage.setItem('ilp.section', '/today');
+  }
+
+  it.each([
+    ['somebody is named where nobody was', null, askWhoAmIAnew],
+    ['nothing was known yet', undefined, askWhoAmIAnew],
+    ['another user is named', teacher, askWhoAmIAnew],
+    ['another user is named by a quiet check', teacher, askWhetherStillSignedIn],
+  ] as const)('is taken when %s', async (_, known, ask) => {
+    server.use(signedInAs(teacherAndLearner));
+    startAnotherSession();
+    const requests = newRequests();
+    requests.setQueryData(ME_KEY, known);
+    useCurrentRole.setState({ role: 'teacher', section: '/profile' });
+    anotherTabHasOpenedToday();
+
+    await ask(requests);
+
+    expect(useCurrentRole.getState()).toMatchObject(THERE);
+  });
+
+  it('is left alone while the same user goes on', async () => {
+    server.use(signedInAs(teacherAndLearner));
+    startAnotherSession();
+    const requests = newRequests();
+    await askWhoAmIAnew(requests);
+    useCurrentRole.setState({ role: 'teacher', section: '/profile' });
+    anotherTabHasOpenedToday();
+
+    await askWhoAmIAnew(requests);
+
+    expect(useCurrentRole.getState()).toMatchObject(HERE);
+  });
+
+  it('is taken at the message of a sign-in there, before the answer names the user', async () => {
+    const late = anAnswerHeldBack();
+    server.use(
+      http.get(ME_PATH, async () => {
+        await late.held();
+        return HttpResponse.json(teacherAndLearner);
+      }),
+    );
+    const requests = newRequests();
+    requests.setQueryData(ME_KEY, null);
+    useCurrentRole.setState({ role: 'learner', section: '/profile' });
+    anotherTabHasOpenedToday();
+    const changed = theUserHasChanged(requests);
+    localStorage.setItem('ilp.role', 'teacher');
+    localStorage.setItem('ilp.section', '/lessons');
+
+    late.letItGo();
+    await changed;
+
+    expect(useCurrentRole.getState()).toMatchObject(THERE);
+  });
 });

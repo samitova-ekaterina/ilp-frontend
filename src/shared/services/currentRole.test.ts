@@ -1,6 +1,13 @@
-import { afterEach, expect, it, vi } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { learner, teacher, teacherAndLearner } from '../testing/server';
-import { currentRoleOf, HOME_OF_ROLE, rememberedOnTheDevice, useCurrentRole } from './currentRole';
+import {
+  currentRoleOf,
+  HOME_OF_ROLE,
+  rememberedOnTheDevice,
+  takeWhatTheDeviceRemembers,
+  useCurrentRole,
+} from './currentRole';
+import { startAnotherSession } from './request';
 
 afterEach(() => {
   vi.restoreAllMocks();
@@ -115,4 +122,99 @@ it('keeps the role chosen here also when another tab has kept another one since'
   useCurrentRole.getState().chooseRole('teacher');
 
   expect(rememberedOnTheDevice().role).toBe('teacher');
+});
+
+describe('what the device remembers, read again', () => {
+  function anotherTabHasOpenedToday() {
+    localStorage.setItem('ilp.role', 'learner');
+    localStorage.setItem('ilp.section', '/today');
+  }
+
+  it('is the pair another tab has kept since', () => {
+    startAnotherSession();
+    useCurrentRole.getState().openSection('teacher', '/profile');
+    anotherTabHasOpenedToday();
+
+    takeWhatTheDeviceRemembers();
+
+    expect(useCurrentRole.getState()).toMatchObject({ role: 'learner', section: '/today' });
+  });
+
+  it('is read once for a session', () => {
+    startAnotherSession();
+    takeWhatTheDeviceRemembers();
+    useCurrentRole.getState().openSection('teacher', '/profile');
+    anotherTabHasOpenedToday();
+
+    takeWhatTheDeviceRemembers();
+    expect(useCurrentRole.getState()).toMatchObject({ role: 'teacher', section: '/profile' });
+
+    startAnotherSession();
+    takeWhatTheDeviceRemembers();
+    expect(useCurrentRole.getState()).toMatchObject({ role: 'learner', section: '/today' });
+  });
+
+  it.each([
+    ['keeps nothing', () => localStorage.clear()],
+    [
+      'refuses to be read',
+      () =>
+        vi.spyOn(Storage.prototype, 'getItem').mockImplementation(() => {
+          throw new Error('The browser keeps nothing.');
+        }),
+    ],
+  ])('leaves the tab its own memory when the device %s', (_, refuse) => {
+    startAnotherSession();
+    useCurrentRole.getState().openSection('learner', '/profile');
+    refuse();
+
+    takeWhatTheDeviceRemembers();
+
+    expect(useCurrentRole.getState()).toMatchObject({ role: 'learner', section: '/profile' });
+  });
+
+  it.each([
+    ['the role', 'ilp.role'],
+    ['the section', 'ilp.section'],
+  ])('is not taken when the full storage has not kept %s of the last choice', (_, full) => {
+    startAnotherSession();
+    useCurrentRole.getState().openSection('teacher', '/lessons');
+    const setItem = Storage.prototype.setItem;
+    const storage = vi.spyOn(Storage.prototype, 'setItem').mockImplementation(function (
+      this: Storage,
+      key,
+      value,
+    ) {
+      if (key === full) {
+        throw new DOMException('The storage is full.', 'QuotaExceededError');
+      }
+      setItem.call(this, key, value);
+    });
+    useCurrentRole.getState().openSection('learner', '/today');
+
+    takeWhatTheDeviceRemembers();
+    expect(useCurrentRole.getState()).toMatchObject({ role: 'learner', section: '/today' });
+
+    storage.mockRestore();
+    useCurrentRole.getState().openSection('learner', '/today');
+    localStorage.setItem('ilp.role', 'teacher');
+    startAnotherSession();
+    takeWhatTheDeviceRemembers();
+    expect(useCurrentRole.getState().role).toBe('teacher');
+  });
+
+  it('is not taken when the full storage has not kept the role chosen by its icon', () => {
+    startAnotherSession();
+    useCurrentRole.getState().chooseRole('teacher');
+    vi.spyOn(Storage.prototype, 'setItem').mockImplementation(() => {
+      throw new DOMException('The storage is full.', 'QuotaExceededError');
+    });
+    useCurrentRole.getState().chooseRole('learner');
+
+    takeWhatTheDeviceRemembers();
+
+    expect(useCurrentRole.getState().role).toBe('learner');
+    vi.restoreAllMocks();
+    useCurrentRole.getState().chooseRole('learner');
+  });
 });

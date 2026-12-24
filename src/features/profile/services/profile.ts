@@ -8,16 +8,17 @@ import type {
   PasswordChangeRequest,
   ProfileChangeRequest,
 } from '../../../shared/models/api';
+import { rolesOf } from '../../../shared/models/role';
 import { LEARNING_LINKS_KEY } from '../../../shared/services/learningLinks';
 import {
   noteTheCorrection,
-  rolesOf,
   showAndTellTheChange,
   showTheChange,
 } from '../../../shared/services/me';
 import {
   canHearTheOtherTabs,
   type Correction,
+  tellTheChangeOfTheLinks,
   tellTheCorrection,
 } from '../../../shared/services/otherTabs';
 import { isLeft, type Owner, owned } from '../../../shared/services/owner';
@@ -85,6 +86,7 @@ export function useLeaveGroup() {
     ...owned(
       async (groupId: string, asked, client) => {
         await leave(groupId, asked);
+        tellTheChangeOfTheLinks();
         // The group left goes from the list at once: a list asked again and failing still has no action for it.
         client.setQueryData<LearningLinkResponse[]>(LEARNING_LINKS_KEY, (links) =>
           links?.map((link) => ({

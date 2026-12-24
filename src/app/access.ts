@@ -1,7 +1,6 @@
 import type { MeResponse } from '../shared/models/api';
-import type { Role } from '../shared/models/role';
+import { type Role, rolesOf } from '../shared/models/role';
 import { currentRoleOf, HOME_OF_ROLE, type RoleMemory } from '../shared/services/currentRole';
-import { rolesOf } from '../shared/services/me';
 import { RETURN_PARAMETER } from '../shared/services/returnAddress';
 import { SIGN_IN_PATH } from '../shared/services/session';
 import { MENU } from './sections';

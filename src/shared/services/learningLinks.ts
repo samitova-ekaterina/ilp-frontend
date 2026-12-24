@@ -1,6 +1,7 @@
-import { useQuery } from '@tanstack/react-query';
+import { type QueryClient, useQuery } from '@tanstack/react-query';
 import type { LearningLinkResponse, OwnLinksResponse } from '../models/api';
-import { rolesOf, useMe } from './me';
+import { rolesOf } from '../models/role';
+import { useMe } from './me';
 import { request } from './request';
 
 export const LEARNING_LINKS_KEY = ['learning-links'];
@@ -20,6 +21,12 @@ export function useLearningLinks() {
     throwOnError: false,
     meta: { failureShownByThePage: true },
   });
+}
+
+// Another tab has left a group. An answer still on its way may have been written before that, so it is withdrawn.
+export async function takeTheChangeOfTheLinks(client: QueryClient): Promise<void> {
+  await client.cancelQueries({ queryKey: LEARNING_LINKS_KEY });
+  await client.invalidateQueries({ queryKey: LEARNING_LINKS_KEY });
 }
 
 export function hasTeacher(links: readonly LearningLinkResponse[]): boolean {

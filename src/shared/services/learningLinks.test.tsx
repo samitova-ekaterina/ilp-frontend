@@ -4,7 +4,13 @@ import { expect, it } from 'vitest';
 import type { LearningLinkResponse, MeResponse } from '../models/api';
 import { newRequests, withRequests } from '../testing/render';
 import { learner, server, signedInAs, teacher, teacherAndLearner } from '../testing/server';
-import { hasTeacher, LEARNING_LINKS_KEY, useLearningLinks } from './learningLinks';
+import { anAnswerHeldBack } from '../testing/heldAnswer';
+import {
+  hasTeacher,
+  LEARNING_LINKS_KEY,
+  takeTheChangeOfTheLinks,
+  useLearningLinks,
+} from './learningLinks';
 
 const LINKS_PATH = '/api/v1/learning-links';
 
@@ -95,4 +101,30 @@ it('reports a failure of the server as a state and does not break the page', asy
   await waitFor(() => expect(result.current.isError).toBe(true));
 
   expect(result.current.error).toMatchObject({ status: 500 });
+});
+
+it('does not keep the first list when it was written before a group was left in another tab', async () => {
+  const before = anAnswerHeldBack();
+  let asked = 0;
+  server.use(
+    http.get(LINKS_PATH, async () => {
+      asked += 1;
+      if (asked > 1) {
+        return HttpResponse.json([own]);
+      }
+      await before.held();
+      return HttpResponse.json([own, withTeacher]);
+    }),
+  );
+  const requests = newRequests();
+  const { result } = renderLinks(learner, requests);
+  await waitFor(() => expect(before.asked()).toBe(1));
+
+  const taken = act(() => takeTheChangeOfTheLinks(requests));
+  await waitFor(() => expect(result.current.data).toEqual([own]));
+  before.letItGo();
+  await taken;
+
+  expect(result.current.data).toEqual([own]);
+  expect(asked).toBe(2);
 });

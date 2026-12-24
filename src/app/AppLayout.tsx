@@ -9,6 +9,7 @@ import { UnderTheHeading } from '../shared/components/PageHeading';
 import { ToastList } from '../shared/components/ToastList';
 import { chooseLanguage } from '../shared/i18n/i18n';
 import { useCurrentRole } from '../shared/services/currentRole';
+import { takeTheChangeOfTheLinks } from '../shared/services/learningLinks';
 import {
   hasMissedAChange,
   noteTheCorrection,
@@ -19,6 +20,7 @@ import {
 } from '../shared/services/me';
 import {
   listenToTheActionsDone,
+  listenToTheChangesOfTheLinks,
   listenToTheChangesOfTheProfile,
   listenToTheCorrections,
   listenToTheNewPasswords,
@@ -63,6 +65,11 @@ export function AppLayout() {
   // The own data changed in another tab: a name, a role, a confirmed address, the answer about the statistics.
   useEffect(
     () => listenToTheChangesOfTheProfile(() => void takeTheChangeOfAnotherTab(client)),
+    [client],
+  );
+  // A group left in another tab goes from the list, its open question and the number of the groups here.
+  useEffect(
+    () => listenToTheChangesOfTheLinks(() => void takeTheChangeOfTheLinks(client)),
     [client],
   );
   // An action done in another tab: the same one still waiting here is not sent over it.

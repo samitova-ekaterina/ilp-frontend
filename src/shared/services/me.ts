@@ -8,9 +8,9 @@ import {
 } from '@tanstack/react-query';
 import { create } from 'zustand';
 import type { MeResponse } from '../models/api';
-import { type Role, ROLES } from '../models/role';
 import { rememberTheAcceptedAction } from './acceptedAction';
 import { isOnItsWay, sayThatTheUserIsStillSignedIn } from './actions';
+import { takeWhatTheDeviceRemembers } from './currentRole';
 import { LANGUAGES_KEY } from './languages';
 import { canHearTheOtherTabs, type Correction, tellTheChangeOfTheProfile } from './otherTabs';
 import {
@@ -142,6 +142,8 @@ function takeTheUser(client: QueryClient, me: MeResponse): void {
     startAnotherSession();
     forgetWhatWasReceivedAndSent(client);
   }
+  // Named for the first time in this session: the user starts from the section opened last on the device.
+  takeWhatTheDeviceRemembers();
 }
 
 type Question = Pick<QueryFunctionContext, 'client' | 'signal'>;
@@ -323,6 +325,7 @@ export async function theUserHasChanged(
 ): Promise<MeResponse | null | undefined> {
   const wasSignedIn = Boolean(client.getQueryData(ME_KEY));
   startAnotherSession();
+  takeWhatTheDeviceRemembers();
   forgetWhatWasReceivedAndSent(client);
   // An open page asks anew itself; the question is asked here only when no page waits for the answer.
   await client.resetQueries({ queryKey: ME_KEY });
@@ -347,8 +350,4 @@ export function nobodyIsKnown(client: QueryClient): boolean {
 // Who has signed in is asked from the server and kept only in the store of requests, never in the browser.
 export function useMe() {
   return useQuery({ ...WHO_AM_I, staleTime: Infinity, throwOnError: false });
-}
-
-export function rolesOf(user: MeResponse): Role[] {
-  return ROLES.filter((role) => user.roles.includes(role));
 }

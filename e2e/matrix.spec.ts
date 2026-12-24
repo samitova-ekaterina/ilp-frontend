@@ -258,6 +258,7 @@ const ROWS: Record<OnceAtATime | LetterAction, Row | Record<string, Row>> = {
     // The group is left already, and the server says so.
     doneInAnotherTab: 'goes',
     done: text('You left the group.'),
+    seenInAnotherTab: (page) => page.getByRole('link', { name: 'My groups 0 groups' }),
   },
   'confirmation-letter': {
     ...onTheProfile,
@@ -400,6 +401,8 @@ class TheServer {
 
   row: Row;
   apply: Row['apply'];
+  // The groups are left by their own requests: once one is accepted, the list has no group.
+  groupLeft = false;
 
   constructor(row: Row) {
     this.row = row;
@@ -422,7 +425,7 @@ class TheServer {
       });
     });
     await page.route('**/api/v1/learning-links', (route) =>
-      route.fulfill({ json: this.user === null ? [] : [aLink(this.user)] }),
+      route.fulfill({ json: this.user === null || this.groupLeft ? [] : [aLink(this.user)] }),
     );
     await page.route('**/api/v1/users/me', async (route) => {
       if (route.request().method() !== 'GET') {
@@ -450,6 +453,8 @@ class TheServer {
       }
       this.sent += 1;
       await this.held?.done;
+      this.groupLeft ||=
+        this.answer.status < 300 && this.row.method === 'DELETE' && /groups/.test(this.row.api);
       if (this.answer.status < 300 && this.apply) {
         this.user = this.apply(this.user);
       }

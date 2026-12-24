@@ -12,6 +12,7 @@ import { askWhoAmIAnew, useMe } from '../shared/services/me';
 import { useChangeProfile } from '../features/profile/services/profile';
 import { ChangedElsewhere } from '../shared/services/refusals';
 import { currentSession } from '../shared/services/request';
+import { useLearningLinks } from '../shared/services/learningLinks';
 import { useSignOut } from '../shared/services/session';
 import { rememberThePause, useShownRefusal } from '../shared/services/shownRefusal';
 import { useToasts } from '../shared/services/toasts';
@@ -20,6 +21,7 @@ import { silenceTheErrorLog } from '../shared/testing/log';
 import { anotherTab, aTurnForTheMessages } from '../shared/testing/otherTab';
 import { newRequests, withRequests } from '../shared/testing/render';
 import {
+  LEARNING_LINKS_PATH,
   ME_PATH,
   nobodySignedIn,
   problem,
@@ -606,6 +608,40 @@ it('takes the pause of the sign-in away after a new password in another tab, not
 
   tab.setsANewPassword();
   await waitFor(() => expect(result.current.waiting).toBe(false));
+  tab.close();
+});
+
+it('reads the groups anew after a group was left in another tab, and not after another change', async () => {
+  const tab = anotherTab();
+  let asked = 0;
+  let askedWho = 0;
+  server.use(
+    http.get(ME_PATH, () => {
+      askedWho += 1;
+      return HttpResponse.json(learner);
+    }),
+    http.get(LEARNING_LINKS_PATH, () => {
+      asked += 1;
+      return HttpResponse.json([]);
+    }),
+  );
+  const requests = newRequests();
+  openTheNameFormOf(requests);
+  await screen.findByRole('textbox', { name: 'Name' });
+  const links = renderHook(() => useLearningLinks(), {
+    wrapper: ({ children }) => withRequests(children, requests),
+  });
+  await waitFor(() => expect(links.result.current.data).toEqual([]));
+
+  tab.changesTheProfile();
+  await act(aTurnForTheMessages);
+  expect(asked).toBe(1);
+  expect(askedWho).toBe(2);
+
+  tab.leavesAGroup();
+  await waitFor(() => expect(asked).toBe(2));
+  await act(aTurnForTheMessages);
+  expect(askedWho).toBe(2);
   tab.close();
 });
 

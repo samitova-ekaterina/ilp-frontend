@@ -11,6 +11,7 @@ import { aTurnForTheMessages, anotherTab } from '../testing/otherTab';
 import { AnswerOfAnEarlierSession, request, startAnotherSession } from './request';
 import { rememberTheAcceptedAction, useAcceptedAction } from './acceptedAction';
 import { useChangesOfTheUser } from './me';
+import { useCurrentRole } from './currentRole';
 import { useToasts } from './toasts';
 import { askOnce, isOnItsWay, useOnItsWay } from './actions';
 import { arrivedAfterTheSignOut, useSignIn, useSignOut, useSigningOut } from './session';
@@ -451,4 +452,31 @@ it('takes away what a guest was refused once the guest has signed in', async () 
   await act(() => result.current.mutateAsync(FORM));
 
   expect(useToasts.getState().toasts).toEqual([]);
+});
+
+it('starts from the section the device keeps at the sign-in, not from the one another tab opens after it', async () => {
+  const who = anAnswerHeldBack();
+  server.use(
+    http.post('/api/v1/sessions', () => new HttpResponse(null, { status: 201 })),
+    http.get(ME_PATH, async () => {
+      await who.held();
+      return HttpResponse.json(teacher);
+    }),
+  );
+  document.cookie = 'XSRF-TOKEN=a-token; Path=/';
+  useCurrentRole.setState({ role: null, section: null });
+  localStorage.setItem('ilp.role', 'learner');
+  localStorage.setItem('ilp.section', '/profile');
+  const { result } = renderHook(() => useSignIn(), {
+    wrapper: ({ children }) => withRequests(children, newRequests()),
+  });
+  act(() => result.current.mutate({ email: 'a@example.com', password: 'a password' }));
+  await waitFor(() => expect(who.asked()).toBe(1));
+
+  localStorage.setItem('ilp.role', 'teacher');
+  localStorage.setItem('ilp.section', '/lessons');
+  who.letItGo();
+  await waitFor(() => expect(result.current.isSuccess).toBe(true));
+
+  expect(useCurrentRole.getState()).toMatchObject({ role: 'learner', section: '/profile' });
 });

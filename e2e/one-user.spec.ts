@@ -822,6 +822,177 @@ test.describe('what another tab has made out of date', () => {
   });
 });
 
+for (const way of WAYS) {
+  test.describe(`the groups in two tabs, through ${way}`, () => {
+    test.use({ user: GUEST });
+
+    test('a group left in one goes from the other with its question and from the number in the profile', async ({
+      page,
+    }) => {
+      if (way !== 'the channel') {
+        await page
+          .context()
+          .addInitScript(() => Reflect.deleteProperty(window, 'BroadcastChannel'));
+      }
+      const server = new OneUser(anna);
+      let groups = [
+        { id: 'morning', name: 'Morning' },
+        { id: 'evening', name: 'Evening' },
+      ];
+      let left = 0;
+      const tabs = [page, await page.context().newPage(), await page.context().newPage()] as const;
+      for (const tab of tabs) {
+        await server.serve(tab);
+        await tab.route('**/api/v1/learning-links', (route) =>
+          route.fulfill({ json: [{ ...aLink(anna), groups }] }),
+        );
+        await tab.route('**/api/v1/groups/*/membership', (route) => {
+          left += 1;
+          groups = groups.filter(({ id }) => !route.request().url().includes(id));
+          return route.fulfill({ status: 204 });
+        });
+      }
+      const [here, there, profile] = tabs;
+      await profile.goto('/profile');
+      await expect(profile.getByRole('link', { name: 'My groups 2 groups' })).toBeVisible();
+      for (const tab of [here, there]) {
+        await tab.goto('/profile/groups');
+        await tab.getByRole('button', { name: 'Leave group' }).first().click();
+        await expect(tab.getByRole('dialog').getByText('Morning')).toBeVisible();
+      }
+
+      await here.getByRole('dialog').getByRole('button', { name: 'Leave', exact: true }).click();
+      await expect(here.getByText('You left the group.')).toBeVisible();
+
+      await expect(there.getByRole('dialog')).toBeHidden();
+      await expect(there.getByText('Morning')).toHaveCount(0);
+      await expect(there.getByText('Evening')).toBeVisible();
+      await expect(there.getByText('You left the group.')).toHaveCount(0);
+      await expect(profile.getByRole('link', { name: 'My groups 1 group' })).toBeVisible();
+      expect(left).toBe(1);
+    });
+  });
+}
+
+test.describe('a new sign-in without a reload', () => {
+  test.use({ user: GUEST });
+  const both = { ...teacherAndLearner, email: 'both@example.com' };
+
+  async function signsOutAndInAgain(page: Page) {
+    await page.getByRole('button', { name: 'Sign out' }).click();
+    await expect(page).toHaveURL(/\/sign-in$/);
+    await signIn(page, both);
+  }
+
+  test('opens the section used last on the device, in another tab too', async ({ page }) => {
+    const server = new OneUser(both);
+    server.accounts = [both];
+    await server.serve(page);
+    await page.goto('/profile');
+    const sections = page.getByRole('navigation', { name: 'Sections' });
+    await expect(sections.getByRole('link', { name: 'Lessons' })).toBeVisible();
+    const other = await anotherTab(page, server);
+    await other.goto('/today');
+    await expect(other.getByRole('heading', { level: 1, name: 'Today' })).toBeVisible();
+    await other.close();
+
+    await signsOutAndInAgain(page);
+
+    await expect(page.getByRole('heading', { level: 1, name: 'Today' })).toBeVisible();
+    await expect(page).toHaveURL(/\/today$/);
+    // The page both roles share has the menu of the role used last.
+    await sections.getByRole('link', { name: 'Profile' }).click();
+    await expect(page.getByRole('heading', { level: 1, name: 'Profile' })).toBeVisible();
+    await expect(sections.getByRole('link', { name: 'Today' })).toBeVisible();
+  });
+
+  test('opens the section used last here, also when another tab comes back to its own page first', async ({
+    page,
+  }) => {
+    const server = new OneUser(both);
+    server.accounts = [both];
+    await server.serve(page);
+    const other = await anotherTab(page, server);
+    await other.goto('/lessons');
+    await expect(other.getByRole('heading', { level: 1, name: 'Lessons' })).toBeVisible();
+    await page.goto('/today');
+    await expect(page.getByRole('heading', { level: 1, name: 'Today' })).toBeVisible();
+    const sections = page.getByRole('navigation', { name: 'Sections' });
+    await sections.getByRole('link', { name: 'Profile' }).click();
+    await page.getByRole('button', { name: 'Sign out' }).click();
+    await expect(page).toHaveURL(/\/sign-in$/);
+    await expect(other).toHaveURL(/\/sign-in/);
+    const who = heldBack();
+    await page.route('**/api/v1/users/me', async (route) => {
+      await who.done;
+      return route.fallback();
+    });
+
+    await signIn(page, both);
+    await expect(other.getByRole('heading', { level: 1, name: 'Lessons' })).toBeVisible();
+    who.letGo();
+
+    await expect(page.getByRole('heading', { level: 1, name: 'Profile' })).toBeVisible();
+    await expect(sections.getByRole('link', { name: 'Today' })).toBeVisible();
+  });
+
+  test('opens the section used last in the tab when the full storage has not kept it', async ({
+    page,
+  }) => {
+    const server = new OneUser(both);
+    server.accounts = [both];
+    await server.serve(page);
+    await page.goto('/lessons');
+    await expect(page.getByRole('heading', { level: 1, name: 'Lessons' })).toBeVisible();
+    await page.evaluate(() => {
+      Storage.prototype.setItem = () => {
+        throw new DOMException('The storage is full.', 'QuotaExceededError');
+      };
+    });
+    await page.getByRole('button', { name: 'Learning' }).click();
+    await expect(page.getByRole('heading', { level: 1, name: 'Today' })).toBeVisible();
+
+    await page
+      .getByRole('navigation', { name: 'Sections' })
+      .getByRole('link', { name: 'Profile' })
+      .click();
+    await signsOutAndInAgain(page);
+
+    await expect(page.getByRole('heading', { level: 1, name: 'Profile' })).toBeVisible();
+    await expect(
+      page.getByRole('navigation', { name: 'Sections' }).getByRole('link', { name: 'Today' }),
+    ).toBeVisible();
+  });
+
+  test('opens the section used last in the tab when the browser keeps nothing', async ({
+    page,
+  }) => {
+    await page.addInitScript(() => {
+      const refuse = () => {
+        throw new DOMException('The storage is closed.', 'SecurityError');
+      };
+      Storage.prototype.getItem = refuse;
+      Storage.prototype.setItem = refuse;
+    });
+    const server = new OneUser(both);
+    server.accounts = [both];
+    await server.serve(page);
+    await page.goto('/today');
+    await expect(page.getByRole('heading', { level: 1, name: 'Today' })).toBeVisible();
+    await page
+      .getByRole('navigation', { name: 'Sections' })
+      .getByRole('link', { name: 'Profile' })
+      .click();
+
+    await signsOutAndInAgain(page);
+
+    await expect(page.getByRole('heading', { level: 1, name: 'Profile' })).toBeVisible();
+    await expect(
+      page.getByRole('navigation', { name: 'Sections' }).getByRole('link', { name: 'Today' }),
+    ).toBeVisible();
+  });
+});
+
 // Cancel of a question window, by its button and by Esc: what has not gone does not go, what has gone is told.
 const WINDOWS = [
   {

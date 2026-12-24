@@ -8,10 +8,12 @@ import {
   tellTheCorrection,
   canHearTheOtherTabs,
   listenToTheChangesOfTheProfile,
+  listenToTheChangesOfTheLinks,
   listenToTheNewPasswords,
   listenToTheOtherTabs,
   PROFILE_CHANGED,
   tellTheChangeOfTheProfile,
+  tellTheChangeOfTheLinks,
   tellTheNewPassword,
   tellTheOtherTabs,
   USER_CHANGED,
@@ -298,6 +300,33 @@ it('tells of a new password through a key of its own where the channel is missin
   withoutTheChannel.tellTheNewPassword();
 
   expect(localStorage.getItem('ilp.new-password')).not.toBeNull();
+  expect(localStorage.getItem('ilp.profile-changed')).toBeNull();
+});
+
+it('tells that the groups have changed and hears of it apart from any other change', async () => {
+  const onLinks = vi.fn();
+  const onChange = vi.fn();
+  const stop = listenToTheChangesOfTheLinks(onLinks);
+  const stopChanges = listenToTheChangesOfTheProfile(onChange);
+  const heard = heardByAnotherTab();
+
+  tellTheChangeOfTheLinks();
+  anotherTab.postMessage('learning-links-changed');
+
+  await expect(heard).resolves.toBe('learning-links-changed');
+  await vi.waitFor(() => expect(onLinks).toHaveBeenCalledOnce());
+  expect(onChange).not.toHaveBeenCalled();
+  stop();
+  stopChanges();
+});
+
+it('tells of the groups through a key of its own where the channel is missing', async () => {
+  vi.stubGlobal('BroadcastChannel', undefined);
+  const withoutTheChannel = await import('./otherTabs');
+
+  withoutTheChannel.tellTheChangeOfTheLinks();
+
+  expect(localStorage.getItem('ilp.learning-links-changed')).not.toBeNull();
   expect(localStorage.getItem('ilp.profile-changed')).toBeNull();
 });
 
