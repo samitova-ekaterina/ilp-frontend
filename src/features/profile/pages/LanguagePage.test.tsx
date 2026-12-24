@@ -4,6 +4,7 @@ import i18n from 'i18next';
 import { http, HttpResponse } from 'msw';
 import { expect, it } from 'vitest';
 import { useToasts } from '../../../shared/services/toasts';
+import { shownMessages } from '../../../shared/testing/messages';
 import { silenceTheErrorLog } from '../../../shared/testing/log';
 import { anAnswerHeldBack } from '../../../shared/testing/heldAnswer';
 import { openPageAt } from '../../../shared/testing/pageAt';
@@ -47,7 +48,7 @@ it('saves the language, turns the screen to it and says so in it', async () => {
   await waitFor(() => expect(router.state.location.pathname).toBe('/profile'));
   expect(sent).toEqual({ interfaceLanguage: 'ru' });
   expect(i18n.resolvedLanguage).toBe('ru');
-  expect(useToasts.getState().toasts).toMatchObject([{ kind: 'done', text: 'Язык сохранён.' }]);
+  expect(shownMessages()).toEqual(['Язык сохранён.']);
 });
 
 it('says a refusal of the server under the list and stays on the screen', async () => {

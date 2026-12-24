@@ -5,7 +5,7 @@ import { createMemoryRouter } from 'react-router';
 import { RouterProvider } from 'react-router/dom';
 import { render } from '@testing-library/react';
 import { expect, it } from 'vitest';
-import { useToasts } from '../../../shared/services/toasts';
+import { shownMessages } from '../../../shared/testing/messages';
 import { anAnswerHeldBack } from '../../../shared/testing/heldAnswer';
 import { silenceTheErrorLog } from '../../../shared/testing/log';
 import { withRequests } from '../../../shared/testing/render';
@@ -99,9 +99,7 @@ it.each([
 
   await waitFor(() => expect(router.state.location.pathname).toBe('/profile'));
   expect(sent).toEqual({ currentPassword: 'the current one', password: NEW_PASSWORD });
-  expect(useToasts.getState().toasts).toMatchObject([
-    { kind: 'done', text: 'Password changed. Other devices are signed out.' },
-  ]);
+  expect(shownMessages()).toEqual(['Password changed. Other devices are signed out.']);
 });
 
 it('asks for the current password and tells the rule of a new one before it sends anything', async () => {
@@ -233,9 +231,7 @@ it.each([
 
     if (outcome === 'changed') {
       await waitFor(() => expect(router.state.location.pathname).toBe('/profile'));
-      expect(useToasts.getState().toasts).toMatchObject([
-        { kind: 'done', text: 'Password changed. Other devices are signed out.' },
-      ]);
+      expect(shownMessages()).toEqual(['Password changed. Other devices are signed out.']);
     } else {
       expect(await screen.findByText('Current password is incorrect')).toBeVisible();
       const current = screen.getByLabelText('Current password');
@@ -306,8 +302,6 @@ it('keeps Cancel closed once the new password has gone, until its answer is told
   expect(screen.getByRole('button', { name: 'Cancel' })).toBeDisabled();
   answer.letItGo();
   await waitFor(() =>
-    expect(useToasts.getState().toasts).toMatchObject([
-      { kind: 'done', text: 'Password changed. Other devices are signed out.' },
-    ]),
+    expect(shownMessages()).toEqual(['Password changed. Other devices are signed out.']),
   );
 });

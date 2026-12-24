@@ -76,11 +76,21 @@ it('says the time to wait in the language of the interface', async () => {
 it('shows a message about a done action in its own region, without a button to close it', () => {
   render(<ToastList />);
 
-  act(() => useToasts.getState().showDone('Link copied'));
+  act(() => useToasts.getState().showDone('emailLine.sent'));
 
-  expect(regions().done).toHaveTextContent(/^Link copied$/);
+  expect(regions().done).toHaveTextContent(/^Letter sent\.$/);
   expect(regions().errors).toBeEmptyDOMElement();
   expect(screen.queryByRole('button')).not.toBeInTheDocument();
+});
+
+it('says a done action in the language of the screen, also when it changes while the message is shown', async () => {
+  render(<ToastList />);
+  act(() => useToasts.getState().showDone('emailLine.sent'));
+  expect(regions().done).toHaveTextContent(/^Letter sent\.$/);
+
+  await act(() => i18n.changeLanguage('ru'));
+
+  expect(regions().done).toHaveTextContent(/^Письмо отправлено\.$/);
 });
 
 describe('with the clock of the test', () => {
@@ -94,7 +104,7 @@ describe('with the clock of the test', () => {
 
   it('takes a message about a done action off the screen after five seconds', () => {
     render(<ToastList />);
-    act(() => useToasts.getState().showDone('Link copied'));
+    act(() => useToasts.getState().showDone('emailLine.sent'));
 
     act(() => vi.advanceTimersByTime(DONE_SHOWN_MS));
 
@@ -135,14 +145,14 @@ it('keeps a message of an action started elsewhere out of the open window, on th
   render(<APageWithAQuestion open />);
   const dialog = screen.getByRole('dialog', { name: 'Start teaching?' });
 
-  act(() => useToasts.getState().showDone('You left the group.'));
+  act(() => useToasts.getState().showDone('emailLine.sent'));
 
   expect(within(dialog).getByRole('status')).toBeEmptyDOMElement();
   expect(
     within(screen.getByRole('region', { name: 'Messages', hidden: true })).getByRole('status', {
       hidden: true,
     }),
-  ).toHaveTextContent('You left the group.');
+  ).toHaveTextContent('Letter sent.');
 });
 
 it('keeps a message of an earlier opening of the same window out of the next opening', () => {
@@ -152,7 +162,7 @@ it('keeps a message of an earlier opening of the same window out of the next ope
   rerender(<APageWithAQuestion open />);
   const dialog = screen.getByRole('dialog', { name: 'Start teaching?' });
 
-  act(() => useToasts.getState().showDone('You left the group.', earlier));
+  act(() => useToasts.getState().showDone('emailLine.sent', earlier));
 
   expect(within(dialog).getByRole('status')).toBeEmptyDOMElement();
 });

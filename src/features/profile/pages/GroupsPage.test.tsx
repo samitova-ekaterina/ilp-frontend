@@ -6,7 +6,7 @@ import { createMemoryRouter } from 'react-router';
 import { RouterProvider } from 'react-router/dom';
 import { expect, it } from 'vitest';
 import type { LearningLinkResponse } from '../../../shared/models/api';
-import { useToasts } from '../../../shared/services/toasts';
+import { shownMessages } from '../../../shared/testing/messages';
 import { anAnswerHeldBack } from '../../../shared/testing/heldAnswer';
 import { silenceTheErrorLog } from '../../../shared/testing/log';
 import { newRequests, withRequests } from '../../../shared/testing/render';
@@ -157,9 +157,7 @@ it('asks before leaving a group, names it and leaves it with the danger button',
   await waitFor(() => expect(screen.queryByText('B1 Evening')).not.toBeInTheDocument());
   expect(dialog).not.toHaveAttribute('open');
   expect(left).toBe('g-1');
-  expect(useToasts.getState().toasts).toMatchObject([
-    { kind: 'done', text: 'You left the group.' },
-  ]);
+  expect(shownMessages()).toEqual(['You left the group.']);
 });
 
 it('takes "not found" as done: the window closes and the group goes from the list', async () => {
@@ -179,9 +177,7 @@ it('takes "not found" as done: the window closes and the group goes from the lis
   await user.click(screen.getByRole('button', { name: 'Leave' }));
 
   expect(await screen.findByText('You are not in any group yet.')).toBeVisible();
-  expect(useToasts.getState().toasts).toMatchObject([
-    { kind: 'done', text: 'You left the group.' },
-  ]);
+  expect(shownMessages()).toEqual(['You left the group.']);
 });
 
 it('keeps the leave button closed with its word of waiting, and Cancel still closes', async () => {
@@ -203,9 +199,7 @@ it('keeps the leave button closed with its word of waiting, and Cancel still clo
 
   expect(screen.getByRole('dialog', { hidden: true })).not.toHaveAttribute('open');
   answer.letItGo();
-  await waitFor(() =>
-    expect(useToasts.getState().toasts).toMatchObject([{ text: 'You left the group.' }]),
-  );
+  await waitFor(() => expect(shownMessages()).toEqual(['You left the group.']));
 });
 
 it('opens no question about another group while one group is being left, until its answer comes', async () => {
@@ -232,9 +226,7 @@ it('opens no question about another group while one group is being left, until i
   expect(screen.getByRole('dialog', { hidden: true })).not.toHaveAttribute('open');
   answer.letItGo();
 
-  await waitFor(() =>
-    expect(useToasts.getState().toasts).toMatchObject([{ text: 'You left the group.' }]),
-  );
+  await waitFor(() => expect(shownMessages()).toEqual(['You left the group.']));
   await waitFor(() => expect(second).toBeEnabled());
   expect(left).toEqual(['g-1']);
 });
@@ -270,9 +262,7 @@ it('sends one leaving for two presses of Leave', async () => {
   await user.dblClick(leave);
   answer.letItGo();
 
-  await waitFor(() =>
-    expect(useToasts.getState().toasts).toMatchObject([{ text: 'You left the group.' }]),
-  );
+  await waitFor(() => expect(shownMessages()).toEqual(['You left the group.']));
   expect(left).toEqual(['g-1']);
 });
 

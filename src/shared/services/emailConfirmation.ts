@@ -1,5 +1,4 @@
 import { useMutation, useQueryClient } from '@tanstack/react-query';
-import { useTranslation } from 'react-i18next';
 import { showAndTellTheChange } from './me';
 import { owned } from './owner';
 import { askOnce, ofTheLink, useOnItsWay } from './actions';
@@ -47,7 +46,6 @@ export function useConfirmEmail() {
 // A new letter goes to a signed-in user whose address is not confirmed; a pause is told by the common handler.
 export function useSendConfirmationLetter() {
   const client = useQueryClient();
-  const { t } = useTranslation();
   return useMutation({
     ...owned(
       (_: void, asked) =>
@@ -60,7 +58,7 @@ export function useSendConfirmationLetter() {
       },
     ),
     onSuccess: (_data, _variables, _result, context) =>
-      useToasts.getState().showDone(t('emailLine.sent'), windowOf(context)),
+      useToasts.getState().showDone('emailLine.sent', windowOf(context)),
     onError: (error) => {
       // Confirmed on another device in the meantime: the line asking for it goes.
       if (isApiError(error) && error.status === CONFLICT) {

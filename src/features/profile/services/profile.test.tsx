@@ -3,6 +3,7 @@ import { act, renderHook, waitFor } from '@testing-library/react';
 import i18n from 'i18next';
 import { http, HttpResponse } from 'msw';
 import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
+import { shownMessages } from '../../../shared/testing/messages';
 import { anAnswerHeldBack } from '../../../shared/testing/heldAnswer';
 import { silenceTheErrorLog } from '../../../shared/testing/log';
 import {
@@ -37,7 +38,6 @@ import { askOnce, useOnItsWay } from '../../../shared/services/actions';
 import { anotherTab, aTurnForTheMessages } from '../../../shared/testing/otherTab';
 import * as otherTabs from '../../../shared/services/otherTabs';
 import { LINKS_CHANGED } from '../../../shared/services/otherTabs';
-import { useToasts } from '../../../shared/services/toasts';
 import { useGiveStatisticsConsent } from '../../../shared/services/statisticsConsent';
 import {
   useChangePassword,
@@ -55,12 +55,6 @@ type Sending = () => { mutateAsync: (value: object) => Promise<void> };
 beforeAll(async () => {
   await i18n.loadNamespaces('profile');
 });
-
-function doneTexts(): string[] {
-  return useToasts
-    .getState()
-    .toasts.flatMap((toast) => (toast.kind === 'done' ? [toast.text] : []));
-}
 
 it.each([
   ['teaching', learner, ['learner', 'teacher'], 'You can teach now.'],
@@ -86,7 +80,7 @@ it.each([
 
     expect(asked).toBe(`/api/v1/users/me/${kind}`);
     expect(requests.getQueryData(['me'])).toEqual({ ...user, roles });
-    expect(doneTexts()).toEqual([done]);
+    expect(shownMessages()).toEqual([done]);
   },
 );
 
@@ -100,7 +94,7 @@ it('says nothing is done when the server refuses the role', async () => {
   await act(() => result.current.mutateAsync().catch(() => undefined));
 
   await waitFor(() => expect(result.current.isError).toBe(true));
-  expect(doneTexts()).toEqual([]);
+  expect(shownMessages()).toEqual([]);
 });
 
 // Counts the lists of links asked after the first one, which the page of the groups shows.
@@ -185,7 +179,7 @@ it('leaves the group by its id, asks the links anew and says it is done', async 
 
   expect(left).toBe('g-7 b');
   expect(asked()).toBe(1);
-  expect(doneTexts()).toEqual(['You left the group.']);
+  expect(shownMessages()).toEqual(['You left the group.']);
 });
 
 it('takes "not found" as done: the user is not in the group any more', async () => {
@@ -201,7 +195,7 @@ it('takes "not found" as done: the user is not in the group any more', async () 
 
   await waitFor(() => expect(result.current.leave.isSuccess).toBe(true));
   expect(asked()).toBe(1);
-  expect(doneTexts()).toEqual(['You left the group.']);
+  expect(shownMessages()).toEqual(['You left the group.']);
 });
 
 it.each([
@@ -224,7 +218,7 @@ it.each([
 
   await waitFor(() => expect(result.current.leave.error).toMatchObject({ status }));
   expect(asked()).toBe(0);
-  expect(doneTexts()).toEqual([]);
+  expect(shownMessages()).toEqual([]);
 });
 
 it.each([
@@ -420,7 +414,7 @@ it('keeps a new role done when "who am I" fails after it', async () => {
 
   await act(() => result.current.mutateAsync());
 
-  expect(doneTexts()).toEqual(['You can teach now.']);
+  expect(shownMessages()).toEqual(['You can teach now.']);
   expect(requests.getQueryState(['me'])?.status).toBe('error');
 });
 
@@ -456,7 +450,7 @@ it('says nothing about a new role when the user has changed while "who am I" was
   held.letItGo();
 
   expect(await started).toBeInstanceOf(AnswerOfAnEarlierSession);
-  expect(doneTexts()).toEqual([]);
+  expect(shownMessages()).toEqual([]);
 });
 
 it('says nothing about a left group when the user has changed while the links were asked', async () => {
@@ -487,7 +481,7 @@ it('says nothing about a left group when the user has changed while the links we
 
   expect(left).toBe(true);
   expect(error).toBeInstanceOf(AnswerOfAnEarlierSession);
-  expect(doneTexts()).toEqual([]);
+  expect(shownMessages()).toEqual([]);
 });
 
 it.each([
@@ -554,7 +548,7 @@ it('asks "who am I" after a refused correction of the e-mail only when the addre
   );
 
   expect(asked).toBe(0);
-  expect(doneTexts()).toEqual([]);
+  expect(shownMessages()).toEqual([]);
 });
 
 it('gives a failure of the correction without a description as it is', async () => {
@@ -571,7 +565,7 @@ it('gives a failure of the correction without a description as it is', async () 
   );
 
   expect(error).toMatchObject({ name: 'ApiError', status: 500, problem: null });
-  expect(doneTexts()).toEqual([]);
+  expect(shownMessages()).toEqual([]);
 });
 
 it.each([

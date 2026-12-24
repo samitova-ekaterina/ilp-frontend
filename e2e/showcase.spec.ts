@@ -479,7 +479,7 @@ test('the showcase has no accessibility errors, also with both messages and a cl
   await page.getByRole('button', { name: 'Show an error' }).click();
   await page.getByRole('button', { name: 'Not parsed' }).hover();
   await expect(page.getByText('Not parsed. Parsing took too long.')).toBeVisible();
-  await expect(page.getByText('Material deleted')).toBeVisible();
+  await expect(page.getByText('Letter sent.')).toBeVisible();
 
   const withStates = await problemsOn(page);
 

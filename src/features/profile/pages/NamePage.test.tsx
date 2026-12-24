@@ -4,7 +4,7 @@ import { http, HttpResponse } from 'msw';
 import { onlineManager } from '@tanstack/react-query';
 import { afterEach, expect, it } from 'vitest';
 import { noteAnActionDone } from '../../../shared/services/owner';
-import { useToasts } from '../../../shared/services/toasts';
+import { shownMessages } from '../../../shared/testing/messages';
 import { anAnswerHeldBack } from '../../../shared/testing/heldAnswer';
 import { silenceTheErrorLog } from '../../../shared/testing/log';
 import { openPageAt } from '../../../shared/testing/pageAt';
@@ -74,7 +74,7 @@ it('saves the name, goes back to the profile and says it is saved', async () => 
   answer.letItGo();
   await waitFor(() => expect(router.state.location.pathname).toBe('/profile'));
   expect(sent).toEqual({ displayName: 'Liza K.' });
-  expect(useToasts.getState().toasts).toMatchObject([{ kind: 'done', text: 'Name saved.' }]);
+  expect(shownMessages()).toEqual(['Name saved.']);
 });
 
 it('puts the refusal of the server about the name under the field', async () => {

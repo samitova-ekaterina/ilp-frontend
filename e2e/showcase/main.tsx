@@ -40,7 +40,7 @@ import { startI18n } from '../../src/shared/i18n/i18n';
 import type { PolicyVersionResponse } from '../../src/shared/models/api';
 import type { Language } from '../../src/shared/models/language';
 import { CURRENT_POLICY_KEY } from '../../src/shared/services/policy';
-import { useToasts } from '../../src/shared/services/toasts';
+import { type DoneMessage, useToasts } from '../../src/shared/services/toasts';
 import '../../src/shared/styles/tokens.css';
 import '../../src/shared/styles/base.css';
 import { SHOWCASE_MARK } from './mark';
@@ -332,7 +332,7 @@ function Showcase() {
         <div className={styles.row}>
           <Button
             variant="secondary"
-            onClick={() => useToasts.getState().showDone('Material deleted')}
+            onClick={() => useToasts.getState().showDone('emailLine.sent')}
           >
             Show a message after an action
           </Button>
@@ -553,7 +553,8 @@ function LongTexts() {
         </Button>
         <Button
           variant="secondary"
-          onClick={() => useToasts.getState().showDone(`${LONG_FILE} deleted`)}
+          // No message has a name of a file yet: the words are longer here than any key gives.
+          onClick={() => useToasts.getState().showDone(`${LONG_FILE} deleted` as DoneMessage)}
         >
           Show a long message
         </Button>

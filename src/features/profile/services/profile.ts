@@ -1,6 +1,5 @@
 import { useMutation } from '@tanstack/react-query';
 import i18n from 'i18next';
-import { useTranslation } from 'react-i18next';
 import { chooseLanguage } from '../../../shared/i18n/i18n';
 import type {
   EmailCorrectionRequest,
@@ -38,7 +37,6 @@ const NOT_FOUND_CODE = 'common.not-found';
 // The texts are of the profile, which its page has loaded before.
 // teaching adds the role of a teacher, learning the role of a learner; neither can be taken back.
 export function useStartRole(kind: 'teaching' | 'learning') {
-  const { t } = useTranslation();
   return useMutation({
     ...owned(
       async (_: void, asked, client) => {
@@ -57,7 +55,7 @@ export function useStartRole(kind: 'teaching' | 'learning') {
       useToasts
         .getState()
         .showDone(
-          t(kind === 'teaching' ? 'profile:teach.done' : 'profile:learn.done'),
+          kind === 'teaching' ? 'profile:teach.done' : 'profile:learn.done',
           windowOf(context),
         ),
   });
@@ -81,7 +79,6 @@ async function leave(groupId: string, asked: Owner): Promise<void> {
 }
 
 export function useLeaveGroup() {
-  const { t } = useTranslation();
   return useMutation({
     ...owned(
       async (groupId: string, asked, client) => {
@@ -99,7 +96,7 @@ export function useLeaveGroup() {
       { action: 'leaving-a-group' },
     ),
     onSuccess: (_data, _variables, _result, context) =>
-      useToasts.getState().showDone(t('profile:groups.left'), windowOf(context)),
+      useToasts.getState().showDone('profile:groups.left', windowOf(context)),
   });
 }
 
@@ -156,7 +153,7 @@ export function useChangeProfile(action: keyof typeof ROW_OF) {
     ),
     // Told also after the form was left; the form open still only leads back to the profile.
     onSuccess: (_data, _variables, _result, context) =>
-      useToasts.getState().showDone(i18n.t(`profile:saved.${row}`), windowOf(context)),
+      useToasts.getState().showDone(`profile:saved.${row}`, windowOf(context)),
     meta: { refusalShownByForm: true, nameOfTheForm: `profile:rows.${row}` },
   });
 }
@@ -207,7 +204,6 @@ async function expectingTheAddress(
 
 // The page of the correction leads back to the profile once the address is confirmed, so the reason goes in a message.
 export function useCorrectEmail() {
-  const { t } = useTranslation();
   return useMutation({
     ...owned(
       async (correction: EmailCorrectionRequest, asked, client) => {
@@ -231,11 +227,11 @@ export function useCorrectEmail() {
       },
     ),
     onSuccess: (_data, _variables, _result, context) =>
-      useToasts.getState().showDone(t('profile:email.saved'), windowOf(context)),
+      useToasts.getState().showDone('profile:email.saved', windowOf(context)),
     onError: (error, _variables, _result, context) => {
       // A form left before the answer has it told with its name by the common handler.
       if (isConfirmedAlready(error) && !isLeft(context)) {
-        useToasts.getState().showDone(t(`refusals.${ALREADY_CONFIRMED}`), windowOf(context));
+        useToasts.getState().showDone(`refusals.${ALREADY_CONFIRMED}`, windowOf(context));
       }
     },
     meta: {
@@ -248,7 +244,6 @@ export function useCorrectEmail() {
 }
 
 export function useChangePassword() {
-  const { t } = useTranslation();
   return useMutation({
     ...owned(
       async (change: PasswordChangeRequest, asked, client) => {
@@ -258,7 +253,7 @@ export function useChangePassword() {
       { action: 'password' },
     ),
     onSuccess: (_data, _variables, _result, context) =>
-      useToasts.getState().showDone(t('profile:password.saved'), windowOf(context)),
+      useToasts.getState().showDone('profile:password.saved', windowOf(context)),
     meta: { refusalShownByForm: true, nameOfTheForm: 'profile:rows.password' },
   });
 }

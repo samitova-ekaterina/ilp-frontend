@@ -823,7 +823,7 @@ it('forgets the messages of the user before when the user changes', async () => 
   server.use(signedInAs(learner));
   const requests = newRequests();
   requests.setQueryData(ME_KEY, teacher);
-  useToasts.getState().showDone('Saved.');
+  useToasts.getState().showDone('profile:saved.name');
 
   await theUserHasChanged(requests);
 
@@ -833,7 +833,7 @@ it('forgets the messages of the user before when the user changes', async () => 
 it('tells the end of the session after the messages before it are forgotten', () => {
   const requests = newRequests();
   requests.setQueryData(ME_KEY, teacher);
-  useToasts.getState().showDone('Saved.');
+  useToasts.getState().showDone('profile:saved.name');
 
   forgetTheUser(requests);
 
@@ -1270,7 +1270,7 @@ it('keeps the message that there is no connection when the user changes while th
   requests.setQueryData(ME_KEY, teacher);
   onlineManager.setOnline(false);
   useToasts.getState().show('errors.network');
-  useToasts.getState().showDone('A done action of the user before.');
+  useToasts.getState().showDone('profile:saved.name');
 
   void theUserHasChanged(requests);
 

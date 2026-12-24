@@ -7,6 +7,7 @@ import { afterEach, describe, expect, it } from 'vitest';
 import { askWhetherStillSignedIn, showTheChange } from '../../../shared/services/me';
 import { NEW_PASSWORD } from '../../../shared/services/otherTabs';
 import { rememberThePause, useShownRefusal } from '../../../shared/services/shownRefusal';
+import { shownMessages } from '../../../shared/testing/messages';
 import { anotherTab } from '../../../shared/testing/otherTab';
 import { hearOfEveryLeaving } from '../../../shared/services/owner';
 import { useToasts } from '../../../shared/services/toasts';
@@ -512,8 +513,7 @@ it.each([
   held.letItGo();
   await waitFor(() => expect(mutation.state.status).toBe('success'));
 
-  const said = useToasts.getState().toasts.map(({ text }) => text);
-  expect(said).toEqual(left ? [i18n.t('auth:forgotPassword.sent')] : []);
+  expect(shownMessages()).toEqual(left ? [i18n.t('auth:forgotPassword.sent')] : []);
 });
 
 it('lifts the pause of the sign-in after a new password, here and in the other tabs', async () => {

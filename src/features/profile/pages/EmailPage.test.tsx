@@ -4,7 +4,7 @@ import { http, HttpResponse } from 'msw';
 import { onlineManager } from '@tanstack/react-query';
 import { afterEach, expect, it } from 'vitest';
 import { noteAnActionDone } from '../../../shared/services/owner';
-import { useToasts } from '../../../shared/services/toasts';
+import { shownMessages } from '../../../shared/testing/messages';
 import { anAnswerHeldBack } from '../../../shared/testing/heldAnswer';
 import { silenceTheErrorLog } from '../../../shared/testing/log';
 import { openPageAt } from '../../../shared/testing/pageAt';
@@ -85,8 +85,8 @@ it('corrects the address, goes back to the profile and says what comes next', as
 
   await waitFor(() => expect(router.state.location.pathname).toBe('/profile'));
   expect(sent).toEqual({ email: 'new@example.com', currentPassword: 'the current one' });
-  expect(useToasts.getState().toasts).toMatchObject([
-    { kind: 'done', text: 'E-mail changed. Confirm it with the link from the new letter.' },
+  expect(shownMessages()).toEqual([
+    'E-mail changed. Confirm it with the link from the new letter.',
   ]);
 });
 
@@ -133,9 +133,7 @@ it('goes back to the profile and tells the reason when the address has been conf
   await fillAndSend();
 
   await waitFor(() => expect(router.state.location.pathname).toBe('/profile'));
-  expect(useToasts.getState().toasts).toMatchObject([
-    { kind: 'done', text: 'Your e-mail is already confirmed.' },
-  ]);
+  expect(shownMessages()).toEqual(['Your e-mail is already confirmed.']);
 });
 
 it('keeps the button closed during a pause of the server', async () => {

@@ -1,6 +1,7 @@
 import { act, renderHook, waitFor } from '@testing-library/react';
 import { http, HttpResponse } from 'msw';
 import { expect, it } from 'vitest';
+import { shownMessages } from '../testing/messages';
 import { silenceTheErrorLog } from '../testing/log';
 import { newRequests, withRequests } from '../testing/render';
 import { afterWaiting, noteEveryActionDoneBut, sentForTheNextUser } from '../testing/waitingAction';
@@ -66,9 +67,7 @@ it('says after a new letter that it was sent', async () => {
 
   await act(() => result.current.mutateAsync());
 
-  await waitFor(() =>
-    expect(useToasts.getState().toasts).toMatchObject([{ kind: 'done', text: 'Letter sent.' }]),
-  );
+  await waitFor(() => expect(shownMessages()).toEqual(['Letter sent.']));
 });
 
 it('asks "who am I" anew when the address was confirmed in the meantime, so the line goes', async () => {

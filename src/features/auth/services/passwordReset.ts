@@ -1,6 +1,5 @@
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { useState } from 'react';
-import { useTranslation } from 'react-i18next';
 import { useNavigate } from 'react-router';
 import type { PasswordResetLetterRequest, PasswordResetRequest } from '../../../shared/models/api';
 import { ofTheLink } from '../../../shared/services/actions';
@@ -22,7 +21,6 @@ const JSON_TYPE = { 'Content-Type': 'application/json' };
 
 // The answer is the same for any address: it does not tell whether an account has it.
 export function useSendPasswordResetLetter() {
-  const { t } = useTranslation();
   return useMutation({
     ...owned(
       (form: PasswordResetLetterRequest, asked) =>
@@ -36,7 +34,7 @@ export function useSendPasswordResetLetter() {
     // The form open still says it under the field of the address.
     onSuccess: (_data, _variables, _result, context) => {
       if (isLeft(context)) {
-        useToasts.getState().showDone(t('auth:forgotPassword.sent'), windowOf(context));
+        useToasts.getState().showDone('auth:forgotPassword.sent', windowOf(context));
       }
     },
     meta: { refusalShownByForm: true, nameOfTheForm: 'auth:forgotPassword.title' },

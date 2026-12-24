@@ -9,7 +9,7 @@ import type { MeResponse } from '../../../shared/models/api';
 import { forgetTheUser } from '../../../shared/services/me';
 import { startAnotherSession } from '../../../shared/services/request';
 import { aNewUserHasSignedIn } from '../../../shared/services/session';
-import { useToasts } from '../../../shared/services/toasts';
+import { shownMessages } from '../../../shared/testing/messages';
 import { anAnswerHeldBack } from '../../../shared/testing/heldAnswer';
 import { silenceTheErrorLog } from '../../../shared/testing/log';
 import { newRequests, withRequests } from '../../../shared/testing/render';
@@ -151,9 +151,7 @@ it('tells a signed-in user why the link does not work and sends a new letter', a
   await user.click(screen.getByRole('button', { name: 'Send again' }));
   expect(await screen.findByRole('button', { name: 'Sending…' })).toBeDisabled();
   answer();
-  await waitFor(() =>
-    expect(useToasts.getState().toasts).toMatchObject([{ kind: 'done', text: 'Letter sent.' }]),
-  );
+  await waitFor(() => expect(shownMessages()).toEqual(['Letter sent.']));
 });
 
 it('tells that a link from no letter does not work', async () => {

@@ -80,7 +80,7 @@ function actionOfAForm(): Promise<unknown> {
 function messages(): string[] {
   return useToasts
     .getState()
-    .toasts.map((toast) => (toast.kind === 'error' ? toast.message : toast.text));
+    .toasts.map((toast) => (toast.kind === 'error' ? toast.message : toast.says));
 }
 
 function theSignedInUser(): unknown {
@@ -601,7 +601,9 @@ describe('a refusal of a form', () => {
     return held;
   }
   const said = () =>
-    useToasts.getState().toasts.map(({ text }) => (typeof text === 'function' ? text() : text));
+    useToasts
+      .getState()
+      .toasts.map((toast) => (toast.kind === 'error' ? toast.text?.() : toast.says));
   const refusedField = () =>
     HttpResponse.json(
       { ...problem(400, 'common.validation'), errors: [{ field: 'displayName', code: 'size' }] },

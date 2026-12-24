@@ -33,6 +33,8 @@ type Row = {
   // server has nothing to lose by it. A guest's action has no data that another tab could change.
   doneInAnotherTab: 'not sent' | 'goes' | 'no data';
   done: (page: Page) => Locator;
+  // The message at the top of the screen in Russian, or nothing for a result shown by the page itself.
+  saidInRussian: string | null;
   refusal: Answer;
   refused: (page: Page) => Locator;
   // The result waits on the page of its own letter; any other is told wherever the user is by then.
@@ -114,6 +116,7 @@ const consent = {
   apply: (user: MeResponse | null) =>
     user && { ...user, statisticsConsent: true, statisticsConsentQuestionPending: false },
   readsTheProfile: true as const,
+  saidInRussian: null,
 };
 const theSwitchIsOn = (page: Page) =>
   page.getByRole('switch', { name: 'Statistics', checked: true, disabled: false });
@@ -140,6 +143,8 @@ const aRole = (kind: 'teaching' | 'learning') => {
     notSentYet: 'taken back',
     apply: (user) => user && { ...user, roles: ['teacher', 'learner'] },
     done: text(kind === 'teaching' ? 'You can teach now.' : 'You can learn now.'),
+    saidInRussian:
+      kind === 'teaching' ? 'Теперь вы можете преподавать.' : 'Теперь вы можете учиться.',
     readsTheProfile: true,
     seenInAnotherTab: (page) => page.getByText(row).and(page.locator(':not(button, button *)')),
   };
@@ -156,6 +161,7 @@ const ROWS: Record<OnceAtATime | LetterAction, Row | Record<string, Row>> = {
     apply: (user) => user && { ...user, displayName: 'Nina' },
     notSentYet: 'goes',
     done: text('Name saved.'),
+    saidInRussian: 'Имя сохранено.',
     refusal: refusedField('displayName', 'size'),
     refused: text('Name: At most 100 characters.'),
     seenInAnotherTab: text('Nina'),
@@ -169,6 +175,7 @@ const ROWS: Record<OnceAtATime | LetterAction, Row | Record<string, Row>> = {
     apply: (user) => user && { ...user, timeZone: 'Europe/Paris' },
     notSentYet: 'goes',
     done: text('Time zone saved.'),
+    saidInRussian: 'Часовой пояс сохранён.',
     refusal: refusedField('timeZone', 'unknown'),
     refused: text('Time zone: Check this field.'),
     seenInAnotherTab: text('Europe/Paris'),
@@ -182,6 +189,8 @@ const ROWS: Record<OnceAtATime | LetterAction, Row | Record<string, Row>> = {
     apply: (user) => user && { ...user, interfaceLanguage: 'ru' },
     notSentYet: 'goes',
     done: text(/^(Язык сохранён|Language saved)\.$/),
+    // It is the change of the language itself.
+    saidInRussian: null,
     refusal: refusedField('interfaceLanguage', 'unknown'),
     refused: text('Language: Check this field.'),
     seenInAnotherTab: heading('Профиль'),
@@ -198,6 +207,7 @@ const ROWS: Record<OnceAtATime | LetterAction, Row | Record<string, Row>> = {
     apply: (user) => user && { ...user, email: 'new@example.com' },
     notSentYet: 'taken back',
     done: text('E-mail changed.'),
+    saidInRussian: 'Почта изменена. Подтвердите её по ссылке из нового письма.',
     refusal: refusedField('currentPassword', 'incorrect'),
     refused: text('E-mail: Current password is incorrect.'),
     seenInAnotherTab: text('new@example.com'),
@@ -215,6 +225,7 @@ const ROWS: Record<OnceAtATime | LetterAction, Row | Record<string, Row>> = {
     // The server compares the current password, and the one typed here is not current any more.
     doneInAnotherTab: 'goes',
     done: text('Password changed. Other devices are signed out.'),
+    saidInRussian: 'Пароль изменён. На других устройствах выполнен выход.',
     refusal: refusedField('currentPassword', 'incorrect'),
     refused: text('Change password: Current password is incorrect.'),
   },
@@ -258,6 +269,7 @@ const ROWS: Record<OnceAtATime | LetterAction, Row | Record<string, Row>> = {
     // The group is left already, and the server says so.
     doneInAnotherTab: 'goes',
     done: text('You left the group.'),
+    saidInRussian: 'Вы вышли из группы.',
     seenInAnotherTab: (page) => page.getByRole('link', { name: 'My groups 0 groups' }),
   },
   'confirmation-letter': {
@@ -267,6 +279,7 @@ const ROWS: Record<OnceAtATime | LetterAction, Row | Record<string, Row>> = {
     // The line under the heading stands on every page: the button is the same one there.
     button: (page) => page.getByRole('button', { name: /^(Send again|Sending…)$/ }).first(),
     done: text('Letter sent.'),
+    saidInRussian: 'Письмо отправлено.',
   },
   'sign-out': {
     ...onTheProfile,
@@ -276,6 +289,7 @@ const ROWS: Record<OnceAtATime | LetterAction, Row | Record<string, Row>> = {
     apply: () => null,
     doneInAnotherTab: 'no data',
     done: heading('Sign in'),
+    saidInRussian: null,
     ofAnyUser: true,
   },
   'sign-in': {
@@ -294,6 +308,7 @@ const ROWS: Record<OnceAtATime | LetterAction, Row | Record<string, Row>> = {
     notSentYet: 'taken back',
     doneInAnotherTab: 'no data',
     done: heading('Today'),
+    saidInRussian: null,
     refusal: { status: 401, json: problem('auth.invalid-credentials') },
     refused: text('Sign in: Incorrect e-mail or password.'),
     readsTheProfile: true,
@@ -322,6 +337,7 @@ const ROWS: Record<OnceAtATime | LetterAction, Row | Record<string, Row>> = {
     notSentYet: 'taken back',
     doneInAnotherTab: 'no data',
     done: heading('Today'),
+    saidInRussian: null,
     refusal: { status: 409, json: problem('user.email-taken') },
     refused: text('Create account: An account with this e-mail already exists.'),
     readsTheProfile: true,
@@ -339,6 +355,7 @@ const ROWS: Record<OnceAtATime | LetterAction, Row | Record<string, Row>> = {
     notSentYet: 'taken back',
     doneInAnotherTab: 'no data',
     done: text('If an account with this e-mail exists'),
+    saidInRussian: 'Если аккаунт с этой почтой есть, письмо со ссылкой уже в пути.',
     refusal: NOT_DONE,
     refused: text('Forgot password: It did not work.'),
   },
@@ -355,6 +372,7 @@ const ROWS: Record<OnceAtATime | LetterAction, Row | Record<string, Row>> = {
     notSentYet: 'taken back',
     doneInAnotherTab: 'no data',
     done: text('Password changed. Sign in with the new password.'),
+    saidInRussian: null,
     refusal: refusedField('password', 'compromised'),
     refused: text('Found among leaked passwords'),
     toldOnItsPage: true,
@@ -371,6 +389,7 @@ const ROWS: Record<OnceAtATime | LetterAction, Row | Record<string, Row>> = {
     notSentYet: 'goes',
     doneInAnotherTab: 'no data',
     done: text('Your e-mail is confirmed.'),
+    saidInRussian: null,
     refusal: { status: 409, json: problem('auth.link-expired') },
     refused: text('The link has expired.'),
     toldOnItsPage: true,
@@ -527,6 +546,28 @@ async function isOnItsWay(page: Page, row: Row): Promise<boolean> {
   );
 }
 
+// The language is changed as a user does it: a guest in the menu, a signed-in user on the screen of the profile.
+async function turnToRussian(page: Page, server: TheServer): Promise<void> {
+  if (server.user === null) {
+    await page.getByRole('button', { name: 'Русский' }).click();
+    await expect(page.locator('html')).toHaveAttribute('lang', 'ru');
+    return;
+  }
+  await page.route('**/api/v1/users/me', (route) => {
+    const change = route.request().method() === 'PATCH' ? route.request().postDataJSON() : null;
+    if (server.user === null || !change?.interfaceLanguage) {
+      return route.fallback();
+    }
+    server.user = { ...server.user, interfaceLanguage: 'ru' };
+    return route.fulfill({ status: 204 });
+  });
+  await inTheMenu('Profile')(page);
+  await theRow(/^Language/)(page);
+  await page.getByLabel('Language').selectOption('ru');
+  await submit(page).click();
+  await expect(text('Язык сохранён.')(page)).toBeVisible();
+}
+
 // The messages of the other tabs that have reached this one.
 async function countTheMessages(page: Page): Promise<() => Promise<number>> {
   await page.evaluate(() => {
@@ -583,6 +624,23 @@ for (const { name, row } of rows) {
         }
         await expect(row[what](page)).toBeVisible();
         expect(server.sent).toBe(1);
+      });
+    }
+
+    const inRussian = row.saidInRussian;
+    if (inRussian !== null) {
+      test('left, and the language changed before the answer: told in the new one', async ({
+        page,
+      }) => {
+        server.held = heldBack();
+        await start(page, server);
+        await expect.poll(() => server.sent).toBe(1);
+        await left(page, row);
+        await turnToRussian(page, server);
+
+        server.held.letGo();
+
+        await expect(page.getByText(inRussian)).toBeVisible();
       });
     }
 
