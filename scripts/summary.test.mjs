@@ -116,6 +116,11 @@ test('a report of tests that is cut, contradicts itself or lacks a number is ref
       replaced(new RegExp(`${name}="\\d" ?`).exec(whole)[0], ''),
     ),
     ...names.map((name) => reportOf([ONE.replace(new RegExp(` ${name}="\\d"`), '')], right)),
+    // A test ended with one of the two, and the other one is counted.
+    ...[
+      ['error', { failures: 1, errors: 0 }],
+      ['failure', { failures: 0, errors: 1 }],
+    ].map(([end, counts]) => reportOf([suite([end], counts)], { tests: 1, skipped: 0, ...counts })),
     // One test that failed and was skipped.
     reportOf(
       [
@@ -142,7 +147,25 @@ test('texts of a report that look like its elements are not counted', () => {
 
 test('a coverage that is no share of a hundred or not the share of its lines is refused', () => {
   const lines = { total: 10, covered: 5, skipped: 0, pct: 50 };
-  assert.equal(lineCoverage({ total: { lines } }), 50);
+  // A file without lines, such as one with types only, changes nothing.
+  const empty = { lines: { total: 0, covered: 0, pct: 100 } };
+  const covering = (all, files = [all]) => ({
+    total: { lines: all },
+    ...Object.fromEntries([...files.map((one) => ({ lines: one })), empty].entries()),
+  });
+  assert.equal(lineCoverage(covering(lines)), 50);
+  const half = { total: 5, covered: 3 };
+  assert.equal(lineCoverage(covering(lines, [half, { total: 5, covered: 2 }])), 50);
+  for (const files of [
+    [],
+    [half],
+    [half, half],
+    [half, { total: 6, covered: 2 }],
+    [half, { total: 5 }],
+    [half, { total: 5, covered: '2' }],
+  ]) {
+    assert.throws(() => lineCoverage(covering(lines, files)), /The coverage is .* its files hold/);
+  }
   const nearly = { total: 20_000, covered: 19_999, pct: 100 };
   for (const wrong of [
     nearly,
@@ -154,10 +177,7 @@ test('a coverage that is no share of a hundred or not the share of its lines is 
     { covered: 20, pct: 200 },
     { total: 0, covered: 0, pct: 100 },
   ]) {
-    assert.throws(
-      () => lineCoverage({ total: { lines: { ...lines, ...wrong } } }),
-      /The coverage is/,
-    );
+    assert.throws(() => lineCoverage(covering({ ...lines, ...wrong })), /The coverage is/);
   }
 });
 
@@ -171,8 +191,9 @@ test('the line coverage is taken from the total of the coverage report, with the
     [2046, 2062, 99.22],
     [7, 7, 100],
   ]) {
-    const file = { lines: { total: 2, covered: 1, pct: 50 } };
-    assert.equal(lineCoverage({ total: { lines: { total, covered, pct } }, 'a.ts': file }), pct);
+    const files = { 'a.ts': { lines: { total: 1, covered: 1 } } };
+    files['b.ts'] = { lines: { total: total - 1, covered: covered - 1 } };
+    assert.equal(lineCoverage({ total: { lines: { total, covered, pct } }, ...files }), pct);
   }
 });
 
@@ -220,12 +241,45 @@ test('a mutant without a known result is not left out of the score', () => {
   assert.deepEqual(countMutants({ files: { a: { mutants: built } } }), { detected: 1, total: 1 });
 });
 
+/** The list of npm: one package for each vulnerability. */
+const listOf = (counts) =>
+  Object.fromEntries(
+    Object.entries(counts)
+      .filter(([severity]) => severity !== 'total')
+      .flatMap(([severity, count]) =>
+        Array.from({ length: Number(count) || 0 }, (_, index) => [
+          `${severity}-${index}`,
+          { severity },
+        ]),
+      ),
+  );
+
+test('a list of the vulnerabilities that is not the one of the numbers is refused', () => {
+  const counts = { info: 1, low: 1, moderate: 2, high: 1, critical: 0, total: 5 };
+  const metadata = { vulnerabilities: counts, dependencies: { total: 9 } };
+  const right = listOf(counts);
+  assert.equal(countVulnerabilities({ metadata, vulnerabilities: right }).info, 1);
+  for (const wrong of [
+    {},
+    { ...right, more: { severity: 'low' } },
+    { ...right, 'high-0': { severity: 'critical' } },
+    { ...right, 'high-0': { severity: 'other' } },
+    { ...right, 'high-0': {} },
+  ]) {
+    assert.throws(
+      () => countVulnerabilities({ metadata, vulnerabilities: wrong }),
+      /not those of the list/,
+    );
+  }
+  assert.throws(() => countVulnerabilities({ metadata }));
+});
+
 test('a report of the libraries without one of its numbers is refused', () => {
   const metadata = {
     vulnerabilities: { info: 0, low: 0, moderate: 0, high: 0, critical: 0, total: 0 },
     dependencies: { total: 5 },
   };
-  assert.equal(countVulnerabilities({ metadata }).packages, 5);
+  assert.equal(countVulnerabilities({ metadata, vulnerabilities: {} }).packages, 5);
   for (const name of ['info', 'low', 'moderate', 'high', 'critical', 'total']) {
     // One vulnerability more than the total, or a total without vulnerabilities.
     const other = { ...metadata.vulnerabilities, [name]: 1 };
@@ -245,8 +299,9 @@ test('a report of the libraries without one of its numbers is refused', () => {
 
 test('the vulnerabilities are read by severity', () => {
   const audit = {
+    vulnerabilities: listOf({ info: 2, low: 1, moderate: 5 }),
     metadata: {
-      vulnerabilities: { info: 0, low: 1, moderate: 5, high: 0, critical: 0, total: 6 },
+      vulnerabilities: { info: 2, low: 1, moderate: 5, high: 0, critical: 0, total: 8 },
       dependencies: { prod: 60, dev: 700, total: 760 },
     },
   };
@@ -256,6 +311,7 @@ test('the vulnerabilities are read by severity', () => {
     high: 0,
     moderate: 5,
     low: 1,
+    info: 2,
   });
 });
 
@@ -319,6 +375,34 @@ test('a report of a failed npm audit leaves the row of the licences in the table
   assert.match(written, /\| Known vulnerabilities \| report unreadable \|/);
 });
 
+test('a value that is named twice makes a report unreadable', (t) => {
+  const folder = mkdtempSync(join(tmpdir(), 'summary-'));
+  t.after(() => rmSync(folder, { recursive: true }));
+  const lines = '{"lines":{"total":10,"covered":0,"covered":10,"pct":100}}';
+  const mutant = '{"id":"1","status":"Survived","status":"Killed"}';
+  const none = '"info":0,"low":0,"moderate":0,"high":0,"critical":1,"critical":0,"total":0';
+  for (const [part, file, text] of [
+    ['tests', 'coverage/coverage-summary.json', `{"total":${lines},"a.ts":${lines}}`],
+    ['mutation', 'mutation/mutation.json', `{"files":{"a.ts":{"mutants":[${mutant}]}}}`],
+    [
+      'libraries',
+      'audit/audit.json',
+      `{"vulnerabilities":{},"metadata":{"vulnerabilities":{${none}},"dependencies":{"total":1}}}`,
+    ],
+  ]) {
+    mkdirSync(join(folder, 'reports', file, '..'), { recursive: true });
+    writeFileSync(join(folder, 'reports', file), text);
+    const { status, stdout, stderr } = spawnSync(process.execPath, [script, part], {
+      cwd: folder,
+      env: { ...process.env, LICENCES: 'failure', REPORTED: 'failure' },
+      encoding: 'utf8',
+    });
+    assert.equal(status, 1, part);
+    assert.match(stdout, /\| report unreadable \|/);
+    assert.match(stderr, /named twice/);
+  }
+});
+
 test('the summary of the image tells the build from the check of its answers', () => {
   const written = execFileSync(process.execPath, [script, 'image'], {
     env: { ...process.env, BUILD: 'success', CHECK: 'failure' },
@@ -343,7 +427,8 @@ test('a cancelled step of the image is told from one that did not start', () => 
 test('a report that is missing fails the job only when the step that writes it has passed', (t) => {
   const folder = mkdtempSync(join(tmpdir(), 'summary-'));
   t.after(() => rmSync(folder, { recursive: true }));
-  const coverage = { total: { lines: { total: 2, covered: 1, pct: 50 } } };
+  const lines = { total: 2, covered: 1, pct: 50 };
+  const coverage = { total: { lines }, 'a.ts': { lines } };
   const files = {
     'reports/tests/junit.xml': reportOf([suite(['passed'])], { tests: 1, failures: 0, errors: 0 }),
     'reports/coverage/coverage-summary.json': JSON.stringify(coverage),
@@ -352,13 +437,16 @@ test('a report that is missing fails the job only when the step that writes it h
   const run = (part, REPORTED) =>
     spawnSync(process.execPath, [script, part], {
       cwd: folder,
-      env: { ...process.env, PARTS: 'success', LICENCES: 'success', REPORTED },
+      env: { ...process.env, PARTS: 'success', LICENCES: REPORTED, REPORTED },
       encoding: 'utf8',
     });
   for (const part of ['tests', 'e2e', 'mutation', 'libraries']) {
     const lost = run(part, 'success');
     assert.equal(lost.status, 1, part);
-    assert.match(lost.stderr, /it is missing, though the step that writes it has passed/);
+    assert.match(
+      lost.stderr,
+      /The steps have passed, but these files are missing or empty: reports\//,
+    );
     assert.match(lost.stdout, /\| no report \|/);
     for (const early of ['failure', 'cancelled', 'skipped', '']) {
       const { status, stdout } = run(part, early);
@@ -381,5 +469,68 @@ test('a report that is missing fails the job only when the step that writes it h
   for (const [file, content] of Object.entries(files)) {
     writeFileSync(join(folder, file), content);
   }
+  writeFileSync(join(folder, 'reports/coverage/index.html'), 'page');
   assert.equal(run('tests', 'success').status, 0);
+});
+
+test('a page or a list to read that is missing or empty fails the job after a success, and is named', (t) => {
+  const folder = mkdtempSync(join(tmpdir(), 'summary-'));
+  t.after(() => rmSync(folder, { recursive: true }));
+  const put = (file, content) => {
+    mkdirSync(join(folder, file, '..'), { recursive: true });
+    writeFileSync(join(folder, file), content);
+  };
+  const lines = { total: 2, covered: 1, pct: 50 };
+  const junit = reportOf([suite(['passed'])], { tests: 1, failures: 0, errors: 0 });
+  put('reports/tests/junit.xml', junit);
+  put('reports/tests/junit-e2e.xml', junit);
+  put(
+    'reports/coverage/coverage-summary.json',
+    JSON.stringify({ total: { lines }, 'a.ts': { lines } }),
+  );
+  put(
+    'reports/mutation/mutation.json',
+    '{"files":{"a.ts":{"mutants":[{"id":"1","status":"Killed"}]}}}',
+  );
+  put('reports/mutation/part-1.json', '{}');
+  put('reports/mutation/part-2.json', '{}');
+  const none = { info: 0, low: 0, moderate: 0, high: 0, critical: 0, total: 0 };
+  put(
+    'reports/audit/audit.json',
+    JSON.stringify({
+      vulnerabilities: {},
+      metadata: { vulnerabilities: none, dependencies: { total: 1 } },
+    }),
+  );
+  const pages = {
+    tests: ['reports/coverage/index.html'],
+    e2e: ['reports/e2e/index.html'],
+    mutation: ['reports/mutation/part-1.html', 'reports/mutation/part-2.html'],
+    libraries: ['reports/licences/licences.csv'],
+  };
+  const run = (part, step) =>
+    spawnSync(process.execPath, [script, part], {
+      cwd: folder,
+      env: { ...process.env, PARTS: 'success', LICENCES: step, REPORTED: step },
+      encoding: 'utf8',
+    });
+  Object.values(pages)
+    .flat()
+    .forEach((page) => put(page, 'text'));
+  for (const [part, files] of Object.entries(pages)) {
+    const right = run(part, 'success');
+    assert.equal(right.status, 0, right.stderr);
+    assert.doesNotMatch(right.stdout, /missing or empty/);
+    for (const file of files) {
+      for (const spoil of [() => rmSync(join(folder, file)), () => put(file, '')]) {
+        spoil();
+        const { status, stdout, stderr } = run(part, 'success');
+        assert.equal(status, 1, file);
+        assert.ok(stdout.includes(`| Reports that are missing or empty | ${file} |`), stdout);
+        assert.ok(stderr.includes(file));
+        assert.equal(run(part, 'failure').status, 0);
+      }
+      put(file, 'text');
+    }
+  }
 });

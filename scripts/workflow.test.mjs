@@ -13,12 +13,14 @@ const commandsOf = (job) =>
 const conditionOf = ({ if: condition }) => condition?.replace(/^\$\{\{\s*(.*?)\s*\}\}$/, '$1');
 
 test('the checks start for develop and main and for every pull request into them, and only read', () => {
-  const branches = ['develop', 'main'];
-  assert.deepEqual(workflow.on, {
-    push: { branches },
-    pull_request: { branches },
-    workflow_dispatch: null,
-  });
+  const { push, pull_request: request, workflow_dispatch: byHand, ...more } = workflow.on;
+  // The order of the names means nothing, and an event without settings is written in two ways.
+  for (const { branches, ...rest } of [push, request]) {
+    assert.deepEqual(branches.toSorted(), ['develop', 'main']);
+    assert.deepEqual(rest, {});
+  }
+  assert.ok('workflow_dispatch' in workflow.on);
+  assert.deepEqual([byHand ?? {}, more], [{}, {}]);
   assert.deepEqual(workflow.permissions, { contents: 'read' });
 });
 
@@ -26,6 +28,32 @@ test('All checks waits for every other job once and runs whatever their outcome 
   assert.deepEqual(last.needs.toSorted(), Object.keys(others).toSorted());
   // A job that is skipped counts as green for the rule of the branch.
   assert.equal(conditionOf(last), 'always()');
+  // The rule of the branches knows the job by its name.
+  const { rules } = JSON.parse(readFileSync('.github/rulesets/green-pipeline.json', 'utf8'));
+  const { parameters } = rules.find(({ type }) => type === 'required_status_checks');
+  assert.deepEqual(
+    parameters.required_status_checks.map(({ context }) => context),
+    [last.name],
+  );
+});
+
+test('every job waits for its own ones, and the parts are six and do not stop each other', () => {
+  const needs = Object.entries(others).map(([name, job]) => [name, [job.needs ?? []].flat()]);
+  assert.deepEqual(Object.fromEntries(needs), {
+    style: [],
+    build: ['style'],
+    tests: ['build'],
+    'e2e-parts': ['build'],
+    e2e: ['e2e-parts'],
+    'mutation-parts': ['build'],
+    mutation: ['mutation-parts'],
+    libraries: ['build'],
+    image: ['build'],
+  });
+  for (const [name, { strategy }] of Object.entries(jobs)) {
+    const divided = { 'fail-fast': false, matrix: { part: [1, 2, 3, 4, 5, 6] } };
+    assert.deepEqual(strategy, name.endsWith('-parts') ? divided : undefined, name);
+  }
 });
 
 test('only the jobs that join parts have a condition, and they run after a failed part too', () => {
@@ -51,7 +79,72 @@ test('a step that fails makes its job red; the steps after it run only to report
         assert.match(step.name, more ? /^Check / : /^(Save|Write) the |^Fail when /);
       }
     }
+    // What tells about a failure runs after a failure too. The site is saved only when it is built.
+    const telling = job.steps.filter(
+      ({ name: title }) => /^(Save|Write) the |^Fail when a part/.test(title) && name !== 'build',
+    );
+    telling.forEach((step) => assert.equal(conditionOf(step), 'always()', step.name));
   }
+  // The checks of the style ask for the outcome of this step.
+  const { steps } = jobs.style;
+  assert.deepEqual(
+    steps.filter(({ id }) => id === 'install').map(({ run }) => run),
+    ['npm ci'],
+  );
+  const checks = steps.filter(({ name }) => name.startsWith('Check the '));
+  assert.deepEqual(
+    checks.map((step) => conditionOf(step) !== undefined),
+    [false, true, true],
+  );
+});
+
+test('every report is saved under its name and taken where it is joined', () => {
+  const using = (action) =>
+    Object.entries(jobs).flatMap(([name, { steps }]) =>
+      steps
+        .filter(({ uses }) => uses?.startsWith(`actions/${action}@`))
+        .map((step) => [name, step.with]),
+    );
+  const part = '${{ matrix.part }}';
+  const paths = (...list) => `${list.join('\n')}\n`;
+  const strict = { 'if-no-files-found': 'error' };
+  assert.deepEqual(using('upload-artifact'), [
+    ['build', { name: 'site', path: 'dist', ...strict }],
+    ['tests', { name: 'test-and-coverage-reports', path: 'reports' }],
+    [
+      'e2e-parts',
+      {
+        name: `end-to-end-part-${part}`,
+        path: paths('reports/e2e-blob', 'reports/e2e-results'),
+        ...strict,
+        overwrite: true,
+      },
+    ],
+    [
+      'e2e',
+      {
+        name: 'end-to-end-report',
+        path: paths(
+          'reports/e2e',
+          'reports/e2e-blob/resources',
+          'reports/e2e-results',
+          'reports/tests/junit-e2e.xml',
+        ),
+        overwrite: true,
+      },
+    ],
+    [
+      'mutation-parts',
+      { name: `mutation-part-${part}`, path: 'reports/mutation', ...strict, overwrite: true },
+    ],
+    ['mutation', { name: 'mutation-report', path: 'reports/mutation', overwrite: true }],
+    ['libraries', { name: 'library-reports', path: paths('reports/licences', 'reports/audit') }],
+  ]);
+  const joined = { 'merge-multiple': true };
+  assert.deepEqual(using('download-artifact'), [
+    ['e2e', { pattern: 'end-to-end-part-*', path: 'reports', ...joined }],
+    ['mutation', { pattern: 'mutation-part-*', path: 'reports/mutation', ...joined }],
+  ]);
 });
 
 test('every job runs exactly its commands', () => {
@@ -78,7 +171,7 @@ test('every job runs exactly its commands', () => {
     tests: [
       ['npm ci'],
       [
-        `node --test ${['summary', 'mutation', 'e2e-parts', 'image', 'workflow'].map((name) => `scripts/${name}.test.mjs`).join(' ')}`,
+        `node --test ${['json', 'summary', 'mutation', 'e2e-parts', 'image', 'workflow'].map((name) => `scripts/${name}.test.mjs`).join(' ')}`,
       ],
       ['npm run test'],
       summary('tests'),
@@ -94,7 +187,7 @@ test('every job runs exactly its commands', () => {
       [
         'npx playwright test --list --reporter=json > reports/e2e-list.json',
         'npx playwright merge-reports --reporter=json reports/e2e-blob > reports/e2e-run.json',
-        'node scripts/check-e2e.mjs reports/e2e-list.json reports/e2e-run.json',
+        'node scripts/check-e2e.mjs reports/e2e-list.json reports/e2e-run.json reports/tests/junit-e2e.xml',
       ],
       summary('e2e'),
       ['test "${{ needs.e2e-parts.result }}" = success'],
@@ -171,12 +264,14 @@ test('the command of All checks is red as soon as one job is not green', { skip:
   const run = (results) => {
     const env = { ...process.env, RESULTS: JSON.stringify(results) };
     // The shell that GitHub takes when a step names none.
-    return spawnSync('bash', ['-e', '-c', step.run], { env }).status;
+    const { status, signal, error } = spawnSync('bash', ['-e', '-c', step.run], { env });
+    assert.deepEqual([signal, error], [null, undefined]);
+    return status;
   };
   assert.equal(run(green), 0);
   for (const name of names) {
     for (const result of ['failure', 'cancelled', 'skipped']) {
-      assert.notEqual(run({ ...green, [name]: { result } }), 0, `${name} ${result}`);
+      assert.equal(run({ ...green, [name]: { result } }), 1, `${name} ${result}`);
     }
   }
 });

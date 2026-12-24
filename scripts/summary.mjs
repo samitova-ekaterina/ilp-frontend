@@ -75,13 +75,14 @@ export function countTests(xml) {
     const counts = countsOf(suite);
     const [tests, failures, errors, skipped] = counts;
     const cases = suite.elements.filter((one) => one.name === 'testcase');
-    const failed = cases.filter((one) => holds(one, 'failure', 'error'));
-    const left = cases.filter((one) => holds(one, 'skipped'));
+    const ended = (...names) => cases.filter((one) => holds(one, ...names)).length;
+    // A test has one outcome, whatever the number of its messages is.
     expect(
       tests === cases.length &&
-        failures + errors === failed.length &&
-        skipped === left.length &&
-        !failed.some((one) => left.includes(one)),
+        failures === ended('failure') &&
+        errors === ended('error') &&
+        skipped === ended('skipped') &&
+        failures + errors + skipped === ended('failure', 'error', 'skipped'),
       'The numbers of a suite are not those of its tests.',
     );
     // Anywhere else a test or its outcome would not be counted.
@@ -101,11 +102,17 @@ export function countTests(xml) {
     'The suites do not make the whole report.',
   );
   const [tests, failures, errors, skipped] = sums;
+  expect(tests > 0, 'There is no test in the report.');
   return { passed: tests - failures - errors - skipped, failed: failures + errors, skipped };
 }
 
-export function lineCoverage(coverage) {
-  const { total, covered, pct } = coverage.total.lines;
+export function lineCoverage({ total: all, ...files }) {
+  const { total, covered, pct } = all.lines;
+  const sumOf = (count) =>
+    Object.values(files).reduce(
+      (sum, { lines }) => sum + (isCount(lines[count]) ? lines[count] : NaN),
+      0,
+    );
   // The report gives two decimals and leaves the rest out: only a whole coverage is 100.
   expect(
     isCount(total) &&
@@ -113,8 +120,10 @@ export function lineCoverage(coverage) {
       total > 0 &&
       covered <= total &&
       typeof pct === 'number' &&
-      pct === Math.floor((1000 * 100 * covered) / total / 10) / 100,
-    `The coverage is '${pct}' with ${covered} of ${total} lines.`,
+      pct === Math.floor((1000 * 100 * covered) / total / 10) / 100 &&
+      total === sumOf('total') &&
+      covered === sumOf('covered'),
+    `The coverage is '${pct}' with ${covered} of ${total} lines, and its files hold ${sumOf('covered')} of ${sumOf('total')}.`,
   );
   return pct;
 }
@@ -124,16 +133,24 @@ const MISSED = ['Survived', 'NoCoverage'];
 // Counted as Stryker counts its score: a mutant that could not be built or run or was ignored is left out.
 const LEFT_OUT = ['Ignored', 'CompileError', 'RuntimeError'];
 
-export function countMutants(report) {
-  const mutants = Object.values(report.files).flatMap((file) => {
-    // One change written twice would count twice and could lift the share over the threshold.
-    const numbers = new Set(file.mutants.map((mutant) => mutant.id));
+/** The mutants of a report by their files. A file without a mutant and a mutant without a number of its own would change the share unseen. */
+export function mutantsOf(report) {
+  const files = Object.entries(report.files);
+  expect(files.length > 0, 'There is no file in the report.');
+  return files.flatMap(([file, { mutants }]) => {
+    expect(Array.isArray(mutants) && mutants.length > 0, `No change was tried in ${file}.`);
+    const numbers = mutants.map((mutant) => mutant.id);
     expect(
-      !numbers.has(undefined) && numbers.size === file.mutants.length,
-      'A mutant has no number of its own.',
+      numbers.every((id) => typeof id === 'string' && id.trim() !== '') &&
+        new Set(numbers).size === numbers.length,
+      `A mutant of ${file} has no number of its own.`,
     );
-    return file.mutants;
+    return mutants;
   });
+}
+
+export function countMutants(report) {
+  const mutants = mutantsOf(report);
   const statuses = mutants.map((mutant) => mutant.status);
   const known = [...DETECTED, ...MISSED, ...LEFT_OUT];
   // Left out without a word, a mutant of another kind would raise the score.
@@ -156,7 +173,16 @@ export function countVulnerabilities(audit) {
     counts.reduce((sum, count) => sum + count, 0) === total,
     'The vulnerabilities do not make their total.',
   );
-  return { packages, critical, high, moderate, low };
+  // The list below the numbers holds every vulnerable package with its severity.
+  const listed = Object.values(audit.vulnerabilities).map(({ severity }) => severity);
+  expect(
+    listed.length === total &&
+      Object.entries({ info, low, moderate, high, critical }).every(
+        ([name, count]) => listed.filter((severity) => severity === name).length === count,
+      ),
+    'The vulnerabilities are not those of the list.',
+  );
+  return { packages, critical, high, moderate, low, info };
 }
 
 // The words GitHub uses for the outcome of a step, turned into the words of the summary. A step that did not start has none.

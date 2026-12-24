@@ -5,7 +5,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
-import { countEach, unlike } from './e2e-parts.mjs';
+import { countEach, countOutcomes, unlike } from './e2e-parts.mjs';
 
 // A report as Playwright writes it: the first suite is the file, the suites inside are the groups of tests.
 const spec = (title, ...projects) => ({
@@ -104,10 +104,20 @@ test('the script tells the number of the tests, and fails on a lost test and on 
   const folder = mkdtempSync(join(tmpdir(), 'e2e-'));
   t.after(() => rmSync(folder, { recursive: true }));
   const script = fileURLToPath(new URL('./check-e2e.mjs', import.meta.url));
-  const run = (list, result) => {
-    writeFileSync(join(folder, 'list.json'), JSON.stringify(list));
-    writeFileSync(join(folder, 'run.json'), JSON.stringify(result));
-    return spawnSync(process.execPath, [script, 'list.json', 'run.json'], {
+  const junitOf = (tests, failures = 0, skipped = 0) => {
+    const cases = Array.from({ length: tests }, (_, index) => {
+      const end = index < failures ? '<failure/>' : index < failures + skipped ? '<skipped/>' : '';
+      return `<testcase name="a">${end}</testcase>`;
+    });
+    const counts = `tests="${tests}" failures="${failures}" errors="0" skipped="${skipped}"`;
+    return `<testsuites ${counts}><testsuite name="a" ${counts}>${cases.join('')}</testsuite></testsuites>`;
+  };
+  const run = (list, result, junit = junitOf(6)) => {
+    const text = (value) => (typeof value === 'string' ? value : JSON.stringify(value));
+    writeFileSync(join(folder, 'list.json'), text(list));
+    writeFileSync(join(folder, 'run.json'), text(result));
+    writeFileSync(join(folder, 'junit.xml'), junit);
+    return spawnSync(process.execPath, [script, 'list.json', 'run.json', 'junit.xml'], {
       cwd: folder,
       encoding: 'utf8',
     });
@@ -122,4 +132,25 @@ test('the script tells the number of the tests, and fails on a lost test and on 
   const empty = run({ suites: [] }, { suites: [] });
   assert.equal(empty.status, 1);
   assert.match(empty.stderr, /The list of the end-to-end tests is empty/);
+  // The summary is made from the JUnit report, so it must tell the same as the list of the tests.
+  for (const junit of [junitOf(5), junitOf(7), junitOf(6, 1), junitOf(6, 0, 1)]) {
+    const other = run(whole, whole, junit);
+    assert.equal(other.status, 1);
+    assert.match(other.stderr, /The two reports of the run differ/);
+  }
+  const twice = run(whole, JSON.stringify(whole).replace('{', '{"suites":[],'));
+  assert.equal(twice.status, 1);
+  assert.match(twice.stderr, /named twice: suites/);
+});
+
+test('the outcomes of the tests are counted in the words of the summary', () => {
+  const ended = (...statuses) => ({
+    ...OPENS,
+    tests: statuses.map((status) => ({ projectName: 'phone', status })),
+  });
+  const result = report([ended('expected', 'flaky'), ended('skipped')], [ended('unexpected')]);
+  assert.deepEqual(countOutcomes(result), { passed: 2, failed: 1, skipped: 1 });
+  for (const status of [undefined, 'passed']) {
+    assert.throws(() => countOutcomes(report([ended(status)], [])), /ended with an unknown word/);
+  }
 });

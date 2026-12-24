@@ -1,4 +1,4 @@
-import { countMutants } from './summary.mjs';
+import { countMutants, mutantsOf } from './summary.mjs';
 
 // The files are shared out by their length, the longest first, so that the parts take about the same time.
 export function shareOut(files, lengthOf, parts) {
@@ -42,6 +42,7 @@ export function joinReports(reports, settings) {
       `The parts do not make the whole. Not checked or with nothing to change: ${list(missing)}; twice: ${list(twice)}; not expected: ${list(extra)}.`,
     );
   }
+  reports.forEach(checkPart);
   // The settings and the threshold in a report of a part are those of the part, not of the whole.
   const { thresholds } = settings;
   const joined = { ...reports[0], config: settings, thresholds, files: {}, testFiles: {} };
@@ -51,9 +52,14 @@ export function joinReports(reports, settings) {
     const own = new Map();
     for (const [name, file] of Object.entries(report.testFiles ?? {})) {
       joined.testFiles[name] ??= { ...file, tests: [] };
+      if (joined.testFiles[name].source !== file.source) {
+        throw new Error(`The parts ran different versions of the tests ${name}.`);
+      }
       const seen = new Map();
       for (const test of file.tests) {
-        const same = JSON.stringify([name, test.name, test.location]);
+        const { start, end } = test.location ?? {};
+        const place = [start?.line, start?.column, end?.line, end?.column];
+        const same = JSON.stringify([name, test.name, place]);
         // Two tests of one part can look alike, for example the rows of one table: the first is not the second.
         seen.set(same, (seen.get(same) ?? 0) + 1);
         const key = `${same} ${seen.get(same)}`;
@@ -81,6 +87,22 @@ export function score(report) {
 // A threshold that is not a number would let any score pass, so it is a failure too.
 export function reaches(percent, least) {
   return typeof least === 'number' && percent >= least;
+}
+
+/** The numbers of a part must be right before they are changed: after that a missing or a repeated one looks like a right one. */
+function checkPart(report, index) {
+  const changes = mutantsOf(report).map((mutant) => mutant.id);
+  const tests = Object.values(report.testFiles ?? {}).flatMap((file) =>
+    file.tests.map((one) => one.id),
+  );
+  for (const [what, numbers] of Object.entries({ change: changes, test: tests })) {
+    if (
+      numbers.some((id) => typeof id !== 'string' || id.trim() === '') ||
+      new Set(numbers).size < numbers.length
+    ) {
+      throw new Error(`A ${what} of the report ${index + 1} has no number of its own.`);
+    }
+  }
 }
 
 function renumber(mutant, part, tests) {

@@ -4,18 +4,55 @@ import { createHash, randomBytes } from 'node:crypto';
 import { readFileSync, readdirSync } from 'node:fs';
 import { join, relative } from 'node:path';
 import { REFUSED } from './image-server.mjs';
+import { readJson } from './json.mjs';
 
 const SECOND = 'public.ecr.aws/docker/library';
 
+/** The instructions of a Dockerfile, each as one line: without the comments and without the texts of files that stand inside an instruction. */
+function instructionsOf(dockerfile) {
+  const lines = dockerfile.split(/\r?\n/);
+  // The directives stand before everything else; one of them names another sign for a line that goes on.
+  let sign = '\\';
+  for (const line of lines) {
+    const [, name, value] = /^[ \t]*#[ \t]*(\w+)[ \t]*=[ \t]*(\S+)[ \t]*$/.exec(line) ?? [];
+    if (!name) {
+      break;
+    }
+    sign = name.toLowerCase() === 'escape' ? value : sign;
+  }
+  const instructions = [];
+  let begun = '';
+  for (let at = 0; at < lines.length; at++) {
+    const line = lines[at];
+    if (/^\s*(#|$)/.test(line)) {
+      continue;
+    }
+    // The parts are put together as they stand, without a space.
+    if (line.trimEnd().endsWith(sign)) {
+      begun += line.trimEnd().slice(0, -1);
+      continue;
+    }
+    const whole = begun + line;
+    begun = '';
+    instructions.push(whole);
+    if (/^\s*(RUN|COPY|ADD)\s/i.test(whole)) {
+      for (const [, tabs, , end] of whole.matchAll(/<<(-?)(["']?)([A-Za-z_]\w*)\2/g)) {
+        do {
+          at++;
+        } while (at < lines.length && (tabs ? lines[at].replace(/^\t+/, '') : lines[at]) !== end);
+      }
+    }
+  }
+  return begun ? [...instructions, begun] : instructions;
+}
+
 /** The images that a Dockerfile starts from, without the names of its own stages. */
 export function imagesOf(dockerfile) {
-  // Docker leaves the comment lines out first; then a line that ends with a backslash goes on in the next one, without a space between them.
-  const whole = dockerfile
-    .replace(/^[ \t]*#.*(?:\r?\n|$)/gm, '')
-    .replace(/\\[ \t]*\r?\n(?:[ \t]*\r?\n)*/g, '');
-  const lines = [...whole.matchAll(/^\s*FROM\s+(?:--\S+\s+)*(\S+)(?:\s+AS\s+(\S+))?/gim)];
-  const stages = new Set(lines.map(([, , stage]) => stage?.toLowerCase()));
-  return [...new Set(lines.map(([, image]) => image))].filter(
+  const from = instructionsOf(dockerfile)
+    .map((line) => /^\s*FROM\s+(?:--\S+\s+)*(\S+)(?:\s+AS\s+(\S+))?/i.exec(line))
+    .filter(Boolean);
+  const stages = new Set(from.map(([, , stage]) => stage?.toLowerCase()));
+  return [...new Set(from.map(([, image]) => image))].filter(
     (image) => !stages.has(image.toLowerCase()),
   );
 }
@@ -137,7 +174,10 @@ export async function waitFor(
       }
       lastCode = answer.status;
     }
-    await clock.sleep(pause);
+    const rest = end - clock.now();
+    if (rest > 0) {
+      await clock.sleep(Math.min(pause, rest));
+    }
   }
 }
 
@@ -163,13 +203,42 @@ const KINDS = {
   txt: ['text/plain'],
 };
 
-/** The first stage lost nothing: its page, its files, and every file of the folder public as it lies in the repository. */
+/** The ending of a name, by which the type of a file is told; capital letters do not matter. */
+const formOf = (path) => path.split('.').at(-1).toLowerCase();
+
+/** The first stage lost nothing: its page, every file that another one names, and every file of the folder public as it lies in the repository. */
 export function checkBuild(files, sources) {
   for (const folder of ['/assets/', '/locales/']) {
     expect(
-      files['/index.html'] && Object.keys(files).some((path) => path.startsWith(folder)),
+      files['/index.html']?.length > 0 &&
+        Object.keys(files).some((path) => path.startsWith(folder)),
       `The build gave no page or nothing in ${folder}.`,
     );
+  }
+  // Vite gives every file of /assets/ a name with a mark of its content, by which the names are found in the page, the scripts and the styles.
+  for (const [path, content] of Object.entries(files)) {
+    if (['html', 'js', 'css'].includes(formOf(path))) {
+      expect(content.length > 0, `The build gave nothing in ${path}.`);
+      for (const [name] of content.toString().matchAll(/[\w.-]+-[\w-]{8}\.(?:js|css|woff2)\b/g)) {
+        expect(files[`/assets/${name}`], `${path} names ${name}, which the build did not give.`);
+      }
+    }
+  }
+  // What stands in a comment is not part of the page.
+  const page = files['/index.html'].toString().replace(/<!--[\s\S]*?(-->|$)/g, '');
+  const tags = [...page.matchAll(/<(\w+)([^>]*)>/g)].map(([, name, rest]) => ({ name, rest }));
+  for (const { rest } of tags) {
+    const [, address] = /\s(?:src|href)="(\/[^"]*)"/.exec(rest) ?? [];
+    expect(!address || files[address], `The page names ${address}, which the build did not give.`);
+  }
+  const has = (name, ...parts) =>
+    tags.some((tag) => tag.name === name && parts.every((part) => part.test(tag.rest)));
+  for (const [what, found] of Object.entries({
+    'element for the application': has('div', /\sid=("root"|'root'|root(?=\s|$))/),
+    'script of the application': has('script', /\stype="module"/, /\ssrc="\/assets\/[^"]+\.js"/),
+    'styles of the application': has('link', /\srel="stylesheet"/, /\shref="\/assets\/[^"]+\.css"/),
+  })) {
+    expect(found, `The page of the build has no ${what}.`);
   }
   expect(Object.keys(sources).length > 0, 'No file of the folder public is known.');
   for (const [path, source] of Object.entries(sources)) {
@@ -202,9 +271,15 @@ export async function checkPages(site, files, ready) {
     checkPage(path, await ask(site + path));
   }
   for (const [path, right] of Object.entries(files)) {
-    checkFile(path, right, path.split('.').at(-1), await ask(site + path));
+    // A name is not an address yet: signs like # and % have a meaning there.
+    const address = site + path.split('/').map(encodeURIComponent).join('/');
+    checkFile(path, right, formOf(path), await ask(address));
   }
-  const missing = await ask(`${site}/assets/missing.js`);
+  let name = 'missing';
+  while (files[`/assets/${name}.js`]) {
+    name += '-too';
+  }
+  const missing = await ask(`${site}/assets/${name}.js`);
   expect(missing.status === 404, `A missing file is answered with ${missing.status} and not 404.`);
 }
 
@@ -219,7 +294,7 @@ function checkAnswer(site, path, options, answer, code = 201) {
     `The server did not get the request ${path}: ${answer.status} ${answer.text.slice(0, 200)}`,
   );
   expect(answer.type === 'application/json', `The answer came back as '${answer.type}'.`);
-  const seen = JSON.parse(answer.text);
+  const seen = readJson(answer.text);
   const sent = {
     method: options.method ?? 'GET',
     url: path,
@@ -275,10 +350,10 @@ export async function checkRequests(site, ready) {
 }
 
 /** Without the server a request to /api/ is refused; the page of the application in its place would look like an answer. */
-export async function checkRefusal(site, ready) {
-  const checkOne = (path, { status, text }) =>
+export async function checkRefusal(site, page, ready) {
+  const checkOne = (path, { status, body, text }) =>
     expect(
-      status === 502 && !text.includes('<div id="root">'),
+      status === 502 && !body.includes(page),
       `Without the server ${path} answers ${status}: ${text.slice(0, 200)}`,
     );
   if (ready) {
@@ -345,9 +420,10 @@ export async function checkImage({
     network = numbered('network', 'create', name);
     const files = readBuilt(create('built', built));
     checkBuild(files, sources);
+    const page = files['/index.html'];
     const site = startSite('site');
     await checkPages(site, files, await waitFor(`${site}/`, 200));
-    await checkRefusal(site);
+    await checkRefusal(site, page);
     log('Without the server the pages open and requests to /api/ are refused with 502.');
 
     const one = startServer('one', 'server', 8080);
@@ -361,7 +437,7 @@ export async function checkImage({
     log('A server that comes back at another address is found.');
 
     stop(two);
-    await checkRefusal(site, await waitFor(site + LANGUAGES, 502, { passing: [504] }));
+    await checkRefusal(site, page, await waitFor(site + LANGUAGES, 502, { passing: [504] }));
     await checkPages(site, files);
     log(
       'After the server has stopped, requests to /api/ are refused again and the pages still open.',

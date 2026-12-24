@@ -23,16 +23,17 @@ import { standIn } from './image-server.mjs';
 const { body: BODY } = limits;
 limits.body = 1000;
 
-const PAGE = '<div id="root"></div><script type="module" src="/assets/index-1.js"></script>';
+const PAGE =
+  '<div id="root"></div><script type="module" src="/assets/index-0000000a.js"></script><link rel="stylesheet" href="/assets/index-0000000a.css">';
 const SCRIPT = 'document.getElementById("root");';
 const TEXTS = '{"save":"Save"}';
 /** What the first stage of the image built. */
 const BUILT = Object.fromEntries(
   Object.entries({
     '/index.html': PAGE,
-    '/assets/index-1.js': SCRIPT,
-    '/assets/index-1.css': 'body{margin:0}',
-    '/assets/inter-1.woff2': Buffer.from([0, 255, 128, 10]),
+    '/assets/index-0000000a.js': SCRIPT,
+    '/assets/index-0000000a.css': 'body{margin:0}',
+    '/assets/inter-0000000b.woff2': Buffer.from([0, 255, 128, 10]),
     '/locales/en/common.json': TEXTS,
     '/locales/ru/common.json': '{}',
   }).map(([path, content]) => [path, Buffer.from(content)]),
@@ -135,7 +136,7 @@ test('a right site passes every check, and every page and every file of the buil
     '/assets/missing.js',
   ]);
   await checkRequests(right);
-  await checkRefusal(await site(t, { server: false }));
+  await checkRefusal(await site(t, { server: false }), BUILT['/index.html']);
 });
 
 test('a site that does not open the page of the build at every address fails', async (t) => {
@@ -182,11 +183,11 @@ test('a file of the site that is not the one of the build, or has another type, 
   }
   // Bytes that are no text are compared as bytes.
   const font = {
-    files: { '/assets/inter-1.woff2': [200, 'font/woff2', Buffer.from([0, 254, 128, 10])] },
+    files: { '/assets/inter-0000000b.woff2': [200, 'font/woff2', Buffer.from([0, 254, 128, 10])] },
   };
-  await assert.rejects(checkPages(await site(t, font), BUILT), /inter-1.woff2 is not what/);
-  const cut = await site(t, { files: { '/assets/index-1.js': 'cut' } });
-  await assert.rejects(checkPages(cut, BUILT), /index-1.js broke off its answer 200/);
+  await assert.rejects(checkPages(await site(t, font), BUILT), /inter-0000000b.woff2 is not what/);
+  const cut = await site(t, { files: { '/assets/index-0000000a.js': 'cut' } });
+  await assert.rejects(checkPages(cut, BUILT), /index-0000000a.js broke off its answer 200/);
   const shown = await site(t, { files: { '/assets/missing.js': [200, 'text/html', PAGE] } });
   await assert.rejects(checkPages(shown, BUILT), /A missing file is answered/);
 });
@@ -206,8 +207,83 @@ test('a build without its page, its files or its texts, or with a lost or change
     }
   }
   assert.throws(() => checkBuild(BUILT, {}), /No file of the folder public/);
+  // A file that the page, a script or the styles name is lost, or is there with nothing in it.
+  const named = {
+    ...BUILT,
+    '/assets/index-0000000a.js': Buffer.from('import("./page-0000000c.js")'),
+    '/assets/index-0000000a.css': Buffer.from('@font-face{src:url(/assets/inter-0000000b.woff2)}'),
+    '/assets/page-0000000c.js': Buffer.from('export {};'),
+  };
+  checkBuild(named, SOURCES);
+  for (const path of Object.keys(named).filter((one) => one.startsWith('/assets/'))) {
+    const { [path]: gone, ...rest } = named;
+    assert.ok(gone);
+    assert.throws(() => checkBuild(rest, SOURCES), /names .*, which the build did not give/, path);
+  }
+  for (const path of ['/index.html', '/assets/index-0000000a.js', '/assets/index-0000000a.css']) {
+    assert.throws(
+      () => checkBuild({ ...named, [path]: Buffer.from('') }, SOURCES),
+      /The build gave/,
+    );
+  }
+  // The name has no mark of the content.
+  const plain = PAGE.replace('/assets/index-0000000a.js', '/assets/app.js');
+  assert.throws(
+    () => checkBuild({ ...BUILT, '/index.html': Buffer.from(plain) }, SOURCES),
+    /The page names \/assets\/app.js, which the build did not give/,
+  );
+  // The page starts nothing: a part is lost, stands in a comment or leads to another place.
+  for (const [from, to, what] of [
+    [/^/, '<!--', 'element'],
+    ['id="root"', 'id="other"', 'element'],
+    ['id="root"', 'id="root-2"', 'element'],
+    ['id="root"', 'data-id="root"', 'element'],
+    [/<script.*script>/, '', 'script'],
+    [/<script.*script>/, (tag) => `<!-- ${tag} -->`, 'script'],
+    [' type="module"', '', 'script'],
+    ['src="/assets/index-0000000a.js"', '', 'script'],
+    ['src="/', 'src="https://example.com/', 'script'],
+    [/<link.*>/, '', 'styles'],
+    ['rel="stylesheet"', 'rel="preload"', 'styles'],
+  ]) {
+    const page = PAGE.replace(from, to);
+    assert.notEqual(page, PAGE);
+    assert.throws(
+      () => checkBuild({ ...BUILT, '/index.html': Buffer.from(page) }, SOURCES),
+      new RegExp(`The page of the build has no ${what}`),
+      page,
+    );
+  }
   const unknown = checkPages(await site(t), { ...BUILT, '/a.bin': Buffer.from('') });
   await assert.rejects(unknown, /a.bin: the check does not know the type of .bin/);
+});
+
+test('a name with a sign that has a meaning in an address, or with a capital ending, is asked for as it is', async (t) => {
+  const content = Buffer.from('text');
+  const more = { '/guide#en.txt': content, '/guide%20en.txt': content, '/a?b.TXT': content };
+  const files = Object.fromEntries(
+    Object.keys(more).map((path) => [
+      path.replace(/[%#?]/g, encodeURIComponent),
+      [200, 'text/plain', content],
+    ]),
+  );
+  await checkPages(await site(t, { files }), { ...BUILT, ...more });
+  for (const path of Object.keys(files)) {
+    const wrong = { ...files, [path]: [200, 'text/plain', 'other'] };
+    await assert.rejects(
+      checkPages(await site(t, { files: wrong }), { ...BUILT, ...more }),
+      /is not what/,
+    );
+  }
+});
+
+test('the address of a missing file is one that the build has not taken', async (t) => {
+  const path = '/assets/missing.js';
+  const files = { [path]: [200, 'application/javascript', 'a'] };
+  const built = { ...BUILT, [path]: Buffer.from('a') };
+  const lost = { '/assets/missing-too.js': [404, 'text/html', ''] };
+  await checkPages(await site(t, { files: { ...files, ...lost } }), built);
+  await assert.rejects(checkPages(await site(t, { files }), built), /A missing file is answered/);
 });
 
 test('the files of the build are read from every depth, with their addresses in the site', (t) => {
@@ -239,7 +315,8 @@ test('the first answer that ends the waiting is checked too', async (t) => {
   const closed = await site(t, { server: false });
   const wrong = await site(t, { server: false, refusalText: PAGE });
   const refusal = await waitFor(`${wrong}/api/v1/languages`, 502, quick);
-  await assert.rejects(checkRefusal(closed, refusal), /answers 502/);
+  const page502 = BUILT['/index.html'];
+  await assert.rejects(checkRefusal(closed, page502, refusal), /answers 502/);
 });
 
 test('the requests of the application are sent as they should be, with the largest body', async (t) => {
@@ -335,20 +412,26 @@ test('an answer that is changed on its way back fails, also when only the first 
 });
 
 test('without the server only a refusal with 502 passes, not the page of the application', async (t) => {
+  const page = BUILT['/index.html'];
   for (const path of ['/api/v1/languages', '/api/']) {
     for (const code of [200, 504, 302]) {
       const wrong = await site(t, { server: false, refusals: { [path]: code } });
-      await assert.rejects(checkRefusal(wrong), new RegExp(`${path} answers ${code}`));
+      await assert.rejects(checkRefusal(wrong, page), new RegExp(`${path} answers ${code}`));
     }
   }
-  await assert.rejects(checkRefusal(await site(t, { server: false, refusalText: PAGE })), /502/);
-  await assert.rejects(checkRefusal(await site(t)), /answers 201/);
+  // The page is known by what the build gave, however it is written.
+  for (const text of [PAGE, "<div class=a id='root'></div>", '<div id=root></div>']) {
+    const wrong = await site(t, { server: false, refusalText: `${text}\n` });
+    await assert.rejects(checkRefusal(wrong, Buffer.from(text)), /answers 502: <div/);
+  }
+  await assert.rejects(checkRefusal(await site(t), page), /answers 201/);
 });
 
 test('a site that never answers fails', async (t) => {
   t.after(() => (limits.answer = 10_000));
   limits.answer = 50;
-  await assert.rejects(checkRefusal(await site(t, { silent: true })), { name: 'TimeoutError' });
+  const never = await site(t, { silent: true });
+  await assert.rejects(checkRefusal(never, BUILT['/index.html']), { name: 'TimeoutError' });
 });
 
 /** A clock that only the pauses and the test itself move, so a slow computer changes nothing. */
@@ -424,24 +507,27 @@ test('an answer that breaks off after its code is not hidden by the next one', a
 });
 
 test('an answer at the end of the time is too late, and no question is asked after it', async (t) => {
-  // Every case: the seconds that the first and the second answer take, how late the pause ends, and what comes out of ten seconds.
-  for (const [first, second, late, asked, passes] of [
-    [4, 4, 0, 2, true],
-    [4, 5, 0, 2, false],
-    [4, 6, 0, 2, false],
-    [9, 0, 0, 1, false],
-    [4, 0, 5, 1, false],
-    [4, 0, 60, 1, false],
+  // Every case: the seconds that each answer takes, the pause and how late it ends; then the number of questions, when the waiting ends, and
+  // whether it passes. The time is ten seconds, and only the last answer is the right one.
+  for (const [seconds, pause, late, asked, ends, passes] of [
+    [[4, 4], 1, 0, 2, 9, true],
+    [[4, 5], 1, 0, 2, 10, false],
+    [[4, 6], 1, 0, 2, 11, false],
+    [[9, 0], 1, 0, 1, 10, false],
+    [[9.5, 0], 1, 0, 1, 10, false],
+    [[10, 0], 1, 0, 1, 10, false],
+    [[5, 0], 50, 0, 1, 10, false],
+    [[4, 0], 1, 5, 1, 10, false],
+    [[4, 0], 1, 60, 1, 65, false],
+    [[2.5, 2.5, 2, 0], 1, 0, 3, 10, false],
   ]) {
     const clock = fakeClock(late * 1000);
-    const server = await answers(
-      t,
-      [502, 200],
-      (n) => (clock.time += [first, second][n - 1] * 1000),
-    );
-    const result = waitFor(server.address, 200, waiting(clock, { seconds: 10 }));
+    const codes = seconds.map((_, index) => (index === seconds.length - 1 ? 200 : 502));
+    const server = await answers(t, codes, (n) => (clock.time += seconds[n - 1] * 1000));
+    const settings = waiting(clock, { seconds: 10, pause: pause * 1000 });
+    const result = waitFor(server.address, 200, settings);
     await (passes ? result : assert.rejects(result, /did not answer with 200 in 10 seconds/));
-    assert.equal(server.asked(), asked);
+    assert.deepEqual([server.asked(), clock.time], [asked, ends * 1000], `${seconds} ${pause}`);
   }
 });
 
@@ -466,14 +552,15 @@ function computer(refused = () => false) {
 
 /** The whole check with this computer; the checks of the answers pass unless the test gives others. */
 async function run({ docker }, checks = {}) {
-  const told = { logs: [], lines: [], asked: [], files: [], read: [] };
-  const pass = (name) => (address, code) => {
-    if (name === 'pages') {
-      told.files.push(code);
-    }
-    told.asked.push(`${name} ${address} ${typeof code === 'number' ? code : ''}`.trim());
-    return `ready ${told.asked.length}`;
-  };
+  const told = { logs: [], lines: [], asked: [], read: [] };
+  let answers = 0;
+  // Every answer of the waiting has a mark of its own, so a later check cannot get the answer of an earlier one unseen.
+  const note =
+    (name) =>
+    (...args) => {
+      told.asked.push([name, ...args]);
+      return name === 'wait' ? `answer ${++answers}` : undefined;
+    };
   const result = checkImage({
     image: 'site:1',
     built: 'built:1',
@@ -486,10 +573,10 @@ async function run({ docker }, checks = {}) {
     showLogs: (id) => told.logs.push(id),
     log: (line) => told.lines.push(line),
     checks: {
-      checkPages: pass('pages'),
-      checkRefusal: pass('refusal'),
-      checkRequests: pass('requests'),
-      waitFor: pass('wait'),
+      checkPages: note('pages'),
+      checkRefusal: note('refusal'),
+      checkRequests: note('requests'),
+      waitFor: note('wait'),
       ...checks,
     },
   });
@@ -508,88 +595,78 @@ test('the check removes everything that it made, by its number', async () => {
     ...containers.map((id) => `rm --force --volumes ${id}`),
     `network rm ${network}`,
   ]);
-  const [built, first, , , , second] = containers;
-  // The files of the build are read once, from the image of the first stage, and compared both times.
-  assert.deepEqual(told.read, [built]);
-  assert.deepEqual(told.files, [BUILT, BUILT]);
-  const [site, named] = [first, second].map((id) => `http://127.0.0.1:${docker.portOf(id)}`);
-  assert.notEqual(site, named);
-  const served = (address) => [`wait ${address}/api/v1/languages 201`, `requests ${address}`];
-  assert.deepEqual(told.asked, [
-    ...[`wait ${site}/ 200`, `pages ${site}`, `refusal ${site}`],
-    ...served(site),
-    ...served(site),
-    ...[`wait ${site}/api/v1/languages 502`, `refusal ${site}`, `pages ${site}`],
-    ...served(named),
-  ]);
-  const created = docker.calls.filter((call) => call.startsWith('create'));
-  assert.ok(created.every((call) => call.startsWith('create --pull never ')));
-  const published = created.filter((call) => call.includes('--publish'));
-  assert.equal(published.length, 2);
-  assert.ok(published.every((call) => call.includes('--publish 127.0.0.1:0:80 ')));
-  // The first two servers can stand for one another, the third has another name and another port.
-  const servers = created.filter((call) => call.includes('/image-server.mjs:ro'));
-  assert.deepEqual(
-    servers.map((call) => /--network-alias (\S+) --env (\S+)/.exec(call).slice(1)),
-    [
-      ['server', 'PORT=8080'],
-      ['server', 'PORT=8080'],
-      ['other-server', 'PORT=9090'],
-    ],
-  );
-  assert.ok(created[0].endsWith('--name check-1-built built:1'));
   assert.equal(told.lines.length, 5);
 });
 
-test('the second server is asked only after the first one has stopped, and every first answer is handed on', async () => {
+test('every stage starts what it needs and checks the first answer of its own', async () => {
   const docker = computer();
   const events = [];
-  const handed = [];
-  const note = (name) => (address, ready, third) => {
-    events.push(name);
-    handed.push(third ?? ready);
-    return 'ready';
-  };
-  const kept = (...args) => {
-    events.push(args[0]);
-    return docker.docker(...args);
-  };
-  await run(
-    { docker: kept },
-    {
-      checkPages: note('pages'),
-      checkRefusal: note('refusal'),
-      checkRequests: note('requests'),
-      waitFor: (address, code, { passing = [] } = {}) => (
-        events.push(`wait ${code} ${passing}`.trim()),
-        'ready'
-      ),
-    },
-  );
-  const text = events.join(', ');
-  assert.match(
-    text,
-    /requests, create, start, stop, wait 201 502,504, requests, stop, wait 502 504, refusal, pages, create/,
-  );
-  const [network, , , one, two] = docker.made;
-  assert.ok(network);
-  assert.deepEqual(
-    docker.calls.filter((call) => call.startsWith('stop')),
-    [`stop --time 1 ${one}`, `stop --time 1 ${two}`],
-  );
-  assert.equal(handed.filter((ready) => ready === 'ready').length, 5);
+  const told = await run({
+    docker: (...args) => (events.push(`docker ${args.join(' ')}`), docker.docker(...args)),
+  });
+  const [network, built, first, one, two, other, second] = docker.made;
+  assert.deepEqual(told.read, [built]);
+  const at = (id) => `http://127.0.0.1:${docker.portOf(id)}`;
+  const languages = (id) => `${at(id)}/api/v1/languages`;
+  const page = BUILT['/index.html'];
+  const reading = { headers: { Cookie: 'SESSION=one; XSRF-TOKEN=two' } };
+  const served = (id) => ['wait', languages(id), 201, { passing: [502, 504], options: reading }];
+  assert.deepEqual(told.asked, [
+    ['wait', `${at(first)}/`, 200],
+    ['pages', at(first), BUILT, 'answer 1'],
+    ['refusal', at(first), page],
+    served(first),
+    ['requests', at(first), 'answer 2'],
+    served(first),
+    ['requests', at(first), 'answer 3'],
+    ['wait', languages(first), 502, { passing: [504] }],
+    ['refusal', at(first), page, 'answer 4'],
+    ['pages', at(first), BUILT],
+    served(second),
+    ['requests', at(second), 'answer 5'],
+  ]);
+  const create = (name, rest) => `docker create --pull never --name check-1-${name} ${rest}`;
+  const inside = `--network ${network}`;
+  const site = `${inside} --publish 127.0.0.1:0:80`;
+  const server = (name, port) =>
+    `${inside} --network-alias ${name} --env PORT=${port} --volume /image-server.mjs:/image-server.mjs:ro node:24 node /image-server.mjs`;
+  // The second server starts before the first one stops, and none has the usual name when the last site starts.
+  assert.deepEqual(events.slice(0, -7), [
+    'docker network create check-1',
+    create('built', 'built:1'),
+    create('site', `${site} site:1`),
+    `docker start ${first}`,
+    `docker port ${first} 80`,
+    create('one', server('server', 8080)),
+    `docker start ${one}`,
+    create('two', server('server', 8080)),
+    `docker start ${two}`,
+    `docker stop --time 1 ${one}`,
+    `docker stop --time 1 ${two}`,
+    create('other', server('other-server', 9090)),
+    `docker start ${other}`,
+    create('named', `${site} --env ILP_SERVER_ADDRESS=http://other-server:9090 site:1`),
+    `docker start ${second}`,
+    `docker port ${second} 80`,
+  ]);
 });
 
-test('the site also gets the address of a server with another name, when no server has the usual one', async () => {
-  const { calls, docker } = computer();
-  await run({ docker });
-  const usual = calls.findLastIndex((call) => call.startsWith('stop'));
-  const other = calls.slice(usual);
-  assert.ok(other.some((call) => call.includes('--network-alias other-server --env PORT=9090')));
-  assert.ok(
-    other.some((call) => call.includes('--env ILP_SERVER_ADDRESS=http://other-server:9090')),
+test('the servers are changed between the checks and not before them', async () => {
+  const docker = computer();
+  const events = [];
+  const note =
+    (name) =>
+    (...args) => (events.push(name), `${args.length}`);
+  await run(
+    { docker: (...args) => (events.push(args[0]), docker.docker(...args)) },
+    { waitFor: note('wait'), checkRequests: note('requests'), checkRefusal: note('refusal') },
   );
-  assert.ok(!other.some((call) => call.includes('--network-alias server ')));
+  const text = events.filter((event) => !['port', 'rm', 'network'].includes(event)).join(' ');
+  const start = 'create start';
+  assert.equal(
+    text,
+    `create ${start} wait refusal ${start} wait requests ${start} stop wait requests stop wait refusal ${start} ${start} wait requests`,
+  );
 });
 
 test('after a refusal of docker only what was made before it is read, stopped and removed', async () => {
@@ -665,6 +742,19 @@ test('the images are read from every form of FROM, without the stages of the fil
     'FROM node:24-\\\n# a comment\n\nslim \\\n  AS build\nFR\\\nOM build\nFROM nginx:1\n',
   ]) {
     assert.deepEqual(imagesOf(broken), ['node:24-slim', 'nginx:1']);
+  }
+  // Another sign for a line that goes on, which counts only before everything else, and texts of files inside an instruction.
+  const directive =
+    '# syntax=docker/dockerfile:1\n# escape=`\nFROM node:2`\n4-slim\nFROM nginx:1\n';
+  assert.deepEqual(imagesOf(directive), ['node:24-slim', 'nginx:1']);
+  const late = '# a comment\n# escape=`\nFROM node:2\\\n4-slim\nRUN dir C:`\nFROM nginx:1\n';
+  assert.deepEqual(imagesOf(late), ['node:24-slim', 'nginx:1']);
+  for (const texts of [
+    'COPY <<EOF /a\nFROM sample\nEOF\n',
+    "RUN <<'EOF' cat\nFROM sample\n EOF\nFROM sample\nEOF\n",
+    'COPY <<-ONE <<"TWO" /a/\nFROM sample\n\tONE\nFROM sample\nTWO\n',
+  ]) {
+    assert.deepEqual(imagesOf(`FROM node:24\n${texts}FROM nginx:1\n`), ['node:24', 'nginx:1']);
   }
   // A comment does not go on in the next line.
   assert.deepEqual(imagesOf('# Built with \\\nFROM node:24 AS build\nFROM nginx:1\n'), [

@@ -1,14 +1,17 @@
 // Joins the reports of the parts of the mutation tests and checks the threshold: node scripts/join-mutation.mjs
-import { existsSync, readFileSync, readdirSync, writeFileSync } from 'node:fs';
+import { existsSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
+import { readJson } from './json.mjs';
 import { joinReports, reaches, score } from './mutation.mjs';
 
 const folder = 'reports/mutation';
-const settings = JSON.parse(readFileSync('stryker.config.json', 'utf8'));
+// The report of an earlier run would look like the result of this one.
+rmSync(`${folder}/mutation.json`, { force: true });
+const settings = readJson(readFileSync('stryker.config.json', 'utf8'));
 // When every part has failed early there is no folder; the join then names all the files as missing.
 const reports = (existsSync(folder) ? readdirSync(folder) : [])
   .filter((name) => /^part-\d+\.json$/.test(name))
   .sort()
-  .map((name) => JSON.parse(readFileSync(`${folder}/${name}`, 'utf8')));
+  .map((name) => readJson(readFileSync(`${folder}/${name}`, 'utf8')));
 const joined = joinReports(reports, settings);
 
 const least = settings.thresholds.break;
