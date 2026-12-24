@@ -64,6 +64,7 @@ const NAMING = {
     'new window.Worker(new window.URL(`WHERE`,import.meta.url))',
     'image.src=""+new URL("WHERE",import.meta["url"]).href',
     'new SharedWorker(new URL("WHERE",``+import.meta.url))',
+    'new window["Worker"](new window[`URL`]("WHERE",import.meta[`url`]))',
   ],
   [STYLES]: [
     'a{background:url(WHERE)}',
@@ -153,6 +154,22 @@ test('every way in which a page names a file is seen, wherever the page is open'
     '<script type="text/JavaScript">import("WHERE")</script>',
     '<script type="application/javascript">import("WHERE")</script>',
     '<script type="Module">import{a}from"WHERE"</script>',
+    ...[
+      '',
+      ' text/javascript\t',
+      'application/x-javascript',
+      'text/x-javascript',
+      'application/ecmascript',
+      'application/x-ecmascript',
+      'text/javascript1.5',
+      'text/JScript',
+      'text/livescript',
+    ].map((type) => `<script type="${type}" src="WHERE"></script>`),
+    '<script>new window["SharedWorker"]("WHERE")</script>',
+    '<style type="text/CSS">a{background:url(WHERE)}</style>',
+    '<link rel="&#10;icon&#9;alternate" href=" WHERE&#32;">',
+    '<svg><use xlink:href="/wrong.svg" href="WHERE"/></svg>',
+    '<svg><image href="WHERE" xlink:href="/wrong.svg"/></svg>',
     '<link rel="preload" as="image" imagesrcset="WHERE 2x">',
     '<img src="WHERE">',
     '<img alt="a > b" src="WHERE">',
@@ -173,13 +190,41 @@ test('every way in which a page names a file is seen, wherever the page is open'
   ]) {
     const page = (where) => ({ '/index.html': inPage(text.replaceAll('WHERE', where)) });
     check(page('/assets/page-0000000c.js'));
-    assert.throws(() => check(page('/wrong.js')), /index.html names \/wrong.js.*, but/, text);
+    assert.throws(() => check(page('/wrong.js')), /index.html names \s*\/wrong.js.*, but/, text);
     // From /lessons/7 it leads to another folder.
     const beside = page('./assets/page-0000000c.js');
     assert.throws(() => check(beside), /gave no \/lessons\/assets\/page-0000000c.js/, text);
     // With base every page counts from one place.
     const based = beside['/index.html'].replace('<head>', '<head><base href="/">');
     check({ '/index.html': based });
+    // The first base counts, also when it is empty and changes nothing.
+    const empty = based.replace('<base', '<base href=""><base');
+    assert.throws(() => check({ '/index.html': empty }), /gave no \/lessons\/assets/, text);
+  }
+});
+
+test('a worker of a script counts from the page with its base, a file of the script does not', () => {
+  const based = { '/index.html': PAGE.replace('<head>', '<head><base href="/">') };
+  for (const worker of ['Worker', 'SharedWorker']) {
+    const script = { [SCRIPT]: `new ${worker}("./assets/page-0000000c.js")` };
+    check({ ...based, ...script });
+    assert.throws(() => check(script), /gave no \/lessons\/assets\/page-0000000c.js/, worker);
+  }
+  const file = { [SCRIPT]: 'new URL("./assets/page-0000000c.js",import.meta.url)' };
+  assert.throws(() => check({ ...based, ...file }), /gave no \/assets\/assets\/page-0000000c.js/);
+});
+
+test('a file in a folder with a sign that means something in an address counts from this folder', () => {
+  for (const sign of ['#', '?', '%20', '%', 'é']) {
+    for (const [ending, text] of [
+      ['css', 'a{background:url(x.png)}'],
+      ['js', 'import"./x.png"'],
+      ['html', '<img src="x.png">'],
+    ]) {
+      const path = `/assets/p${sign}1/a.${ending}`;
+      check({ [path]: text, [`/assets/p${sign}1/x.png`]: 'picture' });
+      assert.throws(() => check({ [path]: text, '/assets/x.png': 'picture' }), /names .*x.png/);
+    }
   }
 });
 
@@ -189,6 +234,9 @@ test('files with other endings are read too, and a page beside the one of the ap
     ['/assets/OLD.JS', 'import"./WHERE"'],
     ['/assets/more.CSS', 'a{background:url(WHERE)}'],
     ['/assets/help.html', '<img src="WHERE">'],
+    ['/assets/help.HTML', '<script src="WHERE"></script>'],
+    ['/assets/help.HTmL', '<link rel="stylesheet" href="WHERE"><p>url(no.jpg)</p>'],
+    ['/assets/work.html', '<script>new Worker("WHERE")</script>'],
     // A script of the old kind may hold what a module may not.
     ['/old.js', 'with(a){}new Worker("/assets/WHERE")'],
   ]) {
@@ -213,6 +261,21 @@ test('what the browser does not load is not taken for a file', () => {
     ['/assets/index.html', '<img src="page-0000000c.js">'],
     [SCRIPT, 'const files=["assets/wrong.js"];new Map(["./wrong.js"])'],
     ['/index.html', inPage('<svg><use href="#sign"/></svg><img src="#"><a href="#top">Up</a>')],
+    ['/index.html', inPage('<svg><use href="#sign" xlink:href="/wrong.svg"/></svg>')],
+    ['/index.html', inPage('<svg><use href="" xlink:href="/wrong.svg"/></svg>')],
+    ['/index.html', inPage('<link rel="icon" xlink:href="/wrong.png">')],
+    ['/index.html', inPage('<script type=" " src="/wrong.js"></script>')],
+    ['/index.html', inPage('<base href="data:,a"><img src="/assets/page-0000000c.js">')],
+    ['/index.html', inPage('<base href="http://["><img src="/assets/page-0000000c.js">')],
+    ['/index.html', inPage('<img src=" "><img src=" #sign"><input type=" image " src="/no.js">')],
+    ['/index.html', inPage('<style type="text/plain">a{background:url(/wrong.png)}</style>')],
+    ['/index.html', inPage('<style type=" text/css">a{background:url(/wrong.png)}</style>')],
+    ['/index.html', inPage('<script type="text/javascript;a=b" src="/wrong.js"></script>')],
+    ['/index.html', inPage('<script type="module text/javascript" src="/wrong.js"></script>')],
+    ['/index.html', inPage('<script type="text/javascript module" src="/wrong.js"></script>')],
+    ['/index.html', inPage('<script type="&#160;module" src="/wrong.js"></script>')],
+    ['/index.html', inPage('<link rel="icon&#160;" href="/wrong.png">')],
+    [SCRIPT, 'new window[Worker]("/wrong.js");new URL("./wrong.js",import.meta[url])'],
     ['/index.html', inPage('<script type="text/plain" src="/wrong.js"></script>')],
     ['/index.html', inPage(`<script src="${SCRIPT}">import("/wrong.js")</script>`)],
     ['/index.html', inPage('<base target="_blank"><img src="/assets/page-0000000c.js">')],
@@ -247,6 +310,14 @@ test('what cannot be read or found by a browser fails with the name of the file'
     [STYLES, 'a{background:url(a b)}', /index-0000000a.css cannot be checked: the styles/],
     [STYLES, 'a{content:"a\n"}', /the styles cannot be read/],
     ['/index.html', inPage('<script type="ImportMap">{}</script>'), /does not know .* importmap/],
+    // A space that does not break a line is a part of the address.
+    [
+      '/index.html',
+      inPage('<img srcset="/assets/page-0000000c.js&#160; 2x">'),
+      /but the build gave no/,
+    ],
+    ['/index.html', inPage('<img srcset="a 1x, /assets/page-0000000c.js 2x">'), /names a, but/],
+    ['/index.html', inPage('<img src="/assets/page-0000000c.js&#160;">'), /but the build gave no/],
   ]) {
     assert.throws(() => check({ [path]: text }), message, text);
   }
@@ -259,6 +330,15 @@ test('a page that does not start the application fails', () => {
     ['id="root"', 'id="other"', 'element'],
     ['id="root"', 'id="root-2"', 'element'],
     ['id="root"', 'data-id="root"', 'element'],
+    // A space inside the quotes belongs to the name, so the application would not find its element.
+    ...[' root', 'root ', ' root ', 'root\t', 'root&#32;', 'root&#160;', 'Root'].map((id) => [
+      'id="root"',
+      `id="${id}"`,
+      'element',
+    ]),
+    ['rel="stylesheet"', 'rel="stylesheet&#160;"', 'styles'],
+    ['rel="stylesheet"', 'rel="alternate&#160;stylesheet"', 'styles'],
+    [' type="module"', ' type="module&#160;"', 'script'],
     [/<script.*script>/, '', 'script'],
     [/<script.*script>/, (tag) => `<!-- ${tag} -->`, 'script'],
     [' type="module"', '', 'script'],
@@ -279,6 +359,9 @@ test('a page that does not start the application fails', () => {
     );
   }
   check({ '/index.html': PAGE.replace('"module"', '" Module "') });
+  check({ '/index.html': PAGE.replace('<div id="root"', '<div\n id = "root"\t') });
+  check({ '/index.html': PAGE.replace(SCRIPT, ` ${SCRIPT}\n`).replace(STYLES, `\t${STYLES} `) });
+  check({ '/index.html': PAGE.replace('"stylesheet"', '"\n Stylesheet\tpreload "') });
   check({ '/index.html': PAGE.replaceAll('"', "'").replace(SCRIPT, `${SCRIPT}?v=1`) });
 });
 

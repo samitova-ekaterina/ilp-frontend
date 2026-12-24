@@ -74,16 +74,19 @@ test('the commands that the jobs run by their names do what the jobs count on', 
 
 test('the coverage and the mutation tests fail below 80 %', async () => {
   const { default: config } = await import('../vite.config.ts');
-  const { include, exclude, thresholds: least } = config.test.coverage;
+  const { coverage, setupFiles, environment, reporters, outputFile, ...tests } = config.test;
+  const { include, exclude, thresholds: least } = coverage;
   assert.ok(least.lines >= 80);
   // A file that is left out here is not seen in the share, and a test that is left out does not run.
   assert.deepEqual(include, ['src/**/*.{ts,tsx}']);
   assert.deepEqual(exclude, ['src/main.tsx', 'src/**/*.test.{ts,tsx}', 'src/shared/testing/**']);
-  assert.deepEqual(config.test.include, ['src/**/*.test.{ts,tsx}']);
-  // Vitest would take a file of its own in place of vite.config.ts.
+  // Any other setting could leave tests out too: exclude, dir, testNamePattern, projects.
+  assert.deepEqual(tests, { include: ['src/**/*.test.{ts,tsx}'] });
+  assert.ok(setupFiles && environment && reporters && outputFile);
+  // Vitest looks for its settings by these names, and another file would take the place of vite.config.ts.
   assert.deepEqual(
-    readdirSync('.').filter((name) => name.startsWith('vitest.')),
-    [],
+    readdirSync('.').filter((name) => /^vite(st)?\.config\.[cm]?[jt]s$/.test(name)),
+    ['vite.config.ts'],
   );
   const { thresholds } = JSON.parse(readFileSync('stryker.config.json', 'utf8'));
   assert.ok(thresholds.break >= 80);

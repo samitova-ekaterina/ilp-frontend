@@ -36,10 +36,22 @@ const LOADED_LINKS = [
   'manifest',
 ];
 
-const wordsOf = (text = '') => text.toLowerCase().split(/\s+/).filter(Boolean);
+/** The addresses of a list like srcset. An address goes up to a space; a comma at its end begins the next one. */
+const ADDRESSES = /([^\t\n\f\r ,](?:[^\t\n\f\r ]*[^\t\n\f\r ,])?)(?:[\t\n\f\r ]+[^,]*)?(?:,|$)/g;
+
+/** The types by which the browser knows a script of the old kind, https://mimesniff.spec.whatwg.org/#javascript-mime-type. */
+const SCRIPT_TYPE =
+  /^((text|application)\/(x-)?(java|ecma)script|text\/(javascript1\.[0-5]|jscript|livescript))$/;
+
+/** The words of an attribute. Only these signs part them: any other space, as the one that does not break a line, belongs to a word. */
+const wordsOf = (text = '') =>
+  text
+    .toLowerCase()
+    .split(/[\t\n\f\r ]+/)
+    .filter(Boolean);
 
 /** Every node of a tree of a script, whatever its kind. */
-function* nodesOf(node) {
+export function* nodesOf(node) {
   if (Array.isArray(node)) {
     for (const one of node) {
       yield* nodesOf(one);
@@ -62,15 +74,18 @@ function textOf(node) {
   return typeof node?.value === 'string' ? node.value : undefined;
 }
 
+/** The name of a member however it is written: a.b, a['b']. In a[b] the name is not known. */
+const memberOf = ({ computed, property }) => (computed ? textOf(property) : property?.name);
+
 /** The name of what new makes: Worker, and the same one of window.Worker. */
 const madeBy = ({ type, callee }) =>
-  type === 'NewExpression' ? (callee.name ?? callee.property?.name) : undefined;
+  type === 'NewExpression' ? (callee.name ?? memberOf(callee)) : undefined;
 
 /** The address of the script itself: import.meta.url, and as Vite may write it, with an empty text before. */
 const isAddressOfTheFile = (node) =>
   (node?.type === 'MemberExpression' &&
     node.object.type === 'MetaProperty' &&
-    (node.property.name ?? node.property.value) === 'url') ||
+    memberOf(node) === 'url') ||
   (node?.type === 'BinaryExpression' && textOf(node.left) === '' && isAddressOfTheFile(node.right));
 
 /** A script as the tree of its parts. A file does not say whether it is a module or a script of the old kind, which allows other things. */
@@ -166,7 +181,10 @@ export function elementsOf(page) {
     if (node.tagName) {
       found.push({
         name: node.tagName,
-        has: Object.fromEntries(node.attrs.map((one) => [one.name, one.value.trim()])),
+        // The values stand as they are written: a space at an end is a part of an id. In a picture xlink:href is a second name, elsewhere it means nothing.
+        has: Object.fromEntries(
+          node.attrs.map(({ prefix, name, value }) => [prefix ? `${prefix} ${name}` : name, value]),
+        ),
         text: (node.childNodes ?? []).map((one) => one.value ?? '').join(''),
       });
     }
@@ -178,13 +196,14 @@ export function elementsOf(page) {
 
 /** What the browser does with an element script: runs it as a module or as a script of the old kind, or keeps its text as data. */
 function kindOfScript({ type = '' }) {
-  if (type.toLowerCase() === 'importmap') {
+  const [word = '', ...more] = wordsOf(type);
+  if (word === 'importmap') {
     throw new Error('the check does not know the list importmap');
   }
-  if (type.toLowerCase() === 'module') {
+  if (word === 'module' && more.length === 0) {
     return 'module';
   }
-  return /^(|(text|application)\/(java|ecma)script)$/i.test(type) ? 'script' : 'data';
+  return type === '' || (SCRIPT_TYPE.test(word) && more.length === 0) ? 'script' : 'data';
 }
 
 /** The addresses that a page names and the browser asks for, those of the scripts and the styles inside the page included. */
@@ -195,7 +214,7 @@ export function namedByPage(page) {
     if (script && script !== 'data' && has.src === undefined) {
       named.push(...namedByScript(text, script));
     }
-    if (name === 'style') {
+    if (name === 'style' && /^(text\/css)?$/i.test(has.type ?? '')) {
       named.push(...namedByStyles(text));
     }
     named.push(...namedByStyles(has.style ?? ''));
@@ -204,13 +223,13 @@ export function namedByPage(page) {
       (name !== 'input' || has.type?.toLowerCase() === 'image') &&
       script !== 'data';
     for (const attribute of loaded ? (LOADING[name] ?? []) : []) {
-      const value = has[attribute];
+      // The older name of an address in a picture counts only without the newer one.
+      const value = has[attribute] ?? has[`xlink ${attribute}`];
       if (value && attribute.endsWith('srcset')) {
-        // An address goes up to a space; a comma at its end begins the next one.
-        for (const [, address] of value.matchAll(/([^\s,]\S*[^\s,])(?:\s+[^,]*)?(?:,|$)/g)) {
+        for (const [, address] of value.matchAll(ADDRESSES)) {
           named.push({ name: address, from: 'file' });
         }
-      } else if (value && !value.startsWith('#')) {
+      } else if (value && !/^[\0- ]*(#|$)/.test(value)) {
         named.push({ name: value, from: 'file' });
       }
     }
@@ -218,28 +237,42 @@ export function namedByPage(page) {
   return named;
 }
 
-/** The files of the site that a file loads, by their addresses, each with the name that leads to it. An address of another site is left out. */
-function loadsOf(path, text) {
-  const isPage = path.endsWith('.html');
-  const form = path.split('.').at(-1).toLowerCase();
+/** The address of the first element base that has one, also an empty one: from it a page counts what it names. */
+const baseOf = (page) =>
+  elementsOf(page).find(({ name, has }) => name === 'base' && has.href !== undefined)?.has.href;
+
+/** The place that the base gives; one that is no address, or an address of data or of a script, changes nothing. */
+function placeWith(base, place) {
+  const moved = base !== undefined && URL.canParse(base, place) ? new URL(base, place) : undefined;
+  return moved && !/^(data|javascript):$/.test(moved.protocol) ? moved : place;
+}
+
+const formOf = (path) => path.split('.').at(-1).toLowerCase();
+
+/**
+ * The files of the site that a file loads, by their addresses, each with the name that leads to it. An address of another site is left out.
+ * The base is the one of the page of the application: a worker of its scripts is counted from it too.
+ */
+function loadsOf(path, text, pageBase) {
+  const form = formOf(path);
+  const isPage = form === 'html';
   const named = isPage
     ? namedByPage(text)
     : SCRIPTS.includes(form)
       ? namedByScript(text)
       : namedByStyles(text);
-  // The first element base with an address changes the place from which a page counts.
-  const base = isPage
-    ? elementsOf(text).find(({ name, has }) => name === 'base' && has.href)?.has.href
-    : undefined;
+  // A name of a file is not an address yet: signs like # and % have a meaning there.
+  const own = `http://site${path.split('/').map(encodeURIComponent).join('/')}`;
   return named.flatMap(({ name, from }) => {
     // The browser takes only a whole address or one with a slash: the name of a library means nothing to it.
     if (from === 'import' && !/^(\.{0,2}\/|[a-z][a-z\d+.-]*:)/i.test(name)) {
       throw new Error(`the browser cannot find what is imported as '${name}'`);
     }
-    const places = path === '/index.html' || from === 'page' ? PAGES : [`http://site${path}`];
+    const places = path === '/index.html' || (from === 'page' && !isPage) ? PAGES : [own];
+    const base = isPage ? baseOf(text) : from === 'page' ? pageBase : undefined;
     return places.map((place) => {
       try {
-        const { host, pathname } = new URL(name, base === undefined ? place : new URL(base, place));
+        const { host, pathname } = new URL(name, placeWith(base, place));
         return { name, address: host === 'site' ? decodeURIComponent(pathname) : '' };
       } catch (failure) {
         throw new Error(`'${name}' is not an address`, { cause: failure });
@@ -252,12 +285,12 @@ function checkPage(page) {
   const elements = elementsOf(page);
   const has = (name, right) => elements.some((one) => one.name === name && right(one.has));
   const isAsset = (address, ending) =>
-    new RegExp(`^/assets/[^?#]+\\.${ending}([?#]|$)`).test(address ?? '');
+    new RegExp(`^[\\0- ]*/assets/[^?#]+\\.${ending}([?#\\0- ]|$)`).test(address ?? '');
   for (const [what, found] of Object.entries({
     'element for the application': has('div', ({ id }) => id === 'root'),
     'script of the application': has(
       'script',
-      ({ type, src }) => type?.toLowerCase() === 'module' && isAsset(src, 'js'),
+      (script) => kindOfScript(script) === 'module' && isAsset(script.src, 'js'),
     ),
     'styles of the application': has(
       'link',
@@ -275,7 +308,8 @@ export function checkSite(files) {
   if (!files['/index.html']?.length) {
     throw new Error('The build gave no page.');
   }
-  checkPage(files['/index.html'].toString());
+  const page = files['/index.html'].toString();
+  checkPage(page);
   let checked = 0;
   for (const [path, content] of Object.entries(files)) {
     if (!/\.(html|css|m?js)$/i.test(path)) {
@@ -286,7 +320,7 @@ export function checkSite(files) {
     }
     let loads;
     try {
-      loads = loadsOf(path, content.toString());
+      loads = loadsOf(path, content.toString(), baseOf(page));
     } catch (failure) {
       throw new Error(`${path} cannot be checked: ${failure.message}`, { cause: failure });
     }
