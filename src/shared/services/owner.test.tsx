@@ -25,7 +25,8 @@ import {
   useCancelNotSent,
   useNotSentAfterLeaving,
 } from './owner';
-import { ChangedElsewhere } from './refusals';
+import { isShownByTheForm } from './formRefusals';
+import { ChangedElsewhere, RefusedToAGuest } from './refusals';
 import { anotherTab, aTurnForTheMessages } from '../testing/otherTab';
 import { AnswerOfAnEarlierSession, ApiError, request, startAnotherSession } from './request';
 import { forgetThePauseOf, formOf, rememberThePause, useShownRefusal } from './shownRefusal';
@@ -616,6 +617,70 @@ describe('the same action done in another tab', () => {
 
     expect(tab.heard).toEqual([]);
     tab.close();
+  });
+});
+
+describe('an answer 401 that names no reason of its own', () => {
+  async function refused(known: MeResponse | null | undefined, body: object | null) {
+    const requests = newRequests();
+    requests.setQueryData(ME_KEY, known);
+    document.cookie = 'XSRF-TOKEN=a-token; Path=/';
+    server.use(
+      http.patch(PATH, () =>
+        body === null
+          ? new HttpResponse(null, { status: 401 })
+          : HttpResponse.json(body, { status: 401 }),
+      ),
+    );
+    const link = ofTheLink('password-reset', 'a-refused-link');
+    const { result } = renderHook(
+      () => ({
+        action: useMutation(
+          owned(
+            async (_: void, asked, _client, record) => {
+              try {
+                await request<void>(PATH, { method: 'PATCH' }, asked);
+              } catch (error) {
+                record.fail(error);
+                throw error;
+              }
+            },
+            { action: link },
+          ),
+        ),
+        last: useResultOfTheLink('password-reset', 'a-refused-link'),
+      }),
+      { wrapper: ({ children }) => withRequests(children, requests) },
+    );
+    act(() => result.current.action.mutate());
+    await waitFor(() => expect(result.current.action.isError).toBe(true));
+    return { told: result.current.action.error, kept: result.current.last?.failure };
+  }
+  const ENDED = problem(401, 'auth.unauthenticated');
+
+  it.each([
+    ['a guest, without a body', null, null],
+    ['a guest, as the end of a session', null, ENDED],
+    ['somebody not known yet', undefined, null],
+  ])('is a refusal of the action for %s, also kept with its link', async (_, known, body) => {
+    const { told, kept } = await refused(known, body);
+
+    expect(told).toBeInstanceOf(RefusedToAGuest);
+    expect(isShownByTheForm(told)).toBe(true);
+    expect(kept).toBeInstanceOf(RefusedToAGuest);
+  });
+
+  it('is the end of the session for a signed-in user', async () => {
+    const { told } = await refused(teacher, null);
+
+    expect(told).not.toBeInstanceOf(RefusedToAGuest);
+    expect(isShownByTheForm(told)).toBe(false);
+  });
+
+  it('keeps a reason of its own for a guest', async () => {
+    const { told } = await refused(null, problem(401, 'auth.invalid-credentials'));
+
+    expect(told).toMatchObject({ problem: { code: 'auth.invalid-credentials' } });
   });
 });
 

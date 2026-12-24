@@ -4,7 +4,7 @@ import userEvent from '@testing-library/user-event';
 import { http, HttpResponse } from 'msw';
 import { StrictMode } from 'react';
 import { createBrowserRouter, RouterProvider } from 'react-router';
-import { afterEach, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { MeResponse } from '../../../shared/models/api';
 import { forgetTheUser } from '../../../shared/services/me';
 import { startAnotherSession } from '../../../shared/services/request';
@@ -454,4 +454,110 @@ it('does not call a used link confirmed by the address of the user who has signe
   expect(
     await screen.findByText('The link has already been used or replaced by a newer one.'),
   ).toBeVisible();
+});
+
+describe('a link opened during the pause of another one', () => {
+  const pause = (seconds: number) => () =>
+    HttpResponse.json(problem(429, 'auth.too-many-attempts'), {
+      status: 429,
+      headers: { 'Retry-After': String(seconds) },
+    });
+
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  async function openTwoLinks(next: () => Response) {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    silenceTheErrorLog();
+    server.use(nobodySignedIn);
+    const answers = [pause(300), next];
+    theServerAnswers(() => (answers.shift() ?? next)());
+    const { router } = openAt('/email-confirmation#one');
+    const first = await screen.findByRole('alert');
+    expect(first).toHaveTextContent('Too many attempts. Try again in 5 minutes.');
+    await act(() => router.navigate('/email-confirmation#two'));
+    return { router, first };
+  }
+
+  it('says that it will be checked, and is checked once the pause is over, without the first one', async () => {
+    const { first } = await openTwoLinks(() => new HttpResponse(null, { status: 204 }));
+
+    // A line of its own, so that a screen reader says it.
+    const held = screen.getByRole('alert');
+    expect(held).not.toBe(first);
+    expect(held).not.toHaveAttribute('aria-live');
+    expect(held).toHaveTextContent(
+      'This link will then be checked by itself. Keep this page open.',
+    );
+    expect(screen.queryByRole('link', { name: 'Sign in' })).not.toBeInTheDocument();
+    await act(() => vi.advanceTimersByTimeAsync(240_000));
+    expect(sent).toEqual([{ value: 'one' }]);
+    await act(() => vi.advanceTimersByTimeAsync(61_000));
+
+    expect(await screen.findByText('Your e-mail is confirmed.')).toBeVisible();
+    expect(sent).toEqual([{ value: 'one' }, { value: 'two' }]);
+  });
+
+  it('gives way to the next link opened, which is told anew', async () => {
+    const { router } = await openTwoLinks(() => new HttpResponse(null, { status: 204 }));
+    const second = screen.getByRole('alert');
+
+    await act(() => router.navigate('/email-confirmation#three'));
+
+    expect(screen.getByRole('alert')).not.toBe(second);
+    await act(() => vi.advanceTimersByTimeAsync(301_000));
+    expect(await screen.findByText('Your e-mail is confirmed.')).toBeVisible();
+    expect(sent).toEqual([{ value: 'one' }, { value: 'three' }]);
+  });
+
+  it('waits for the user after a pause of its own', async () => {
+    await openTwoLinks(pause(60));
+
+    await act(() => vi.advanceTimersByTimeAsync(301_000));
+    await waitFor(() => expect(sent).toHaveLength(2));
+    await act(() => vi.advanceTimersByTimeAsync(61_000));
+
+    expect(await screen.findByRole('button', { name: 'Try again' })).toBeVisible();
+    expect(sent).toEqual([{ value: 'one' }, { value: 'two' }]);
+  });
+
+  it('is not sent from another page, and is asked for again on the page opened later', async () => {
+    const { router } = await openTwoLinks(() => new HttpResponse(null, { status: 204 }));
+
+    await act(() => router.navigate('/sign-in'));
+    await act(() => vi.advanceTimersByTimeAsync(301_000));
+    await act(() => router.navigate(-1));
+
+    expect(await screen.findByText('Open the link from the letter again.')).toBeVisible();
+    expect(sent).toEqual([{ value: 'one' }]);
+  });
+});
+
+it('tells a guest of a refusal without a reason and offers to check the same link again', async () => {
+  silenceTheErrorLog();
+  server.use(nobodySignedIn);
+  let answer = () => new HttpResponse(null, { status: 401 });
+  theServerAnswers(() => answer());
+  const { user } = openAt('/email-confirmation#a-value');
+  expect(await screen.findByRole('alert')).toHaveTextContent('It did not work.');
+  answer = () => new HttpResponse(null, { status: 204 });
+
+  await user.click(screen.getByRole('button', { name: 'Try again' }));
+
+  expect(await screen.findByText('Your e-mail is confirmed.')).toBeVisible();
+});
+
+it('keeps the refusal without a reason on the page opened anew, with the request to open the link again', async () => {
+  silenceTheErrorLog();
+  server.use(nobodySignedIn);
+  theServerAnswers(() => new HttpResponse(null, { status: 401 }));
+  const { router } = openAt('/email-confirmation#a-value');
+  expect(await screen.findByRole('alert')).toHaveTextContent('It did not work.');
+  await act(() => router.navigate('/sign-in'));
+
+  await act(() => router.navigate(-1));
+
+  expect(await screen.findByText('Open the link from the letter again.')).toBeVisible();
+  expect(screen.getByRole('alert')).toHaveTextContent('It did not work.');
 });

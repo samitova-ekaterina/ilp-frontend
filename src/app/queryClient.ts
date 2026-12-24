@@ -12,7 +12,7 @@ import {
   refusalOfALeftForm,
   type ValuesOfTheTexts,
 } from '../shared/services/formRefusals';
-import { forgetTheUser, SESSION_ENDED } from '../shared/services/me';
+import { forgetTheUser, isTheEndOfTheSession } from '../shared/services/me';
 import { isActionTakenBack } from '../shared/services/actions';
 import {
   actionOf,
@@ -31,15 +31,10 @@ import {
 import { windowOf } from '../shared/services/toastHost';
 import { useToasts } from '../shared/services/toasts';
 
-const UNAUTHORIZED = 401;
 const FORBIDDEN = 403;
 const NOT_FOUND = 404;
 const SERVER_ERROR = 500;
 const ATTEMPTS_AFTER_THE_FIRST = 2;
-
-function isTheEndOfTheSession(error: ApiError): boolean {
-  return error.status === UNAUTHORIZED && (error.problem?.code ?? SESSION_ENDED) === SESSION_ENDED;
-}
 
 function isShownInPlaceOfThePage(error: unknown): boolean {
   return isApiError(error) && (error.status === FORBIDDEN || error.status === NOT_FOUND);

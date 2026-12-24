@@ -21,6 +21,28 @@ export class ChangedElsewhere extends ApiError {
   }
 }
 
+const UNAUTHORIZED = 401;
+export const NO_SESSION_TO_END = 'no-session-to-end';
+
+// A guest has no session that could have ended, so such an answer to a guest is a refusal with no reason named.
+export class RefusedToAGuest extends ApiError {
+  constructor(refused: ApiError) {
+    super(
+      UNAUTHORIZED,
+      {
+        requestId: '',
+        ...refused.problem,
+        code: NO_SESSION_TO_END,
+        detail: 'A guest was answered as a user whose session has ended.',
+        status: UNAUTHORIZED,
+        title: 'Refused',
+      },
+      refused,
+      refused.retryAfterSeconds,
+    );
+  }
+}
+
 // The server may name no reason and still say how long to wait: the time is kept without the reason.
 export type Refusal = {
   code: string | null;

@@ -14,6 +14,7 @@ import { takeWhatTheDeviceRemembers } from './currentRole';
 import { LANGUAGES_KEY } from './languages';
 import { canHearTheOtherTabs, type Correction, tellTheChangeOfTheProfile } from './otherTabs';
 import {
+  type ApiError,
   currentSession,
   isAnswerOfAnEarlierSession,
   isApiError,
@@ -26,6 +27,11 @@ const UNAUTHORIZED = 401;
 
 export const SESSION_ENDED = 'auth.unauthenticated';
 export const ME_KEY = ['me'];
+
+// An answer 401 without a reason of its own: whoever was signed in is not any more.
+export function isTheEndOfTheSession(error: ApiError): boolean {
+  return error.status === UNAUTHORIZED && (error.problem?.code ?? SESSION_ENDED) === SESSION_ENDED;
+}
 
 export function showTheEndOfTheSession(): void {
   useToasts.getState().show('errors.unexpected', { code: SESSION_ENDED, waitSeconds: null });

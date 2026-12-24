@@ -17,7 +17,12 @@ import {
 } from '../../../shared/services/actions';
 import { useLetterLink } from '../../../shared/services/linkValue';
 import { useMe } from '../../../shared/services/me';
-import { refusalOf, refusalText } from '../../../shared/services/refusals';
+import {
+  NO_SESSION_TO_END,
+  type Refusal,
+  refusalOf,
+  refusalText,
+} from '../../../shared/services/refusals';
 import { isApiError } from '../../../shared/services/request';
 import { SIGN_IN_PATH } from '../../../shared/services/session';
 import { isAPause, useShownRefusal } from '../../../shared/services/shownRefusal';
@@ -30,7 +35,8 @@ const BAD_REQUEST = 400;
 
 const sameLetterOnItsWay = (value: string) => linkOnItsWay('email-confirmation', value);
 
-type Reason = { text: string; done: boolean };
+// Again: the refusal names nothing wrong with the link, so the same link may be tried once more.
+type Reason = { text: string; done: boolean; again?: boolean };
 
 // The server answers a link of an address confirmed already as a used link: the state of the user tells which it is.
 // An expired or unknown link is refused for its own reason, also for a user whose address is confirmed.
@@ -54,7 +60,11 @@ function useReason(error: unknown, confirmed: boolean | undefined): Reason | nul
     const text = refusalText({ code: ALREADY_CONFIRMED, waitSeconds: null }, common);
     return { text, done: true };
   }
-  return { text: refusalText(refusal, common), done: false };
+  return {
+    text: refusalText(refusal, common),
+    done: false,
+    again: refusal.code === NO_SESSION_TO_END,
+  };
 }
 
 // After a change of the user meanwhile the result names only the address of the letter, not the user's own.
@@ -105,10 +115,22 @@ function Refused({ reason, done }: { reason: string; done: boolean }) {
   );
 }
 
-// What has come of the link. After a change of the user the state of the user's own address says nothing of it.
-function Result({ last, onAgain }: { last: ResultOfALink | null; onAgain: (() => void) | null }) {
+// A link opened during a pause waits on this page only, so nothing here leads away from it.
+function Held({ refusal }: { refusal: Refusal }) {
   const { t, i18n } = useTranslation('auth');
-  const pause = useShownRefusal(ofTheLink('email-confirmation', ''));
+  const pause = refusalText(refusal, i18n.getFixedT(null, 'common'));
+  return <FormRefusal text={`${pause} ${t('emailConfirmation.held')}`} />;
+}
+
+type Shown = {
+  last: ResultOfALink | null;
+  pause: ReturnType<typeof useShownRefusal>;
+  onAgain: (() => void) | null;
+};
+
+// What has come of the link. After a change of the user the state of the user's own address says nothing of it.
+function Result({ last, pause, onAgain }: Shown) {
+  const { t, i18n } = useTranslation('auth');
   const ownAddress = useMe().data?.emailConfirmed;
   const reason = useReason(last?.failure, last?.sameSession ? ownAddress : undefined);
   if (last?.step === 'done') {
@@ -117,7 +139,7 @@ function Result({ last, onAgain }: { last: ResultOfALink | null; onAgain: (() =>
   if (last?.step === 'waiting' || last?.step === 'sent') {
     return <LoadingPlaceholder label={t('emailConfirmation.checking')} />;
   }
-  if (reason !== null) {
+  if (reason !== null && !reason.again) {
     return <Refused reason={reason.text} done={reason.done} />;
   }
   if (pause.waiting && pause.refusal !== null) {
@@ -125,15 +147,23 @@ function Result({ last, onAgain }: { last: ResultOfALink | null; onAgain: (() =>
     return <Refused reason={refusalText(pause.refusal, common)} done={false} />;
   }
   if (onAgain === null) {
-    return <LinkMissing />;
+    return (
+      <>
+        {reason === null ? null : <FormRefusal text={reason.text} />}
+        <LinkMissing />
+      </>
+    );
   }
   // No answer or a failure of the server, told above the page: the same link is tried again.
   return (
-    <MainActions>
-      <Button variant="main" onClick={onAgain}>
-        {t('common:errors.page.tryAgain')}
-      </Button>
-    </MainActions>
+    <>
+      {reason === null ? null : <FormRefusal text={reason.text} />}
+      <MainActions>
+        <Button variant="main" onClick={onAgain}>
+          {t('common:errors.page.tryAgain')}
+        </Button>
+      </MainActions>
+    </>
   );
 }
 
@@ -143,6 +173,9 @@ export default function EmailConfirmationPage() {
   // The result belongs to the link: it is shown also when the page opens anew in the same entry of the history.
   const last = useResultOfTheLink('email-confirmation', id);
   const { mutate } = useConfirmEmail();
+  // The pause is of every link of the kind: a link opened meanwhile is checked once it is over.
+  const pause = useShownRefusal(ofTheLink('email-confirmation', ''));
+  const held = value !== null && last === null && pause.waiting ? pause.refusal : null;
   const check = useCallback(() => {
     // Asked once for the link, also when the effects run twice while the code is being written.
     if (id === null || value === null) {
@@ -153,15 +186,21 @@ export default function EmailConfirmationPage() {
     }
   }, [mutate, id, value]);
 
-  useEffect(check, [check]);
+  useEffect(() => {
+    if (held === null) {
+      check();
+    }
+  }, [check, held]);
 
   return (
     <div className={styles.form}>
       <PageHeading>{t('emailConfirmation.title')}</PageHeading>
-      {value !== null && last === null ? (
+      {held !== null ? (
+        <Held key={id} refusal={held} />
+      ) : value !== null && last === null ? (
         <LoadingPlaceholder label={t('emailConfirmation.checking')} />
       ) : (
-        <Result last={last} onAgain={value === null ? null : check} />
+        <Result last={last} pause={pause} onAgain={value === null ? null : check} />
       )}
     </div>
   );

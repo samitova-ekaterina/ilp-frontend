@@ -6,7 +6,7 @@ import {
 import { useEffect, useEffectEvent } from 'react';
 import type { createBrowserRouter } from 'react-router';
 import type { MeResponse } from '../models/api';
-import { hasMissedAChange, isTheSameUser, ME_KEY } from './me';
+import { hasMissedAChange, isTheEndOfTheSession, isTheSameUser, ME_KEY } from './me';
 import {
   type ActionKey,
   ActionTakenBack,
@@ -21,7 +21,7 @@ import {
   takeBack,
 } from './actions';
 import { canHearTheOtherTabs, actOnAChangeOfTheUser, tellTheActionDone } from './otherTabs';
-import { ChangedElsewhere, refusalOf } from './refusals';
+import { ChangedElsewhere, refusalOf, RefusedToAGuest } from './refusals';
 import {
   AnswerOfAnEarlierSession,
   ApiError,
@@ -144,6 +144,13 @@ function knownUser(client: QueryClient): MeResponse | null | undefined {
   return client.getQueryData<MeResponse | null>(ME_KEY);
 }
 
+// The end of a session is told to nobody where nobody is signed in: a guest gets it as a refusal of the action.
+function asToldHere(client: QueryClient, error: unknown): unknown {
+  return isApiError(error) && isTheEndOfTheSession(error) && !knownUser(client)
+    ? new RefusedToAGuest(error)
+    : error;
+}
+
 // A tab that cannot hear of a change asks who is signed in before each change it sends for the user it knows.
 async function sameUserAsBefore(
   client: QueryClient,
@@ -243,9 +250,11 @@ export function owned<TData, TVariables = void>(
       try {
         result = await run(variables, { owner, beforeSending, onAccepted }, context.client, {
           end: (signedIn) => once && endTheLink(once.action, once.number, signedIn),
-          fail: (failure) => once && failTheLink(once.action, once.number, failure),
+          fail: (failure) =>
+            once && failTheLink(once.action, once.number, asToldHere(context.client, failure)),
         });
-      } catch (error) {
+      } catch (caught) {
+        const error = asToldHere(context.client, caught);
         // A refusal is the user's who sent it: after a change it is not shown to the user there is now.
         if (theUserHasChanged()) {
           throw new AnswerOfAnEarlierSession();
