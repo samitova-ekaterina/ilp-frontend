@@ -1,7 +1,9 @@
-import { screen, waitFor } from '@testing-library/react';
+import { act, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { http, HttpResponse } from 'msw';
-import { expect, it } from 'vitest';
+import { onlineManager } from '@tanstack/react-query';
+import { afterEach, expect, it } from 'vitest';
+import { noteAnActionDone } from '../../../shared/services/owner';
 import { useToasts } from '../../../shared/services/toasts';
 import { anAnswerHeldBack } from '../../../shared/testing/heldAnswer';
 import { silenceTheErrorLog } from '../../../shared/testing/log';
@@ -11,6 +13,8 @@ import EmailPage from './EmailPage';
 
 const EMAIL_PATH = '/api/v1/users/me/email';
 const unconfirmed = { ...liza, emailConfirmed: false };
+
+afterEach(() => onlineManager.setOnline(true));
 
 function openTheEmail(user = unconfirmed) {
   return openPageAt('/profile/email', EmailPage, user, '/profile');
@@ -169,4 +173,31 @@ it('closes both fields while the correction is being sent', async () => {
   expect(screen.getByLabelText('Current password')).toBeDisabled();
   answer.letItGo();
   await waitFor(() => expect(router.state.location.pathname).toBe('/profile'));
+});
+
+it('says under the address that another tab has corrected it meanwhile, and keeps what was typed', async () => {
+  silenceTheErrorLog();
+  let sent = 0;
+  server.use(
+    http.put(EMAIL_PATH, () => {
+      sent += 1;
+      return new HttpResponse(null, { status: 204 });
+    }),
+  );
+  openTheEmail();
+  await screen.findByRole('textbox', { name: 'New e-mail' });
+  act(() => onlineManager.setOnline(false));
+  await fillAndSend();
+  await screen.findByRole('button', { name: 'Saving…' });
+
+  noteAnActionDone('email');
+  act(() => onlineManager.setOnline(true));
+
+  const address = screen.getByRole('textbox', { name: 'New e-mail' });
+  await waitFor(() => expect(address).toHaveAccessibleDescription('Changed in another window.'));
+  expect(address).toHaveFocus();
+  expect(address).toHaveValue('new@example.com');
+  expect(screen.getByLabelText('Current password')).toHaveValue('the current one');
+  expect(screen.getByLabelText('Current password')).not.toHaveAttribute('aria-invalid', 'true');
+  expect(sent).toBe(0);
 });

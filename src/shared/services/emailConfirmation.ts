@@ -52,7 +52,12 @@ export function useSendConfirmationLetter() {
     ...owned(
       (_: void, asked) =>
         request<void>('/api/v1/email-confirmation-letters', { method: 'POST' }, asked),
-      { action: 'confirmation-letter' },
+      // A corrected address gets a letter of its own, and another letter would make its link invalid.
+      {
+        action: 'confirmation-letter',
+        saved: ({ email, emailConfirmed }) => `${email} ${emailConfirmed}`,
+        outdatedBy: ['confirmation-letter', 'email'],
+      },
     ),
     onSuccess: (_data, _variables, _result, context) =>
       useToasts.getState().showDone(t('emailLine.sent'), windowOf(context)),

@@ -4,9 +4,11 @@ import { expect, it } from 'vitest';
 import { silenceTheErrorLog } from '../testing/log';
 import { anAnswerHeldBack } from '../testing/heldAnswer';
 import { newRequests, withRequests } from '../testing/render';
-import { sentForTheNextUser } from '../testing/waitingAction';
+import { afterWaiting, noteEveryActionDoneBut, sentForTheNextUser } from '../testing/waitingAction';
 import { learner, ME_PATH, problem, server } from '../testing/server';
+import { isActionTakenBack } from './actions';
 import { askWhoAmIAnew } from './me';
+import { noteAnActionDone } from './owner';
 import { useGiveStatisticsConsent } from './statisticsConsent';
 
 const CONSENT_PATH = '/api/v1/users/me/statistics-consent';
@@ -126,4 +128,52 @@ it('does not send the choice for the next user when it waited for the network', 
   );
 
   expect(sent).toBe(0);
+});
+
+it('is not sent over a choice made twice in another tab, back to the one shown at the press', async () => {
+  const requests = newRequests();
+  requests.setQueryData(['me'], learner);
+
+  const { sent, error } = await afterWaiting(
+    {
+      useAction: useGiveStatisticsConsent,
+      variables: true,
+      method: 'put',
+      path: CONSENT_PATH,
+      requests,
+    },
+    () => {
+      noteAnActionDone('statistics-consent');
+      noteAnActionDone('statistics-consent');
+    },
+  );
+
+  expect(sent).toBe(0);
+  expect(isActionTakenBack(error)).toBe(true);
+});
+
+it.each([
+  ['whatever else is done in another tab', {}, 1],
+  ['not over another choice shown by then', { statisticsConsent: !learner.statisticsConsent }, 0],
+  ['not once the question after 18 is answered', { statisticsConsentQuestionPending: true }, 0],
+])('is sent %s', async (_, now, count) => {
+  server.use(http.get(ME_PATH, () => HttpResponse.json(learner)));
+  const requests = newRequests();
+  requests.setQueryData(['me'], learner);
+
+  const { sent } = await afterWaiting(
+    {
+      useAction: useGiveStatisticsConsent,
+      variables: true,
+      method: 'put',
+      path: CONSENT_PATH,
+      requests,
+    },
+    () => {
+      noteEveryActionDoneBut('statistics-consent');
+      requests.setQueryData(['me'], { ...learner, ...now });
+    },
+  );
+
+  expect(sent).toBe(count);
 });

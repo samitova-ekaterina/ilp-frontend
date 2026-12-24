@@ -1,3 +1,4 @@
+import { onlineManager } from '@tanstack/react-query';
 import { act, render, renderHook, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { http, HttpResponse } from 'msw';
@@ -8,6 +9,8 @@ import { PageHeading } from '../shared/components/PageHeading';
 import type { MeResponse } from '../shared/models/api';
 import EmailConfirmationPage from '../features/auth/pages/EmailConfirmationPage';
 import { askWhoAmIAnew, useMe } from '../shared/services/me';
+import { useChangeProfile } from '../features/profile/services/profile';
+import { ChangedElsewhere } from '../shared/services/refusals';
 import { currentSession } from '../shared/services/request';
 import { useSignOut } from '../shared/services/session';
 import { rememberThePause, useShownRefusal } from '../shared/services/shownRefusal';
@@ -651,4 +654,27 @@ it.each([
   expect(whileAway).toBe(before);
   await waitFor(() => expect(asked).toBe(before + times));
   visibility.mockRestore();
+});
+
+it('hears which action another tab has done: the same one still waiting here is not sent over it', async () => {
+  const tab = anotherTab();
+  server.use(signedInAs(teacher));
+  const requests = newRequests();
+  openTheNameFormOf(requests);
+  await screen.findByRole('textbox', { name: 'Name' });
+  const { result } = renderHook(() => useChangeProfile('name'), {
+    wrapper: ({ children }) => withRequests(children, requests),
+  });
+  act(() => {
+    onlineManager.setOnline(false);
+    result.current.mutate({ displayName: 'A name' });
+  });
+  await waitFor(() => expect(result.current.isPaused).toBe(true));
+
+  tab.saves('name');
+  await aTurnForTheMessages();
+  act(() => onlineManager.setOnline(true));
+
+  await waitFor(() => expect(result.current.error).toBeInstanceOf(ChangedElsewhere));
+  tab.close();
 });

@@ -11,6 +11,7 @@ import type {
 import { LEARNING_LINKS_KEY } from '../../../shared/services/learningLinks';
 import {
   noteTheCorrection,
+  rolesOf,
   showAndTellTheChange,
   showTheChange,
 } from '../../../shared/services/me';
@@ -42,7 +43,12 @@ export function useStartRole(kind: 'teaching' | 'learning') {
         await request<void>(`/api/v1/users/me/${kind}`, { method: 'PUT' }, asked);
         await showAndTellTheChange(client);
       },
-      { action: kind },
+      {
+        action: kind,
+        // Added in another tab meanwhile, the role is there: nothing is left to ask for.
+        saved: (user) =>
+          String(rolesOf(user).includes(kind === 'teaching' ? 'teacher' : 'learner')),
+      },
     ),
     // The message comes also after the window was closed with Cancel while the server answered.
     onSuccess: (_data, _variables, _result, context) =>
@@ -110,6 +116,11 @@ function sendJson(
 // After each change the profile shows what the server has saved, so "who am I" is asked anew.
 // Each row of the profile is its own action: a name on its way does not hold the time zone.
 const ROW_OF = { name: 'name', 'time-zone': 'timeZone', language: 'language' } as const;
+const FIELD_OF = {
+  name: 'displayName',
+  'time-zone': 'timeZone',
+  language: 'interfaceLanguage',
+} as const;
 
 // The screen turns to the new language before the change is over: the message is in it too, and no other language
 // is chosen in the form meanwhile. Not for another user who has signed in since.
@@ -133,7 +144,12 @@ export function useChangeProfile(action: keyof typeof ROW_OF) {
           asked,
         );
       },
-      { action },
+      {
+        action,
+        saved: (user) => String(user[FIELD_OF[action]]),
+        outdatedBy: [action],
+        toldWhenOutdated: true,
+      },
     ),
     // Told also after the form was left; the form open still only leads back to the profile.
     onSuccess: (_data, _variables, _result, context) =>
@@ -202,7 +218,12 @@ export function useCorrectEmail() {
         }
         await showTheChange(client);
       },
-      { action: 'email' },
+      {
+        action: 'email',
+        saved: ({ email }) => email,
+        outdatedBy: ['email'],
+        toldWhenOutdated: true,
+      },
     ),
     onSuccess: (_data, _variables, _result, context) =>
       useToasts.getState().showDone(t('profile:email.saved'), windowOf(context)),

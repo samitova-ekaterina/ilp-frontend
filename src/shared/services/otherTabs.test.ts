@@ -1,7 +1,10 @@
 import { afterEach, expect, it, vi } from 'vitest';
 import {
   actOnAChangeOfTheUser,
+  ACTION_DONE_KEY,
+  listenToTheActionsDone,
   listenToTheCorrections,
+  tellTheActionDone,
   tellTheCorrection,
   canHearTheOtherTabs,
   listenToTheChangesOfTheProfile,
@@ -296,4 +299,45 @@ it('tells of a new password through a key of its own where the channel is missin
 
   expect(localStorage.getItem('ilp.new-password')).not.toBeNull();
   expect(localStorage.getItem('ilp.profile-changed')).toBeNull();
+});
+
+it('tells which action is done and hears it from another tab, apart from any other message', async () => {
+  const heard = heardByAnotherTab();
+  const stopped = vi.fn();
+  listenToTheActionsDone(stopped)();
+  const onDone = vi.fn();
+  const stop = listenToTheActionsDone(onDone);
+
+  tellTheActionDone('name');
+  anotherTab.postMessage(PROFILE_CHANGED);
+  anotherTab.postMessage(null);
+  anotherTab.postMessage(CORRECTION);
+  anotherTab.postMessage({ done: 'language' });
+
+  await expect(heard).resolves.toEqual({ done: 'name' });
+  await vi.waitFor(() => expect(onDone).toHaveBeenCalled());
+  expect(onDone.mock.calls).toEqual([['language']]);
+  expect(stopped).not.toHaveBeenCalled();
+  stop();
+});
+
+it('tells which action is done through a key of its own where the channel is missing, anew each time', async () => {
+  vi.stubGlobal('BroadcastChannel', undefined);
+  const withoutTheChannel = await import('./otherTabs');
+  const onDone = vi.fn();
+  const stop = withoutTheChannel.listenToTheActionsDone(onDone);
+
+  withoutTheChannel.tellTheActionDone('time-zone');
+  const first = localStorage.getItem(ACTION_DONE_KEY);
+  withoutTheChannel.tellTheActionDone('time-zone');
+  const second = localStorage.getItem(ACTION_DONE_KEY);
+  window.dispatchEvent(new StorageEvent('storage', { key: USER_CHANGED_KEY, newValue: 'x' }));
+  window.dispatchEvent(new StorageEvent('storage', { key: 'ilp.action-done', newValue: second }));
+
+  expect(first).toMatch(/^time-zone [0-9a-z]+(-[0-9a-z]+){3}$/);
+  expect(second).not.toBe(first);
+  expect(onDone.mock.calls).toEqual([['time-zone']]);
+  stop();
+  window.dispatchEvent(new StorageEvent('storage', { key: ACTION_DONE_KEY, newValue: first }));
+  expect(onDone).toHaveBeenCalledOnce();
 });

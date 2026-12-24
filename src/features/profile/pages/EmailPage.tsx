@@ -11,6 +11,7 @@ import { TextField } from '../../../shared/components/TextField';
 import { emailRule } from '../../../shared/services/emailAddress';
 import { fieldErrorText } from '../../../shared/services/formRefusals';
 import { useMe } from '../../../shared/services/me';
+import { CHANGED_ELSEWHERE } from '../../../shared/services/refusals';
 import { isApiError } from '../../../shared/services/request';
 import { ChangeScreen } from '../components/ChangeScreen';
 import styles from '../components/ChangeScreen.module.css';
@@ -25,8 +26,14 @@ import { useRefusalLine } from '../services/refusalLine';
 import { useBackToTheProfile } from '../services/saved';
 
 const FIELDS = ['email', 'currentPassword'] as const;
-// The address belongs to another account: said under the field of the address, not under the last field.
-const TAKEN = 'user.email-taken';
+// The address belongs to another account or was corrected in another tab: said under the field of the address,
+// not under the last field.
+const ABOUT_THE_ADDRESS = ['user.email-taken', CHANGED_ELSEWHERE];
+
+function isAboutTheAddress(reason: string | undefined): reason is string {
+  return reason !== undefined && ABOUT_THE_ADDRESS.includes(reason);
+}
+
 const rules = z.object({
   email: emailRule,
   currentPassword: z.string().min(1, { error: 'not-blank' }),
@@ -69,8 +76,9 @@ function EmailForm() {
       },
       onError: (error) => {
         fields.open();
-        if (isApiError(error) && error.problem?.code === TAKEN) {
-          setError('email', { type: 'server', message: TAKEN }, { shouldFocus: true });
+        const reason = isApiError(error) ? error.problem?.code : undefined;
+        if (isAboutTheAddress(reason)) {
+          setError('email', { type: 'server', message: reason }, { shouldFocus: true });
           return;
         }
         refusal.take(error);
@@ -78,10 +86,9 @@ function EmailForm() {
     });
   });
 
-  const emailError =
-    errors.email?.message === TAKEN
-      ? t(`common:refusals.${TAKEN}`)
-      : errors.email && fieldErrorText(t, 'email', errors.email.message);
+  const emailError = isAboutTheAddress(errors.email?.message)
+    ? t(`common:refusals.${errors.email.message}`)
+    : errors.email && fieldErrorText(t, 'email', errors.email.message);
   const email = register('email');
   const currentPassword = register('currentPassword');
   return (

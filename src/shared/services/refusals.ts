@@ -1,9 +1,25 @@
 import type { TFunction } from 'i18next';
 import { languageOfTheTexts } from '../i18n/i18n';
-import type { ApiError } from './request';
+import { ApiError } from './request';
 
 const SECONDS_IN_A_MINUTE = 60;
 const SPARE_TEXT = 'errors.unexpected';
+
+const CONFLICT = 409;
+export const CHANGED_ELSEWHERE = 'changed-elsewhere';
+
+// Not sent, because another tab has saved the same data later: told by the form or in a message, as a refusal of the server.
+export class ChangedElsewhere extends ApiError {
+  constructor() {
+    super(CONFLICT, {
+      code: CHANGED_ELSEWHERE,
+      detail: 'Another tab has saved the same data later.',
+      requestId: '',
+      status: CONFLICT,
+      title: 'Not sent',
+    });
+  }
+}
 
 // The server may name no reason and still say how long to wait: the time is kept without the reason.
 export type Refusal = {

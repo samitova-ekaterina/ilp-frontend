@@ -608,6 +608,67 @@ test.describe('what another tab has made out of date', () => {
     }
   }
 
+  // What was typed here waits for the network while the other tab saves the same row: the later one stays there,
+  // and the one typed here is not lost.
+  async function typedAndWaiting(page: Page): Promise<{ server: OneUser; other: Page }> {
+    const server = new OneUser(anna);
+    await server.serve(page);
+    await page.goto('/profile/name');
+    const other = await anotherTab(page, server);
+    await other.goto('/profile/name');
+    await page.getByRole('textbox', { name: 'Name' }).fill('Before');
+    await page.evaluate(() => window.dispatchEvent(new Event('offline')));
+    await page.getByRole('button', { name: 'Save' }).click();
+    await expect(page.getByRole('button', { name: 'Saving…' })).toBeDisabled();
+    return { server, other };
+  }
+
+  async function savesTheName(other: Page, name: string): Promise<void> {
+    await other.goto('/profile/name');
+    await other.getByRole('textbox', { name: 'Name' }).fill(name);
+    await other.getByRole('button', { name: 'Save' }).click();
+    await expect(other.getByRole('link', { name: `Name ${name}` })).toBeVisible();
+  }
+
+  for (const { how, names } of [
+    { how: 'another name', names: ['Later'] },
+    { how: 'the same name again', names: ['Anna Kowalska'] },
+    { how: 'another name and the first one back', names: ['Later', 'Anna Kowalska'] },
+  ]) {
+    test(`the name not sent yet, once ${how} is saved there: the form says so and keeps it`, async ({
+      page,
+    }) => {
+      const { server, other } = await typedAndWaiting(page);
+      for (const name of names) {
+        await savesTheName(other, name);
+      }
+
+      await page.evaluate(() => window.dispatchEvent(new Event('online')));
+
+      const field = page.getByRole('textbox', { name: 'Name' });
+      await expect(field).toHaveAccessibleDescription('Changed in another window.');
+      await expect(field).toHaveValue('Before');
+      expect(server.signedIn?.displayName).toBe(names.at(-1));
+      // Pressed again, it is the later one.
+      await page.getByRole('button', { name: 'Save' }).click();
+      await expect(page.getByRole('link', { name: 'Name Before' })).toBeVisible();
+      expect(server.signedIn?.displayName).toBe('Before');
+    });
+  }
+
+  test('the name not sent yet, its form left: a message names it', async ({ page }) => {
+    const { server, other } = await typedAndWaiting(page);
+    // The message about the network stands over Back: the menu leads away from the form too.
+    await page.getByRole('navigation').getByRole('link', { name: 'Profile' }).click();
+    await savesTheName(other, 'Later');
+
+    await page.evaluate(() => window.dispatchEvent(new Event('online')));
+
+    await expect(page.getByText('Name: Changed in another window.')).toBeVisible();
+    await expect(page.getByRole('link', { name: 'Name Later' })).toBeVisible();
+    expect(server.signedIn?.displayName).toBe('Later');
+  });
+
   test('the language saved here before the one saved there', async ({ page }) => {
     const server = new OneUser(anna);
     await server.serve(page);

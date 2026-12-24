@@ -1,10 +1,16 @@
+import type { MeResponse } from '../../../shared/models/api';
 import { act, renderHook, waitFor } from '@testing-library/react';
 import i18n from 'i18next';
 import { http, HttpResponse } from 'msw';
 import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 import { anAnswerHeldBack } from '../../../shared/testing/heldAnswer';
 import { silenceTheErrorLog } from '../../../shared/testing/log';
-import { sentForTheNextUser } from '../../../shared/testing/waitingAction';
+import {
+  type ActionHook,
+  afterWaiting,
+  noteEveryActionDoneBut,
+  sentForTheNextUser,
+} from '../../../shared/testing/waitingAction';
 import { newRequests, withRequests } from '../../../shared/testing/render';
 import {
   LEARNING_LINKS_PATH,
@@ -14,7 +20,9 @@ import {
   server,
   teacher,
 } from '../../../shared/testing/server';
-import { takeBack } from '../../../shared/services/actions';
+import { isActionTakenBack, type OnceAtATime, takeBack } from '../../../shared/services/actions';
+import { noteAnActionDone } from '../../../shared/services/owner';
+import { ChangedElsewhere } from '../../../shared/services/refusals';
 import { askWhoAmIAnew } from '../../../shared/services/me';
 import { useLearningLinks } from '../../../shared/services/learningLinks';
 import {
@@ -590,6 +598,7 @@ describe('the own address corrected here', () => {
     await waitFor(() =>
       expect(other.heard).toEqual([
         { address: NEW, state: 'sent' },
+        { done: 'email' },
         { address: NEW, state: 'accepted' },
       ]),
     );
@@ -673,6 +682,7 @@ describe('the own address corrected here', () => {
     await waitFor(() =>
       expect(other.heard).toEqual([
         { address: NEW, state: 'sent' },
+        { done: 'email' },
         { address: NEW, state: 'accepted' },
       ]),
     );
@@ -779,5 +789,129 @@ describe('the language of the screen after a change', () => {
     await act(() => result.current.mutateAsync({ interfaceLanguage: 'ru' }).catch(() => undefined));
 
     expect(languageOfTheTexts()).toBe('en');
+  });
+});
+
+describe('what another tab has made out of date before it is sent', () => {
+  type Row = {
+    row: OnceAtATime;
+    useAction: ActionHook;
+    method: 'patch' | 'put';
+    path: string;
+    later: Partial<MeResponse>;
+  };
+  const rows: Row[] = [
+    {
+      row: 'name',
+      useAction: () => useChangeProfile('name'),
+      method: 'patch',
+      path: ME_PATH,
+      later: { displayName: 'Later' },
+    },
+    {
+      row: 'time-zone',
+      useAction: () => useChangeProfile('time-zone'),
+      method: 'patch',
+      path: ME_PATH,
+      later: { timeZone: 'Etc/UTC' },
+    },
+    {
+      row: 'language',
+      useAction: () => useChangeProfile('language'),
+      method: 'patch',
+      path: ME_PATH,
+      later: { interfaceLanguage: 'pl' },
+    },
+    {
+      row: 'email',
+      useAction: useCorrectEmail,
+      method: 'put',
+      path: '/api/v1/users/me/email',
+      later: { email: 'later@example.com' },
+    },
+  ];
+
+  function pressed({ useAction, method, path }: Row) {
+    const requests = newRequests();
+    requests.setQueryData(['me'], learner);
+    return { useAction, method, path, variables: { email: 'before@example.com' }, requests };
+  }
+
+  it.each(rows)('$row: not sent over other data saved there, and told why', async (one) => {
+    const action = pressed(one);
+
+    const { sent, error } = await afterWaiting(action, () =>
+      action.requests.setQueryData(['me'], { ...learner, ...one.later }),
+    );
+
+    expect(error).toBeInstanceOf(ChangedElsewhere);
+    expect(sent).toBe(0);
+  });
+
+  it.each(rows)('$row: not sent over the same data saved there again', async (one) => {
+    const { sent, error } = await afterWaiting(pressed(one), () => noteAnActionDone(one.row));
+
+    expect(error).toBeInstanceOf(ChangedElsewhere);
+    expect(sent).toBe(0);
+  });
+
+  it.each(rows)('$row: sent when something else is saved there', async (one) => {
+    const action = pressed(one);
+    server.use(http.get(ME_PATH, () => HttpResponse.json(learner)));
+
+    const { sent, error } = await afterWaiting(action, () => {
+      noteEveryActionDoneBut(one.row);
+      action.requests.setQueryData(['me'], { ...learner, statisticsConsent: true });
+    });
+
+    expect(error).toBeNull();
+    expect(sent).toBe(1);
+  });
+
+  it.each([
+    ['teaching', learner],
+    ['learning', teacher],
+  ] as const)(
+    'the role of %s got there: not asked for again, with nothing to tell',
+    async (kind, user) => {
+      const requests = newRequests();
+      requests.setQueryData(['me'], user);
+
+      const { sent, error } = await afterWaiting(
+        {
+          useAction: () => useStartRole(kind),
+          method: 'put',
+          path: `/api/v1/users/me/${kind}`,
+          requests,
+        },
+        () => requests.setQueryData(['me'], { ...user, roles: ['learner', 'teacher'] }),
+      );
+
+      expect(isActionTakenBack(error)).toBe(true);
+      expect(sent).toBe(0);
+    },
+  );
+
+  it.each([
+    {
+      what: 'the role of teaching',
+      useAction: () => useStartRole('teaching'),
+      path: 'me/teaching',
+    },
+    {
+      what: 'the role of learning',
+      useAction: () => useStartRole('learning'),
+      path: 'me/learning',
+    },
+    { what: 'the password', useAction: useChangePassword, path: 'me/password' },
+  ])('$what: sent whatever is saved there', async ({ useAction, path }) => {
+    server.use(http.get(ME_PATH, () => HttpResponse.json(learner)));
+
+    const { sent } = await afterWaiting(
+      { useAction, method: 'put', path: `/api/v1/users/${path}`, variables: {} },
+      () => noteEveryActionDoneBut(),
+    );
+
+    expect(sent).toBe(1);
   });
 });

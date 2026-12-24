@@ -3,10 +3,11 @@ import { http, HttpResponse } from 'msw';
 import { expect, it } from 'vitest';
 import { silenceTheErrorLog } from '../testing/log';
 import { newRequests, withRequests } from '../testing/render';
-import { sentForTheNextUser } from '../testing/waitingAction';
+import { afterWaiting, noteEveryActionDoneBut, sentForTheNextUser } from '../testing/waitingAction';
 import { learner, ME_PATH, problem, server } from '../testing/server';
 import { useConfirmEmail, useLetterAgain, useSendConfirmationLetter } from './emailConfirmation';
-import { useResultOfTheLink } from './actions';
+import { isActionTakenBack, useResultOfTheLink } from './actions';
+import { noteAnActionDone } from './owner';
 import { startAnotherSession } from './request';
 import { useToasts } from './toasts';
 
@@ -259,4 +260,59 @@ it('asks for one letter when Send again is pressed twice before the page redraws
   await waitFor(() => expect(sent).toBe(2));
 
   expect(result.current.onItsWay).toBe(false);
+});
+
+it.each([
+  ['the address corrected there', { email: 'later@example.com' }, null, 0],
+  ['the address confirmed there', { emailConfirmed: true }, null, 0],
+  ['the address corrected there and back', {}, 'email', 0],
+  ['a letter sent there', {}, 'confirmation-letter', 0],
+  ['a name saved there', { displayName: 'Later' }, 'name', 1],
+])(
+  'sends no other letter after %s, or sends it after something else',
+  async (_, changed, done, count) => {
+    const requests = newRequests();
+    const user = { ...learner, emailConfirmed: false };
+    requests.setQueryData(['me'], user);
+
+    const { sent, error } = await afterWaiting(
+      { useAction: useSendConfirmationLetter, method: 'post', path: LETTERS_PATH, requests },
+      () => {
+        requests.setQueryData(['me'], { ...user, ...changed });
+        if (done !== null) {
+          noteAnActionDone(done);
+        }
+      },
+    );
+
+    expect(sent).toBe(count);
+    expect(isActionTakenBack(error)).toBe(count === 0);
+  },
+);
+
+it('sends the letter whatever else is done in another tab', async () => {
+  const { sent } = await afterWaiting(
+    { useAction: useSendConfirmationLetter, method: 'post', path: LETTERS_PATH },
+    () => noteEveryActionDoneBut('confirmation-letter', 'email'),
+  );
+
+  expect(sent).toBe(1);
+});
+
+it('does not send the letter once the address is confirmed in another tab, also after a try left without an answer', async () => {
+  const requests = newRequests();
+  requests.setQueryData(['me'], { ...learner, emailConfirmed: false });
+  server.use(http.post(LETTERS_PATH, () => HttpResponse.error()));
+  document.cookie = 'XSRF-TOKEN=a-token; Path=/';
+  const { result } = renderHook(useSendConfirmationLetter, {
+    wrapper: ({ children }) => withRequests(children, requests),
+  });
+  await act(() => result.current.mutateAsync().catch(() => undefined));
+
+  const { sent } = await afterWaiting(
+    { useAction: useSendConfirmationLetter, method: 'post', path: LETTERS_PATH, requests },
+    () => requests.setQueryData(['me'], { ...learner, emailConfirmed: true }),
+  );
+
+  expect(sent).toBe(0);
 });

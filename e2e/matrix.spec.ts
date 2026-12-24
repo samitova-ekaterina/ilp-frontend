@@ -2,6 +2,7 @@ import type { Locator, Page } from '@playwright/test';
 import type { MeResponse } from '../src/shared/models/api/index.ts';
 import type { LetterAction, OnceAtATime } from '../src/shared/services/actions.ts';
 import { expect, GUEST, learner, teacherAndLearner, test, withTheToken } from './app.ts';
+import { untilUsed } from './answers.ts';
 import { aLink, bob, type Held, heldBack } from './twoUsers.ts';
 
 // Each action that changes something against each event that may come between its press and its answer.
@@ -28,6 +29,9 @@ type Row = {
   apply?: (user: MeResponse | null) => MeResponse | null;
   // An action not sent yet: taken back when the user leaves, or sent once the network is back.
   notSentYet: 'taken back' | 'goes';
+  // The same action done in another tab of the user while this one waits: it is not sent over the later one, or the
+  // server has nothing to lose by it. A guest's action has no data that another tab could change.
+  doneInAnotherTab: 'not sent' | 'goes' | 'no data';
   done: (page: Page) => Locator;
   refusal: Answer;
   refused: (page: Page) => Locator;
@@ -84,6 +88,7 @@ const ofTheProfile = (row: RegExp) => ({
   button: submit,
   leave: inTheMenu('Profile'),
   comeBack: theRow(row),
+  doneInAnotherTab: 'not sent' as const,
   readsTheProfile: true as const,
 });
 
@@ -97,6 +102,7 @@ const onTheProfile = {
   },
   comeBack: inTheMenu('Profile'),
   notSentYet: 'goes' as const,
+  doneInAnotherTab: 'not sent' as const,
   refusal: NOT_DONE,
   refused: text('It did not work.'),
 };
@@ -206,6 +212,8 @@ const ROWS: Record<OnceAtATime | LetterAction, Row | Record<string, Row>> = {
       await page.getByLabel('New password', { exact: true }).fill(`${PASSWORD} anew`);
     },
     notSentYet: 'taken back',
+    // The server compares the current password, and the one typed here is not current any more.
+    doneInAnotherTab: 'goes',
     done: text('Password changed. Other devices are signed out.'),
     refusal: refusedField('currentPassword', 'incorrect'),
     refused: text('Change password: Current password is incorrect.'),
@@ -247,6 +255,8 @@ const ROWS: Record<OnceAtATime | LetterAction, Row | Record<string, Row>> = {
     },
     comeBack: theRow(/^My groups/),
     notSentYet: 'taken back',
+    // The group is left already, and the server says so.
+    doneInAnotherTab: 'goes',
     done: text('You left the group.'),
   },
   'confirmation-letter': {
@@ -263,6 +273,7 @@ const ROWS: Record<OnceAtATime | LetterAction, Row | Record<string, Row>> = {
     api: '**/api/v1/sessions/current',
     button: (page) => page.getByRole('button', { name: 'Sign out' }),
     apply: () => null,
+    doneInAnotherTab: 'no data',
     done: heading('Sign in'),
     ofAnyUser: true,
   },
@@ -280,6 +291,7 @@ const ROWS: Record<OnceAtATime | LetterAction, Row | Record<string, Row>> = {
     comeBack: inTheMenu('Sign in'),
     apply: () => learner,
     notSentYet: 'taken back',
+    doneInAnotherTab: 'no data',
     done: heading('Today'),
     refusal: { status: 401, json: problem('auth.invalid-credentials') },
     refused: text('Sign in: Incorrect e-mail or password.'),
@@ -307,6 +319,7 @@ const ROWS: Record<OnceAtATime | LetterAction, Row | Record<string, Row>> = {
     comeBack: inTheMenu('Create account'),
     apply: () => learner,
     notSentYet: 'taken back',
+    doneInAnotherTab: 'no data',
     done: heading('Today'),
     refusal: { status: 409, json: problem('user.email-taken') },
     refused: text('Create account: An account with this e-mail already exists.'),
@@ -323,6 +336,7 @@ const ROWS: Record<OnceAtATime | LetterAction, Row | Record<string, Row>> = {
     leave: inTheMenu('Sign in'),
     comeBack: (page) => page.getByRole('link', { name: 'Forgot password?' }).click(),
     notSentYet: 'taken back',
+    doneInAnotherTab: 'no data',
     done: text('If an account with this e-mail exists'),
     refusal: NOT_DONE,
     refused: text('Forgot password: It did not work.'),
@@ -338,6 +352,7 @@ const ROWS: Record<OnceAtATime | LetterAction, Row | Record<string, Row>> = {
     leave: inTheMenu('Sign in'),
     comeBack: (page) => page.goBack(),
     notSentYet: 'taken back',
+    doneInAnotherTab: 'no data',
     done: text('Password changed. Sign in with the new password.'),
     refusal: refusedField('password', 'compromised'),
     refused: text('Found among leaked passwords'),
@@ -353,6 +368,7 @@ const ROWS: Record<OnceAtATime | LetterAction, Row | Record<string, Row>> = {
     leave: inTheMenu('Sign in'),
     comeBack: (page) => page.goBack(),
     notSentYet: 'goes',
+    doneInAnotherTab: 'no data',
     done: text('Your e-mail is confirmed.'),
     refusal: { status: 409, json: problem('auth.link-expired') },
     refused: text('The link has expired.'),
@@ -491,6 +507,32 @@ async function left(page: Page, { leave }: Row): Promise<void> {
 // The place of the action does not offer it a second time.
 async function expectOnItsWay(page: Page, { onItsWay, button }: Row): Promise<void> {
   await (onItsWay?.(page) ?? expect(button!(page)).toBeDisabled());
+}
+
+// The press has been taken here: from now on the action waits.
+async function expectPressed(page: Page, row: Row): Promise<void> {
+  await expect(row.button!(page)).toBeDisabled();
+}
+
+// Its button is closed while it waits; a role got in another tab has no button at all.
+async function isOnItsWay(page: Page, row: Row): Promise<boolean> {
+  // Read at once: a button that goes away with its page must not be waited for.
+  return row.button!(page).evaluateAll((buttons) =>
+    buttons.some((button) => button.matches(':disabled, [aria-disabled="true"]')),
+  );
+}
+
+// The messages of the other tabs that have reached this one.
+async function countTheMessages(page: Page): Promise<() => Promise<number>> {
+  await page.evaluate(() => {
+    const kept = { messages: 0 };
+    Object.assign(window, { kept });
+    new BroadcastChannel('ilp.user').addEventListener('message', () => {
+      kept.messages += 1;
+    });
+  });
+  return () =>
+    page.evaluate(() => (window as unknown as { kept: { messages: number } }).kept.messages);
 }
 
 test.describe.configure({ mode: 'parallel' });
@@ -672,6 +714,52 @@ for (const { name, row } of rows) {
 
           await expect(row.done(page)).toHaveCount(0);
           await expect(row.refused(page)).toHaveCount(0);
+        });
+      }
+    }
+
+    if (row.doneInAnotherTab !== 'no data') {
+      const both = row.doneInAnotherTab === 'goes' ? 2 : 1;
+      for (const wait of ['the network', 'the token'] as const) {
+        test(`done in another tab while it waits for ${wait}: ${row.doneInAnotherTab}`, async ({
+          page,
+        }) => {
+          const other = await page.context().newPage();
+          await server.serve(other);
+          await other.goto(row.path);
+          await row.prepare?.(other);
+          await expect(row.button!(other)).toBeEnabled();
+          const token = heldBack();
+          await start(page, server, async () => {
+            if (wait === 'the network') {
+              await network(page, 'offline');
+            } else {
+              await page.context().clearCookies();
+              server.heldToken = token;
+            }
+          });
+          await expectPressed(page, row);
+          await withTheToken(page);
+          const heard = await countTheMessages(page);
+
+          await row.button!(other).click();
+          await expect(row.done(other)).toBeVisible();
+          // An action that goes anyway tells nothing to wait for.
+          if (both === 1) {
+            await expect.poll(heard).toBeGreaterThan(0);
+          }
+          expect(server.sent).toBe(1);
+
+          if (wait === 'the network') {
+            await network(page, 'online');
+            await everythingHasGone(page);
+          } else {
+            await untilUsed(page, '/api/v1/languages', token.letGo);
+          }
+          await expect.poll(() => server.sent).toBe(both);
+          // The place of the action is free again: what waited has ended.
+          await expect.poll(() => isOnItsWay(page, row)).toBe(false);
+          expect(server.sent).toBe(both);
         });
       }
     }

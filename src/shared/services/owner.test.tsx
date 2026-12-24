@@ -1,8 +1,9 @@
+import * as otherTabs from './otherTabs';
 import { onlineManager, useMutation } from '@tanstack/react-query';
 import { act, renderHook, waitFor } from '@testing-library/react';
 import { http, HttpResponse } from 'msw';
 import { createMemoryRouter } from 'react-router';
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { newRequests, withRequests } from '../testing/render';
 import { ME_PATH, server, teacher, problem } from '../testing/server';
 import type { MeResponse } from '../models/api';
@@ -14,14 +15,18 @@ import {
   ofTheLink,
   useResultOfTheLink,
   isActionTakenBack,
+  takeBack,
 } from './actions';
 import {
   hasLeft,
   hearOfEveryLeaving,
+  noteAnActionDone,
   owned,
   useCancelNotSent,
   useNotSentAfterLeaving,
 } from './owner';
+import { ChangedElsewhere } from './refusals';
+import { anotherTab, aTurnForTheMessages } from '../testing/otherTab';
 import { AnswerOfAnEarlierSession, request, startAnotherSession } from './request';
 import { formOf, rememberThePause, useShownRefusal } from './shownRefusal';
 import { chosenAddress, openAddress } from './openAddress';
@@ -450,6 +455,270 @@ describe('a choice saved in another tab after the press here', () => {
     expect(changes.count).toBe(0);
     early.letItGo();
     await act(() => reading);
+  });
+});
+
+describe('the same action done in another tab', () => {
+  function aName(settings: { toldWhenOutdated?: boolean } = {}) {
+    const requests = newRequests();
+    const { result } = renderHook(
+      () =>
+        useMutation(
+          owned((_: void, asked) => request<void>(PATH, { method: 'PATCH' }, asked), {
+            action: 'name',
+            outdatedBy: ['name', 'email'],
+            ...settings,
+          }),
+        ),
+      { wrapper: ({ children }) => withRequests(children, requests) },
+    );
+    const press = async () => {
+      onlineManager.setOnline(false);
+      act(() => result.current.mutate());
+      await waitFor(() => expect(result.current.isPaused).toBe(true));
+    };
+    return { result, press, requests };
+  }
+
+  it.each([
+    ['name', undefined, ActionTakenBack],
+    ['email', undefined, ActionTakenBack],
+    ['name', true, ChangedElsewhere],
+  ])(
+    'as "%s" since the press makes it out of date, told: %s',
+    async (done, toldWhenOutdated, why) => {
+      const changes = theServerCountsTheChanges();
+      const { result, press } = aName({ toldWhenOutdated });
+      await press();
+
+      noteAnActionDone(done);
+      act(() => onlineManager.setOnline(true));
+
+      await waitFor(() => expect(result.current.error).toBeInstanceOf(why));
+      expect(changes.count).toBe(0);
+    },
+  );
+
+  it('before the press, or another action after it, does not hold it', async () => {
+    const changes = theServerCountsTheChanges();
+    const { result, press } = aName();
+    noteAnActionDone('name');
+    await press();
+
+    noteAnActionDone('language');
+    act(() => onlineManager.setOnline(true));
+
+    await waitFor(() => expect(result.current.isSuccess).toBe(true));
+    expect(changes.count).toBe(1);
+  });
+
+  it('is told to the other tabs once the server has accepted it, not when it refuses', async () => {
+    theServerCountsTheChanges();
+    const tab = anotherTab();
+    const { result } = aName();
+    server.use(
+      http.patch(PATH, () => HttpResponse.json(problem(409, 'common.conflict'), { status: 409 }), {
+        once: true,
+      }),
+    );
+    await act(() => result.current.mutateAsync().catch(() => undefined));
+    await aTurnForTheMessages();
+    expect(tab.heard).toEqual([]);
+
+    await act(() => result.current.mutateAsync());
+
+    await waitFor(() => expect(tab.heard).toEqual([{ done: 'name' }]));
+    tab.close();
+  });
+
+  it('counts in the same tab too: a letter waiting while the address is corrected here', async () => {
+    const changes = theServerCountsTheChanges();
+    const { result, press } = aName();
+    await press();
+    const { result: email } = renderHook(
+      () =>
+        useMutation({
+          ...owned((_: void, asked) => request<void>(PATH, { method: 'PATCH' }, asked), {
+            action: 'email',
+            outdatedBy: ['email'],
+          }),
+          networkMode: 'always' as const,
+        }),
+      { wrapper: ({ children }) => withRequests(children, newRequests()) },
+    );
+
+    await act(() => email.current.mutateAsync());
+    act(() => onlineManager.setOnline(true));
+
+    await waitFor(() => expect(result.current.error).toBeInstanceOf(ActionTakenBack));
+    expect(changes.count).toBe(1);
+  });
+
+  it('while the tab asks who is signed in, right before the sending, still makes it out of date', async () => {
+    const changes = theServerCountsTheChanges();
+    vi.spyOn(otherTabs, 'canHearTheOtherTabs').mockReturnValue(false);
+    const who = anAnswerHeldBack();
+    server.use(
+      http.get(ME_PATH, async () => {
+        await who.held();
+        return HttpResponse.json(teacher);
+      }),
+    );
+    const { result, requests } = aName();
+    requests.setQueryData(ME_KEY, teacher);
+    act(() => result.current.mutate());
+    await waitFor(() => expect(who.asked()).toBe(1));
+
+    noteAnActionDone('name');
+    who.letItGo();
+
+    await waitFor(() => expect(result.current.error).toBeInstanceOf(ActionTakenBack));
+    expect(changes.count).toBe(0);
+  });
+
+  it('is taken back also while the tab asks who is signed in, right before the sending', async () => {
+    const changes = theServerCountsTheChanges();
+    vi.spyOn(otherTabs, 'canHearTheOtherTabs').mockReturnValue(false);
+    const who = anAnswerHeldBack();
+    server.use(
+      http.get(ME_PATH, async () => {
+        await who.held();
+        return HttpResponse.json(teacher);
+      }),
+    );
+    const { result, requests } = aName();
+    requests.setQueryData(ME_KEY, teacher);
+    act(() => result.current.mutate());
+    await waitFor(() => expect(who.asked()).toBe(1));
+
+    act(() => expect(takeBack('name')).toBe(true));
+    who.letItGo();
+
+    await waitFor(() => expect(result.current.isPending).toBe(false));
+    expect(changes.count).toBe(0);
+  });
+
+  it('is not told when no tab holds such an action back', async () => {
+    theServerCountsTheChanges();
+    const tab = anotherTab();
+    const { result } = renderHook(
+      () =>
+        useMutation(
+          owned((_: void, asked) => request<void>(PATH, { method: 'PATCH' }, asked), {
+            action: 'password',
+          }),
+        ),
+      { wrapper: ({ children }) => withRequests(children, newRequests()) },
+    );
+
+    await act(() => result.current.mutateAsync());
+    await aTurnForTheMessages();
+
+    expect(tab.heard).toEqual([]);
+    tab.close();
+  });
+});
+
+describe('a try left without an answer', () => {
+  // The server has saved the name, and the tab does not know it: the next press must not take it for a change of another tab.
+  async function pressedAgainAfter(...answers: (() => Response)[]) {
+    const sent: string[] = [];
+    const requests = newRequests();
+    requests.setQueryData(ME_KEY, { ...teacher, displayName: 'First' });
+    vi.spyOn(otherTabs, 'canHearTheOtherTabs').mockReturnValue(false);
+    let saved = 'First';
+    server.use(
+      http.get(ME_PATH, () => HttpResponse.json({ ...teacher, displayName: saved })),
+      http.patch(PATH, async ({ request: received }) => {
+        const name = await received.text();
+        sent.push(name);
+        const answer = answers.shift()?.() ?? new HttpResponse(null, { status: 204 });
+        saved = answer.status === 429 ? saved : name;
+        return answer;
+      }),
+    );
+    const { result } = renderHook(
+      () =>
+        useMutation(
+          owned((body: string, asked) => request<void>(PATH, { method: 'PATCH', body }, asked), {
+            action: 'name',
+            saved: ({ displayName }) => String(displayName),
+          }),
+        ),
+      { wrapper: ({ children }) => withRequests(children, requests) },
+    );
+    await act(() => result.current.mutateAsync('Second').catch(() => undefined));
+    const again = (name: string) =>
+      act(() => result.current.mutateAsync(name).catch((error: unknown) => error));
+    const saveElsewhere = (name: string) => {
+      saved = name;
+    };
+    return { sent, again, saveElsewhere };
+  }
+
+  beforeEach(() => {
+    document.cookie = 'XSRF-TOKEN=a-token; Path=/';
+  });
+
+  it.each([
+    ['lost', () => HttpResponse.error()],
+    ['a failure of the server', () => new HttpResponse(null, { status: 500 })],
+  ])('(%s): the next press goes', async (_, answer) => {
+    const { sent, again } = await pressedAgainAfter(answer);
+
+    await again('Third');
+
+    expect(sent).toEqual(['Second', 'Third']);
+  });
+
+  it('is forgotten with the next answer: a change of another tab is seen again', async () => {
+    const { sent, again } = await pressedAgainAfter(() => HttpResponse.error());
+    await again('Third');
+
+    // The data shown here are still the ones before both tries.
+    expect(await again('Fourth')).toBeInstanceOf(ActionTakenBack);
+    expect(sent).toEqual(['Second', 'Third']);
+  });
+
+  it('(refused): the next press is compared', async () => {
+    const { sent, again } = await pressedAgainAfter(() =>
+      HttpResponse.json(problem(400, 'common.validation'), { status: 400 }),
+    );
+
+    expect(await again('Third')).toBeInstanceOf(ActionTakenBack);
+    expect(sent).toEqual(['Second']);
+  });
+
+  it('is not forgotten with a refusal after it: the server may still have saved the first try', async () => {
+    const { sent, again } = await pressedAgainAfter(
+      () => HttpResponse.error(),
+      () => HttpResponse.json(problem(429, 'common.rate-limited'), { status: 429 }),
+    );
+    await again('Third');
+
+    await again('Fourth');
+
+    expect(sent).toEqual(['Second', 'Third', 'Fourth']);
+  });
+
+  it('is not one whose token never came: the next press is compared', async () => {
+    document.cookie = 'XSRF-TOKEN=; Max-Age=0; Path=/';
+    server.use(http.get('/api/v1/languages', () => new HttpResponse(null, { status: 503 })));
+    const { sent, again, saveElsewhere } = await pressedAgainAfter();
+    expect(sent).toEqual([]);
+    document.cookie = 'XSRF-TOKEN=a-token; Path=/';
+    saveElsewhere('Later');
+
+    expect(await again('Third')).toBeInstanceOf(ActionTakenBack);
+    expect(sent).toEqual([]);
+  });
+
+  it('is of its own session: the next user is compared', async () => {
+    const { sent, again } = await pressedAgainAfter(() => HttpResponse.error());
+    startAnotherSession();
+
+    expect(await again('Third')).toBeInstanceOf(ActionTakenBack);
+    expect(sent).toEqual(['Second']);
   });
 });
 

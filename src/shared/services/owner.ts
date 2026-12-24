@@ -17,16 +17,19 @@ import {
   isTakenBack,
   nameOf,
   numberOf,
+  type OnceAtATime,
   takeBack,
 } from './actions';
-import { canHearTheOtherTabs, actOnAChangeOfTheUser } from './otherTabs';
-import { refusalOf } from './refusals';
+import { canHearTheOtherTabs, actOnAChangeOfTheUser, tellTheActionDone } from './otherTabs';
+import { ChangedElsewhere, refusalOf } from './refusals';
 import {
   AnswerOfAnEarlierSession,
   type Asked,
   currentSession,
   isApiError,
+  NETWORK_FAILURE,
   request,
+  SERVER_ERROR,
 } from './request';
 import { openAddress, rememberTheAddresses } from './openAddress';
 import {
@@ -47,6 +50,27 @@ const numbers = new WeakMap<MutationFunctionContext, { action: ActionKey; number
 
 // What was saved when the user made the choice: a later choice saved in another tab is not undone by this one.
 const savedAtThePress = new WeakMap<MutationFunctionContext, unknown>();
+
+// How many times each action has been done, here and in the other tabs. The saved data alone do not tell of a value
+// saved again unchanged or changed twice.
+const done = new Map<string, number>();
+const doneAtThePress = new WeakMap<MutationFunctionContext, string>();
+
+export function noteAnActionDone(name: string): void {
+  done.set(name, (done.get(name) ?? 0) + 1);
+}
+
+function timesDone(names: readonly OnceAtATime[]): string {
+  return names.map((name) => done.get(name) ?? 0).join(' ');
+}
+
+// The session in which a try of an action was left without an answer, until one is accepted: the server may have saved
+// it, so the data that differ from the ones shown at the next press may be the user's own.
+const leftUnanswered = new Map<string, symbol>();
+
+function mayBeSavedAlready(error: unknown): boolean {
+  return isApiError(error) && (error.status === NETWORK_FAILURE || error.status >= SERVER_ERROR);
+}
 
 // The form an action was asked from: the form shows the result itself, unless the user has left it.
 const askedFrom = new WeakMap<
@@ -82,7 +106,7 @@ export function isAskedOnAFormOpenedAgain(context: MutationFunctionContext): boo
 }
 
 // What an action gives each of its requests: whose it is and the check before each change is sent.
-export type Owner = Required<Pick<Asked, 'owner' | 'beforeSending'>>;
+export type Owner = Required<Pick<Asked, 'owner' | 'beforeSending' | 'onAccepted'>>;
 
 type Run<TData, TVariables> = (
   variables: TVariables,
@@ -108,6 +132,10 @@ type Settings<TVariables> = {
   action?: ActionKey | ((variables: TVariables) => ActionKey);
   // The saved data the action changes: when another tab has changed them since the press, the action is not sent.
   saved?: (user: MeResponse) => string;
+  // The actions which, done in another tab since the press, make this one out of date also with the same data saved.
+  outdatedBy?: readonly OnceAtATime[];
+  // What was typed is worth another try: the user is told why it is not saved. Otherwise the screen shows it all.
+  toldWhenOutdated?: boolean;
 };
 
 function knownUser(client: QueryClient): MeResponse | null | undefined {
@@ -134,17 +162,29 @@ async function sameUserAsBefore(
 // An action belongs to the user who started it: it is not sent and its result not shown for anyone else.
 export function owned<TData, TVariables = void>(
   run: Run<TData, TVariables>,
-  { resultKeptAfterAChange = false, action, saved }: Settings<TVariables> = {},
+  {
+    resultKeptAfterAChange = false,
+    action,
+    saved,
+    outdatedBy = [],
+    toldWhenOutdated = false,
+  }: Settings<TVariables> = {},
 ) {
   return {
     onMutate: (variables: TVariables, context: MutationFunctionContext): Pressed => {
       owners.set(context, currentSession());
       rememberTheWindowOf(context);
+      doneAtThePress.set(context, timesDone(outdatedBy));
+      const key = typeof action === 'function' ? action(variables) : action;
       const known = knownUser(context.client);
-      if (saved && known) {
+      // A role or a letter is sent with nothing chosen in it: its own lost try leaves nothing to take for another's.
+      const unsure =
+        key !== undefined &&
+        variables !== undefined &&
+        leftUnanswered.get(nameOf(key)) === currentSession();
+      if (saved && known && !unsure) {
         savedAtThePress.set(context, saved(known));
       }
-      const key = typeof action === 'function' ? action(variables) : action;
       if (key !== undefined) {
         numbers.set(context, { action: key, number: numberOf(key) });
         // Asked anew: what was told of the last asking is no news any more.
@@ -161,23 +201,42 @@ export function owned<TData, TVariables = void>(
       const once = numbers.get(context);
       const theUserHasChanged = () => !resultKeptAfterAChange && owner !== currentSession();
       let sent = false;
+      const outdated = () => (toldWhenOutdated ? new ChangedElsewhere() : new ActionTakenBack());
       const beforeSending = async () => {
         const now = await sameUserAsBefore(
           context.client,
           saved !== undefined && hasMissedAChange(),
         );
-        if (saved && now && savedAtThePress.get(context) !== saved(now)) {
+        if (
+          saved &&
+          now &&
+          savedAtThePress.has(context) &&
+          savedAtThePress.get(context) !== saved(now)
+        ) {
           context.client.setQueryData(ME_KEY, now);
-          throw new ActionTakenBack();
+          throw outdated();
+        }
+        if (doneAtThePress.get(context) !== timesDone(outdatedBy)) {
+          throw outdated();
         }
         if (once !== undefined) {
           goingOut(once.action, once.number);
           sent = true;
         }
       };
+      const onAccepted = () => {
+        if (once !== undefined) {
+          leftUnanswered.delete(nameOf(once.action));
+        }
+        // Only for the actions that may still hold another one back: nobody asks about the others.
+        if (once !== undefined && outdatedBy.length > 0) {
+          noteAnActionDone(nameOf(once.action));
+          tellTheActionDone(nameOf(once.action));
+        }
+      };
       let result: TData;
       try {
-        result = await run(variables, { owner, beforeSending }, context.client, {
+        result = await run(variables, { owner, beforeSending, onAccepted }, context.client, {
           end: (signedIn) => once && endTheLink(once.action, once.number, signedIn),
           fail: (failure) => once && failTheLink(once.action, once.number, failure),
         });
@@ -185,6 +244,9 @@ export function owned<TData, TVariables = void>(
         // A refusal is the user's who sent it: after a change it is not shown to the user there is now.
         if (theUserHasChanged()) {
           throw new AnswerOfAnEarlierSession();
+        }
+        if (once !== undefined && sent && mayBeSavedAlready(error)) {
+          leftUnanswered.set(nameOf(once.action), owner);
         }
         // Taken back while the token was asked for: a failure of the token is no news for a user who has left.
         if (once !== undefined && !sent && isTakenBack(once.action, once.number)) {

@@ -1,7 +1,7 @@
 import type { Problem } from '../models/api';
 
 export const NETWORK_FAILURE = 0;
-const SERVER_ERROR = 500;
+export const SERVER_ERROR = 500;
 
 const TOKEN_COOKIE = 'XSRF-TOKEN';
 const TOKEN_HEADER = 'X-XSRF-TOKEN';
@@ -154,12 +154,14 @@ export type Asked = {
   keptAfterAChange?: boolean;
   // A change is sent only after this check, each time: after the wait for the token and before a second try too.
   beforeSending?: () => Promise<void>;
+  // Called at the answer itself, before the caller reads anything else.
+  onAccepted?: () => void;
 };
 
 export async function request<T>(
   path: string,
   init?: RequestInit,
-  { owner = session, keptAfterAChange = false, beforeSending }: Asked = {},
+  { owner = session, keptAfterAChange = false, beforeSending, onAccepted }: Asked = {},
 ): Promise<T> {
   const theSameSession = () => {
     if (owner !== session) {
@@ -183,6 +185,7 @@ export async function request<T>(
   if (owner !== session && !keptAfterAChange) {
     throw new AnswerOfAnEarlierSession();
   }
+  onAccepted?.();
   return answer;
 }
 

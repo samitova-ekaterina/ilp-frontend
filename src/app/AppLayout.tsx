@@ -18,11 +18,13 @@ import {
   useMe,
 } from '../shared/services/me';
 import {
+  listenToTheActionsDone,
   listenToTheChangesOfTheProfile,
   listenToTheCorrections,
   listenToTheNewPasswords,
   listenToTheOtherTabs,
 } from '../shared/services/otherTabs';
+import { noteAnActionDone } from '../shared/services/owner';
 import { failureKey } from '../shared/services/request';
 import { forgetThePauseOf } from '../shared/services/shownRefusal';
 import { arrivedAfterTheSignOut, SIGN_IN_PATH, useSigningOut } from '../shared/services/session';
@@ -63,6 +65,8 @@ export function AppLayout() {
     () => listenToTheChangesOfTheProfile(() => void takeTheChangeOfAnotherTab(client)),
     [client],
   );
+  // An action done in another tab: the same one still waiting here is not sent over it.
+  useEffect(() => listenToTheActionsDone(noteAnActionDone), []);
   // The server may have lifted the pause of the sign-in, which a guest waits out here, and ended the session.
   useEffect(
     () =>
