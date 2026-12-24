@@ -638,7 +638,7 @@ describe('the own address corrected here', () => {
     await waitFor(() =>
       expect(other.heard).toEqual([
         { address: NEW, state: 'sent' },
-        { done: 'email' },
+        { done: 'email', pressedAt: expect.any(Number) as number },
         { address: NEW, state: 'accepted' },
       ]),
     );
@@ -722,7 +722,7 @@ describe('the own address corrected here', () => {
     await waitFor(() =>
       expect(other.heard).toEqual([
         { address: NEW, state: 'sent' },
-        { done: 'email' },
+        { done: 'email', pressedAt: expect.any(Number) as number },
         { address: NEW, state: 'accepted' },
       ]),
     );

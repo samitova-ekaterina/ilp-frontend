@@ -53,17 +53,22 @@ const numbers = new WeakMap<MutationFunctionContext, { action: ActionKey; number
 // What was saved when the user made the choice: a later choice saved in another tab is not undone by this one.
 const savedAtThePress = new WeakMap<MutationFunctionContext, unknown>();
 
-// How many times each action has been done, here and in the other tabs. The saved data alone do not tell of a value
-// saved again unchanged or changed twice.
-const done = new Map<string, number>();
-const doneAtThePress = new WeakMap<MutationFunctionContext, string>();
+// Each time an action has been done, here and in the other tabs: the moments its button was pressed. The saved data
+// alone do not tell of a value saved again unchanged or changed twice.
+const done = new Map<string, number[]>();
+const doneAtThePress = new WeakMap<MutationFunctionContext, number[]>();
+const pressedAt = new WeakMap<MutationFunctionContext, number>();
 
-export function noteAnActionDone(name: string): void {
-  done.set(name, (done.get(name) ?? 0) + 1);
+export function noteAnActionDone(name: string, pressed = Infinity): void {
+  done.set(name, [...(done.get(name) ?? []), pressed]);
 }
 
-function timesDone(names: readonly OnceAtATime[]): string {
-  return names.map((name) => done.get(name) ?? 0).join(' ');
+function timesDone(names: readonly OnceAtATime[]): number[] {
+  return names.map((name) => done.get(name)?.length ?? 0);
+}
+
+function doneSince(before: readonly number[], names: readonly OnceAtATime[]): number[] {
+  return names.flatMap((name, place) => (done.get(name) ?? []).slice(before[place]));
 }
 
 // The session in which a try of an action was left without an answer, until one is accepted: the server may have saved
@@ -136,6 +141,11 @@ type Settings<TVariables> = {
   saved?: (user: MeResponse) => string;
   // The actions which, done in another tab since the press, make this one out of date also with the same data saved.
   outdatedBy?: readonly OnceAtATime[];
+  // One choice made in two tabs: the press made last is the one that counts, whichever answer comes first.
+  lastPressWins?: boolean;
+  // A choice that takes something back, as a consent: only a later press heard of holds it back, not the data alone.
+  // They may show an earlier press of another tab, and to lose this choice is worse than to ask for the other again.
+  takesBack?: (variables: TVariables) => boolean;
   // What was typed is worth another try: the user is told why it is not saved. Otherwise the screen shows it all.
   toldWhenOutdated?: boolean;
 };
@@ -176,6 +186,8 @@ export function owned<TData, TVariables = void>(
     action,
     saved,
     outdatedBy = [],
+    lastPressWins = false,
+    takesBack,
     toldWhenOutdated = false,
   }: Settings<TVariables>,
 ) {
@@ -184,6 +196,7 @@ export function owned<TData, TVariables = void>(
       owners.set(context, currentSession());
       rememberTheWindowOf(context);
       doneAtThePress.set(context, timesDone(outdatedBy));
+      pressedAt.set(context, Date.now());
       const key = typeof action === 'function' ? action(variables) : action;
       const known = knownUser(context.client);
       // A role or a letter is sent with nothing chosen in it: its own lost try leaves nothing to take for another's.
@@ -206,6 +219,7 @@ export function owned<TData, TVariables = void>(
       // The press has always come first: onMutate runs before this for every action.
       const once = numbers.get(context)!;
       const theUserHasChanged = () => !resultKeptAfterAChange && owner !== currentSession();
+      const pressed = pressedAt.get(context)!;
       let sent = false;
       // Until the request goes, the lifts are counted from the start: the last count is the one of the sending.
       let liftedAtTheSending = timesLifted(once.action);
@@ -215,7 +229,15 @@ export function owned<TData, TVariables = void>(
           context.client,
           saved !== undefined && hasMissedAChange(),
         );
+        const doneMeanwhile = doneSince(doneAtThePress.get(context)!, outdatedBy);
+        // What the other tab has saved was pressed before the choice made here, so this one is not out of date.
+        const isTheLastPress =
+          lastPressWins &&
+          doneMeanwhile.length > 0 &&
+          doneMeanwhile.every((moment) => moment < pressed);
         if (
+          !isTheLastPress &&
+          !takesBack?.(variables) &&
           saved &&
           now &&
           savedAtThePress.has(context) &&
@@ -224,7 +246,7 @@ export function owned<TData, TVariables = void>(
           context.client.setQueryData(ME_KEY, now);
           throw outdated();
         }
-        if (doneAtThePress.get(context) !== timesDone(outdatedBy)) {
+        if (!isTheLastPress && doneMeanwhile.length > 0) {
           throw outdated();
         }
         goingOut(once.action, once.number);
@@ -235,8 +257,8 @@ export function owned<TData, TVariables = void>(
         leftUnanswered.delete(nameOf(once.action));
         // Only for the actions that may still hold another one back: nobody asks about the others.
         if (outdatedBy.length > 0) {
-          noteAnActionDone(nameOf(once.action));
-          tellTheActionDone(nameOf(once.action));
+          noteAnActionDone(nameOf(once.action), pressed);
+          tellTheActionDone({ done: nameOf(once.action), pressedAt: pressed });
         }
       };
       let result: TData;

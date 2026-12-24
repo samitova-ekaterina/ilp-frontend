@@ -38,6 +38,7 @@ import {
   takeTheChangeOfAnotherTab,
   useMe,
 } from './me';
+import { rememberThePause, useShownRefusal } from './shownRefusal';
 import { AnswerOfAnEarlierSession, currentSession, request, startAnotherSession } from './request';
 import { useCurrentRole } from './currentRole';
 import { useToasts } from './toasts';
@@ -1587,5 +1588,44 @@ describe('the section another tab has remembered on the device since', () => {
     await changed;
 
     expect(useCurrentRole.getState()).toMatchObject(THERE);
+  });
+});
+
+describe('the pause of the letter to confirm the address', () => {
+  const tooMany = { code: 'auth.too-many-attempts', waitSeconds: 600 };
+
+  async function readsTheProfileWith(email: string) {
+    server.use(signedInAs({ ...teacher, email }));
+    const requests = newRequests();
+    requests.setQueryData(ME_KEY, teacher);
+    rememberThePause('confirmation-letter', tooMany);
+    const { result } = renderHook(() => useShownRefusal('confirmation-letter'));
+    expect(result.current.waiting).toBe(true);
+    await act(async () => {
+      await askWhoAmIAnew(requests);
+    });
+    return result;
+  }
+
+  it('is forgotten once the profile names the corrected address before the correction is answered', async () => {
+    noteTheCorrection({ address: 'new@example.com', state: 'sent' });
+
+    const pause = await readsTheProfileWith('new@example.com');
+
+    expect(pause.current.waiting).toBe(false);
+  });
+
+  it('stays when it is of the corrected address itself, asked for after the accepted correction', async () => {
+    noteTheCorrection({ address: 'new@example.com', state: 'accepted' });
+
+    const pause = await readsTheProfileWith('new@example.com');
+
+    expect(pause.current.waiting).toBe(true);
+  });
+
+  it('stays while the address is the same', async () => {
+    const pause = await readsTheProfileWith(teacher.email);
+
+    expect(pause.current.waiting).toBe(true);
   });
 });

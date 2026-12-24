@@ -11,7 +11,7 @@ import {
   useWatch,
 } from 'react-hook-form';
 import { useTranslation } from 'react-i18next';
-import { languageOfTheTexts } from '../../../shared/i18n/i18n';
+import { languageOfTheTexts, languageOfTheUser } from '../../../shared/i18n/i18n';
 import { Navigate, useLocation, useNavigate, useSearchParams } from 'react-router';
 import { z } from 'zod';
 import { BackLink } from '../../../shared/components/BackLink';
@@ -288,7 +288,7 @@ export default function CreateAccountPage() {
         ...(minor ? { birthYear: year, birthMonth: month } : {}),
         acceptedPolicyVersion: readVersion ?? '',
         statisticsConsent: values.statistics,
-        interfaceLanguage: languageOfTheTexts(),
+        interfaceLanguage: languageOfTheUser(),
         timeZone: Intl.DateTimeFormat().resolvedOptions().timeZone,
       },
       {

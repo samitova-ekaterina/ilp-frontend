@@ -1,6 +1,6 @@
 import { act, renderHook, waitFor } from '@testing-library/react';
 import { http, HttpResponse } from 'msw';
-import { expect, it } from 'vitest';
+import { expect, it, vi } from 'vitest';
 import { silenceTheErrorLog } from '../testing/log';
 import { anAnswerHeldBack } from '../testing/heldAnswer';
 import { newRequests, withRequests } from '../testing/render';
@@ -173,6 +173,88 @@ it.each([
       noteEveryActionDoneBut('statistics-consent');
       requests.setQueryData(['me'], { ...learner, ...now });
     },
+  );
+
+  expect(sent).toBe(count);
+});
+
+// "Yes" of another tab is answered while "no" of this one waits for the network.
+it.each([
+  ['goes after', 'before', -1, learner, 1],
+  [
+    'goes after',
+    'before, with the profile read here already',
+    -1,
+    { ...learner, statisticsConsent: true },
+    1,
+  ],
+  ['is not sent over', 'after', 1000, learner, 0],
+  ['is not sent over', 'at the same moment as', 0, learner, 0],
+])('"no" %s a "yes" of another tab pressed %s it', async (_, __, later, now, count) => {
+  vi.spyOn(Date, 'now').mockReturnValue(1_000_000);
+  server.use(http.get(ME_PATH, () => HttpResponse.json(learner)));
+  const requests = newRequests();
+  requests.setQueryData(['me'], learner);
+
+  const { sent } = await afterWaiting(
+    {
+      useAction: useGiveStatisticsConsent,
+      variables: false,
+      method: 'put',
+      path: CONSENT_PATH,
+      requests,
+    },
+    () => {
+      noteAnActionDone('statistics-consent', 1_000_000 + later);
+      requests.setQueryData(['me'], now);
+    },
+  );
+
+  expect(sent).toBe(count);
+  vi.restoreAllMocks();
+});
+
+it('"no" is not sent once any "yes" of another tab was pressed after it', async () => {
+  server.use(http.get(ME_PATH, () => HttpResponse.json(learner)));
+  const requests = newRequests();
+  requests.setQueryData(['me'], learner);
+
+  const { sent } = await afterWaiting(
+    {
+      useAction: useGiveStatisticsConsent,
+      variables: false,
+      method: 'put',
+      path: CONSENT_PATH,
+      requests,
+    },
+    () => {
+      noteAnActionDone('statistics-consent', 1);
+      noteAnActionDone('statistics-consent', Date.now() + 1000);
+    },
+  );
+
+  expect(sent).toBe(0);
+});
+
+// The profile shows "yes" of another tab, and nothing tells when it was pressed.
+it.each([
+  ['"no" goes: a consent taken back is not lost', false, 1],
+  ['"yes" does not go over a choice not heard of', true, 0],
+])('%s', async (_, given, count) => {
+  const shown = { ...learner, statisticsConsent: given };
+  server.use(http.get(ME_PATH, () => HttpResponse.json(learner)));
+  const requests = newRequests();
+  requests.setQueryData(['me'], shown);
+
+  const { sent } = await afterWaiting(
+    {
+      useAction: useGiveStatisticsConsent,
+      variables: given,
+      method: 'put',
+      path: CONSENT_PATH,
+      requests,
+    },
+    () => requests.setQueryData(['me'], { ...learner, statisticsConsent: !given }),
   );
 
   expect(sent).toBe(count);

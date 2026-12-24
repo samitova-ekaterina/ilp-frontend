@@ -467,7 +467,13 @@ describe('a choice saved in another tab after the press here', () => {
 });
 
 describe('the same action done in another tab', () => {
-  function aName(settings: { toldWhenOutdated?: boolean } = {}) {
+  type Settings = {
+    toldWhenOutdated?: boolean;
+    lastPressWins?: boolean;
+    outdatedBy?: ('name' | 'email' | 'time-zone')[];
+  };
+
+  function aName(settings: Settings = {}) {
     const requests = newRequests();
     const { result } = renderHook(
       () =>
@@ -535,7 +541,46 @@ describe('the same action done in another tab', () => {
 
     await act(() => result.current.mutateAsync());
 
-    await waitFor(() => expect(tab.heard).toEqual([{ done: 'name' }]));
+    await waitFor(() =>
+      expect(tab.heard).toEqual([{ done: 'name', pressedAt: expect.any(Number) as number }]),
+    );
+    tab.close();
+  });
+
+  it.each([
+    ['gives way to the press made last where the action says so', true, 1],
+    ['holds another one back also when it was pressed earlier', undefined, 0],
+  ])('%s', async (_, lastPressWins, sent) => {
+    const changes = theServerCountsTheChanges();
+    const { result, press } = aName({ lastPressWins, outdatedBy: ['time-zone'] });
+    await press();
+
+    noteAnActionDone('time-zone', 1);
+    act(() => onlineManager.setOnline(true));
+
+    await waitFor(() => expect(result.current.isPending).toBe(false));
+    expect(changes.count).toBe(sent);
+  });
+
+  it('is told with the moment of its press, not of the answer', async () => {
+    const clock = vi.spyOn(Date, 'now').mockReturnValue(1000);
+    const answer = anAnswerHeldBack();
+    server.use(
+      http.patch(PATH, async () => {
+        await answer.held();
+        return new HttpResponse(null, { status: 204 });
+      }),
+    );
+    const tab = anotherTab();
+    const { result } = aName();
+    act(() => result.current.mutate());
+    await waitFor(() => expect(answer.asked()).toBe(1));
+
+    clock.mockReturnValue(9000);
+    answer.letItGo();
+
+    await waitFor(() => expect(tab.heard).toEqual([{ done: 'name', pressedAt: 1000 }]));
+    clock.mockRestore();
     tab.close();
   });
 

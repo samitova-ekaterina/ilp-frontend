@@ -35,8 +35,8 @@ const KEY_OF: Record<Message, string> = {
 // A correction of the own address in one tab, told to the others: with it they know the new address for the same user.
 export type Correction = { address: string; state: 'sent' | 'accepted' | 'failed' };
 
-// Only the name of the action, never what was saved.
-export type ActionDone = { done: string };
+// Only the name of the action and the moment of its press, never what was saved.
+export type ActionDone = { done: string; pressedAt: number };
 
 type Way = {
   // The storage may fill up or close at any time after the tab has opened, so a message through it may never come.
@@ -45,8 +45,8 @@ type Way = {
   hear: (message: Message, heard: () => void) => () => void;
   tellTheCorrection: (correction: Correction) => void;
   hearTheCorrection: (heard: (correction: Correction) => void) => () => void;
-  tellTheActionDone: (name: string) => void;
-  hearTheActionDone: (heard: (name: string) => void) => () => void;
+  tellTheActionDone: (action: ActionDone) => void;
+  hearTheActionDone: (heard: (action: ActionDone) => void) => () => void;
 };
 
 function isACorrection(message: unknown): message is Correction {
@@ -80,11 +80,11 @@ function theChannel(): Way {
           heard(data);
         }
       }),
-    tellTheActionDone: (name) => channel.postMessage({ done: name } satisfies ActionDone),
+    tellTheActionDone: (action) => channel.postMessage(action),
     hearTheActionDone: (heard) =>
       onEachMessage(({ data }) => {
         if (isAnActionDone(data)) {
-          heard(data.done);
+          heard(data);
         }
       }),
   };
@@ -122,9 +122,13 @@ function theStorage(): Way {
     },
     hearTheCorrection: () => () => {},
     // The value is another one each time, so the same action done twice is heard twice.
-    tellTheActionDone: (name) => write(ACTION_DONE_KEY, `${name} ${uniqueName()}`),
+    tellTheActionDone: ({ done, pressedAt }) =>
+      write(ACTION_DONE_KEY, `${done} ${pressedAt} ${uniqueName()}`),
     hearTheActionDone: (heard) =>
-      onEachValue(ACTION_DONE_KEY, (value) => heard(String(value).split(' ')[0])),
+      onEachValue(ACTION_DONE_KEY, (value) => {
+        const [name, pressedAt] = String(value).split(' ');
+        heard({ done: name, pressedAt: Number(pressedAt) });
+      }),
   };
 }
 
@@ -178,11 +182,11 @@ export function listenToTheCorrections(heard: (correction: Correction) => void):
   return theWay().hearTheCorrection(heard);
 }
 
-export function tellTheActionDone(name: string): void {
-  theWay().tellTheActionDone(name);
+export function tellTheActionDone(action: ActionDone): void {
+  theWay().tellTheActionDone(action);
 }
 
-export function listenToTheActionsDone(heard: (name: string) => void): () => void {
+export function listenToTheActionsDone(heard: (action: ActionDone) => void): () => void {
   return theWay().hearTheActionDone(heard);
 }
 

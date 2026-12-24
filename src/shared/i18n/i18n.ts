@@ -38,7 +38,13 @@ export async function bringTheTexts(section: string): Promise<void> {
   }
 }
 
-let chosenLast: string | null = null;
+// The language the screen is turning to, while its files are on their way.
+let onItsWay: string | null = null;
+
+// What a new account gets: the last word of the user, also before the screen has turned to it.
+export function languageOfTheUser(): string {
+  return onItsWay ?? languageOfTheTexts();
+}
 
 // Only the code of the language is kept on the device, so the pages before the sign-in open in it next time.
 export async function chooseLanguage(language: string): Promise<void> {
@@ -48,19 +54,21 @@ export async function chooseLanguage(language: string): Promise<void> {
     // Nothing to do: the choice still works until the page is closed.
   }
   const before = languageOfTheTexts();
-  chosenLast = language;
+  onItsWay = language;
   const missing = sectionsInUse().filter((section) => !i18n.hasResourceBundle(language, section));
-  if (missing.length > 0) {
-    // The change of the language waits for these files itself.
-    void i18n.reloadResources([language], missing);
-  }
+  // The change of the language waits for these files itself.
+  void i18n.reloadResources([language], missing);
   await i18n.changeLanguage(language);
   // Asked only now: a page may have been opened while the files were on their way.
   const isLeftBehind = (section: string) =>
     !hasTheTexts(section) && i18n.hasResourceBundle(before, section);
   // English has no other language to be read in: without its file the words of the page would turn into their names.
-  if (chosenLast === language && sectionsInUse().some(isLeftBehind)) {
+  // Only the choice made last may go back: the files of an earlier one may come after it.
+  if (onItsWay === language && sectionsInUse().some(isLeftBehind)) {
     await i18n.changeLanguage(before);
+  }
+  if (onItsWay === language) {
+    onItsWay = null;
   }
 }
 

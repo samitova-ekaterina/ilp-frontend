@@ -526,6 +526,42 @@ test.describe('what another tab has made out of date', () => {
     });
   }
 
+  test('the message of a pause of Send again, once the profile names the new e-mail before the correction is answered', async ({
+    page,
+  }) => {
+    const server = new OneUser({ ...anna, emailConfirmed: false });
+    await server.serve(page);
+    await page.route('**/api/v1/email-confirmation-letters', (route) =>
+      route.fulfill({
+        status: 429,
+        headers: { 'Retry-After': '600' },
+        json: { code: 'auth.too-many-attempts', requestId: 'prepared' },
+      }),
+    );
+    const answer = heldBack();
+    let saved = false;
+    await page.route('**/api/v1/users/me/email', async (route) => {
+      server.change({ email: 'new@example.com' });
+      saved = true;
+      await answer.done;
+      return route.abort();
+    });
+    await page.goto('/profile/email');
+    await page.getByRole('button', { name: 'Send again' }).click();
+    await expect(page.getByText(/^Too many attempts/)).toBeVisible();
+    await page.getByLabel('New e-mail').fill('new@example.com');
+    await page.getByLabel('Current password', { exact: true }).fill('a password of the test');
+    await page.getByRole('button', { name: 'Save' }).click();
+    await expect.poll(() => saved).toBe(true);
+    const read = page.waitForResponse('**/api/v1/users/me');
+    await comesBackToTheTab(page);
+    await read;
+
+    await expect(page.getByText(/^Too many attempts/)).toHaveCount(0);
+    await expect(page.getByRole('button', { name: 'Send again' })).toBeEnabled();
+    answer.letGo();
+  });
+
   test('a late failure of the check after a new password, once a change there has named the user', async ({
     page,
   }) => {
@@ -1101,3 +1137,96 @@ for (const window of WINDOWS) {
     }
   });
 }
+
+// The press made last counts, whichever answer comes first. The other order is tested above.
+test('"no" to the statistics that waits for the network goes also after a slow "yes" of another tab', async ({
+  page,
+}) => {
+  const server = new OneUser(anna);
+  const sent: boolean[] = [];
+  const slow = heldBack();
+  const serveTheChoice = (tab: Page) =>
+    tab.route('**/api/v1/users/me/statistics-consent', async (route) => {
+      const { given } = route.request().postDataJSON() as { given: boolean };
+      sent.push(given);
+      if (given) {
+        await slow.done;
+      }
+      server.change({ statisticsConsent: given });
+      return route.fulfill({ status: 204 });
+    });
+  server.change({ statisticsConsent: true });
+  await server.serve(page);
+  await serveTheChoice(page);
+  await page.goto('/profile');
+  const here = page.getByRole('switch', { name: 'Statistics' });
+  await expect(here).toHaveAttribute('aria-checked', 'true');
+  server.change({ statisticsConsent: false });
+  const other = await anotherTab(page, server);
+  await serveTheChoice(other);
+  await other.goto('/profile');
+  await other.getByRole('switch', { name: 'Statistics' }).click();
+  await expect.poll(() => sent).toEqual([true]);
+
+  await page.evaluate(() => window.dispatchEvent(new Event('offline')));
+  await here.click();
+  await expect(here).toHaveAttribute('aria-checked', 'false');
+  slow.letGo();
+  await expect(other.getByRole('switch', { name: 'Statistics', disabled: false })).toHaveAttribute(
+    'aria-checked',
+    'true',
+  );
+  await page.evaluate(() => window.dispatchEvent(new Event('online')));
+
+  await expect.poll(() => sent).toEqual([true, false]);
+  for (const tab of [page, other]) {
+    await expect(tab.getByRole('switch', { name: 'Statistics', disabled: false })).toHaveAttribute(
+      'aria-checked',
+      'false',
+    );
+  }
+});
+
+test('"no" to the statistics goes also when "yes" of another tab was accepted before it and is not read here yet', async ({
+  page,
+}) => {
+  const server = new OneUser({ ...anna, statisticsConsentQuestionPending: true });
+  const sent: boolean[] = [];
+  const serveTheChoice = (tab: Page) =>
+    tab.route('**/api/v1/users/me/statistics-consent', (route) => {
+      const { given } = route.request().postDataJSON() as { given: boolean };
+      sent.push(given);
+      server.change({ statisticsConsent: given, statisticsConsentQuestionPending: false });
+      return route.fulfill({ status: 204 });
+    });
+  await server.serve(page);
+  await serveTheChoice(page);
+  await page.goto('/profile');
+  const question = page.getByRole('dialog', { name: QUESTION });
+  await expect(question).toBeVisible();
+  const other = await anotherTab(page, server);
+  await serveTheChoice(other);
+  await other.goto('/profile');
+  const answered = other.getByRole('dialog', { name: QUESTION });
+  await answered.getByRole('switch', { name: 'Statistics' }).click();
+  const profile = heldBack();
+  let reads = 0;
+  await page.route('**/api/v1/users/me', async (route) => {
+    reads += 1;
+    await profile.done;
+    return route.fallback();
+  });
+  await answered.getByRole('button', { name: 'Save' }).click();
+  await expect.poll(() => reads).toBe(1);
+
+  await question.getByRole('button', { name: 'Save' }).click();
+  profile.letGo();
+
+  await expect.poll(() => sent).toEqual([true, false]);
+  for (const tab of [page, other]) {
+    await expect(tab.getByRole('switch', { name: 'Statistics', disabled: false })).toHaveAttribute(
+      'aria-checked',
+      'false',
+    );
+  }
+});

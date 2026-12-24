@@ -25,6 +25,9 @@ export function useGiveStatisticsConsent() {
       {
         action: 'statistics-consent',
         outdatedBy: ['statistics-consent'],
+        // "No" pressed here after a slow "yes" there is the last word of the user, and it is not lost.
+        lastPressWins: true,
+        takesBack: (given: boolean) => !given,
         saved: ({ statisticsConsent, statisticsConsentQuestionPending }) =>
           `${statisticsConsent} ${statisticsConsentQuestionPending}`,
       },

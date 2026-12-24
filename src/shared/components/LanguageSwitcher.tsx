@@ -2,6 +2,7 @@ import { Check } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import type { Language } from '../models/language';
 import { chooseLanguage } from '../i18n/i18n';
+import { useOnItsWay } from '../services/actions';
 import { useLanguages } from '../services/languages';
 import styles from './LanguageSwitcher.module.css';
 import { LoadingPlaceholder } from './LoadingPlaceholder';
@@ -17,6 +18,8 @@ function ownName(language: Language): string {
 export function LanguageSwitcher() {
   const { t, i18n } = useTranslation();
   const languages = useLanguages();
+  // The account is being created in the language of the screen: another one chosen now would not reach it.
+  const closed = useOnItsWay('registration');
 
   if (languages.isPending) {
     return <LoadingPlaceholder shape="control" />;
@@ -29,7 +32,11 @@ export function LanguageSwitcher() {
   if (languages.data.length === 2 && others.length === 1) {
     const [other] = others;
     return (
-      <TextButton lang={other.code} onClick={() => void chooseLanguage(other.code)}>
+      <TextButton
+        lang={other.code}
+        disabled={closed}
+        onClick={() => void chooseLanguage(other.code)}
+      >
         {ownName(other)}
       </TextButton>
     );
@@ -45,6 +52,7 @@ export function LanguageSwitcher() {
             lang={language.code}
             aria-pressed={chosen}
             className={styles.choice}
+            disabled={closed}
             onClick={() => void chooseLanguage(language.code)}
           >
             {chosen ? <Check aria-hidden className={styles.icon} /> : null}

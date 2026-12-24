@@ -337,15 +337,15 @@ it('tells which action is done and hears it from another tab, apart from any oth
   const onDone = vi.fn();
   const stop = listenToTheActionsDone(onDone);
 
-  tellTheActionDone('name');
+  tellTheActionDone({ done: 'name', pressedAt: 5 });
   anotherTab.postMessage(PROFILE_CHANGED);
   anotherTab.postMessage(null);
   anotherTab.postMessage(CORRECTION);
-  anotherTab.postMessage({ done: 'language' });
+  anotherTab.postMessage({ done: 'language', pressedAt: 7 });
 
-  await expect(heard).resolves.toEqual({ done: 'name' });
+  await expect(heard).resolves.toEqual({ done: 'name', pressedAt: 5 });
   await vi.waitFor(() => expect(onDone).toHaveBeenCalled());
-  expect(onDone.mock.calls).toEqual([['language']]);
+  expect(onDone.mock.calls).toEqual([[{ done: 'language', pressedAt: 7 }]]);
   expect(stopped).not.toHaveBeenCalled();
   stop();
 });
@@ -356,16 +356,16 @@ it('tells which action is done through a key of its own where the channel is mis
   const onDone = vi.fn();
   const stop = withoutTheChannel.listenToTheActionsDone(onDone);
 
-  withoutTheChannel.tellTheActionDone('time-zone');
+  withoutTheChannel.tellTheActionDone({ done: 'time-zone', pressedAt: 7 });
   const first = localStorage.getItem(ACTION_DONE_KEY);
-  withoutTheChannel.tellTheActionDone('time-zone');
+  withoutTheChannel.tellTheActionDone({ done: 'time-zone', pressedAt: 7 });
   const second = localStorage.getItem(ACTION_DONE_KEY);
   window.dispatchEvent(new StorageEvent('storage', { key: USER_CHANGED_KEY, newValue: 'x' }));
   window.dispatchEvent(new StorageEvent('storage', { key: 'ilp.action-done', newValue: second }));
 
-  expect(first).toMatch(/^time-zone [0-9a-z]+(-[0-9a-z]+){3}$/);
+  expect(first).toMatch(/^time-zone 7 [0-9a-z]+(-[0-9a-z]+){3}$/);
   expect(second).not.toBe(first);
-  expect(onDone.mock.calls).toEqual([['time-zone']]);
+  expect(onDone.mock.calls).toEqual([[{ done: 'time-zone', pressedAt: 7 }]]);
   stop();
   window.dispatchEvent(new StorageEvent('storage', { key: ACTION_DONE_KEY, newValue: first }));
   expect(onDone).toHaveBeenCalledOnce();

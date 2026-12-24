@@ -73,7 +73,10 @@ export function AppLayout() {
     [client],
   );
   // An action done in another tab: the same one still waiting here is not sent over it.
-  useEffect(() => listenToTheActionsDone(noteAnActionDone), []);
+  useEffect(
+    () => listenToTheActionsDone((action) => noteAnActionDone(action.done, action.pressedAt)),
+    [],
+  );
   // The server may have lifted the pause of the sign-in, which a guest waits out here, and ended the session.
   useEffect(
     () =>

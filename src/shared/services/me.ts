@@ -21,6 +21,7 @@ import {
   request,
   startAnotherSession,
 } from './request';
+import { forgetThePauseOf } from './shownRefusal';
 import { useToasts } from './toasts';
 
 const UNAUTHORIZED = 401;
@@ -147,6 +148,9 @@ function takeTheUser(client: QueryClient, me: MeResponse): void {
   if (known && !isTheSameUser(known, me)) {
     startAnotherSession();
     forgetWhatWasReceivedAndSent(client);
+  } else if (known && known.email !== me.email && expected.get(me.email) !== 'accepted') {
+    // The server counts the letters of each address by itself, and the answer to the correction has not told it yet.
+    forgetThePauseOf('confirmation-letter');
   }
   // Named for the first time in this session: the user starts from the section opened last on the device.
   takeWhatTheDeviceRemembers();

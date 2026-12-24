@@ -20,7 +20,8 @@ export function anotherTab() {
     setsANewPassword: () => channel.postMessage(NEW_PASSWORD),
     leavesAGroup: () => channel.postMessage(LINKS_CHANGED),
     changesTheProfile: () => channel.postMessage(PROFILE_CHANGED),
-    saves: (done: OnceAtATime) => channel.postMessage({ done } satisfies ActionDone),
+    saves: (done: OnceAtATime) =>
+      channel.postMessage({ done, pressedAt: Date.now() } satisfies ActionDone),
     correctsTheAddress: (correction: Correction) => channel.postMessage(correction),
     close: () => channel.close(),
   };
