@@ -147,25 +147,38 @@ test('texts of a report that look like its elements are not counted', () => {
 
 test('a coverage that is no share of a hundred or not the share of its lines is refused', () => {
   const lines = { total: 10, covered: 5, skipped: 0, pct: 50 };
-  // A file without lines, such as one with types only, changes nothing.
-  const empty = { lines: { total: 0, covered: 0, pct: 100 } };
+  // A file without lines, such as one with types only, changes nothing; Vitest gives it 0 per cent, other tools 100.
+  const empty = [0, 100].map((pct) => ({ lines: { total: 0, covered: 0, pct } }));
   const covering = (all, files = [all]) => ({
     total: { lines: all },
-    ...Object.fromEntries([...files.map((one) => ({ lines: one })), empty].entries()),
+    ...Object.fromEntries([...files.map((one) => ({ lines: one })), ...empty].entries()),
   });
   assert.equal(lineCoverage(covering(lines)), 50);
-  const half = { total: 5, covered: 3 };
-  assert.equal(lineCoverage(covering(lines, [half, { total: 5, covered: 2 }])), 50);
-  for (const files of [
-    [],
-    [half],
-    [half, half],
-    [half, { total: 6, covered: 2 }],
-    [half, { total: 5 }],
-    [half, { total: 5, covered: '2' }],
-  ]) {
+  const half = { total: 5, covered: 3, pct: 60 };
+  assert.equal(lineCoverage(covering(lines, [half, { total: 5, covered: 2, pct: 40 }])), 50);
+  for (const files of [[], [half], [half, half], [half, { total: 6, covered: 2, pct: 33.33 }]]) {
     assert.throws(() => lineCoverage(covering(lines, files)), /The coverage is .* its files hold/);
   }
+  // The sums are right, and one file is not.
+  for (const files of [
+    [half, { total: 5, pct: 40 }],
+    [half, { total: 5, covered: '2', pct: 40 }],
+    [half, { total: 5, covered: 2, pct: 0 }],
+    [half, { total: 5, covered: 2 }],
+    [
+      { total: 5, covered: 10, pct: 200 },
+      { total: 5, covered: -5, pct: -100 },
+    ],
+    [lines, { total: 0, covered: 0, pct: 50 }],
+  ]) {
+    assert.throws(() => lineCoverage(covering(lines, files)), /of \d contradicts itself/);
+  }
+  const over = [
+    { total: 5, covered: 10, pct: 200 },
+    { total: 5, covered: 0, pct: 0 },
+  ];
+  const whole = { total: 10, covered: 10, pct: 100 };
+  assert.throws(() => lineCoverage(covering(whole, over)), /of 0 contradicts itself/);
   const nearly = { total: 20_000, covered: 19_999, pct: 100 };
   for (const wrong of [
     nearly,
@@ -177,7 +190,7 @@ test('a coverage that is no share of a hundred or not the share of its lines is 
     { covered: 20, pct: 200 },
     { total: 0, covered: 0, pct: 100 },
   ]) {
-    assert.throws(() => lineCoverage(covering({ ...lines, ...wrong })), /The coverage is/);
+    assert.throws(() => lineCoverage(covering({ ...lines, ...wrong })), /^Error: The coverage /);
   }
 });
 
@@ -191,8 +204,7 @@ test('the line coverage is taken from the total of the coverage report, with the
     [2046, 2062, 99.22],
     [7, 7, 100],
   ]) {
-    const files = { 'a.ts': { lines: { total: 1, covered: 1 } } };
-    files['b.ts'] = { lines: { total: total - 1, covered: covered - 1 } };
+    const files = { 'a.ts': { lines: { total, covered, pct } } };
     assert.equal(lineCoverage({ total: { lines: { total, covered, pct } }, ...files }), pct);
   }
 });
@@ -342,13 +354,22 @@ test('a failed part of the end-to-end tests is shown also when the joined report
     join(folder, 'reports/tests/junit-e2e.xml'),
     reportOf([suite(['passed', 'passed'])], { tests: 2, failures: 0, errors: 0 }),
   );
-  const written = execFileSync(process.execPath, [script, 'e2e'], {
-    cwd: folder,
-    env: { ...process.env, PARTS: 'failure' },
-    encoding: 'utf8',
-  });
-  assert.match(written, /\| All the parts of the end-to-end tests \| failed \|/);
-  assert.match(written, /accessibility check \| 2 passed, 0 failed, 0 skipped \|/);
+  // The numbers are a result only after the comparison with the list of the tests and with the other report.
+  for (const [CHECKED, checked, more] of [
+    ['success', 'passed', ''],
+    ['failure', 'failed', '; not confirmed'],
+    ['cancelled', 'cancelled', '; not confirmed'],
+    ['', 'not run', '; not confirmed'],
+  ]) {
+    const written = execFileSync(process.execPath, [script, 'e2e'], {
+      cwd: folder,
+      env: { ...process.env, PARTS: 'failure', CHECKED },
+      encoding: 'utf8',
+    });
+    assert.match(written, /\| All the parts of the end-to-end tests \| failed \|/);
+    assert.ok(written.includes(`check | 2 passed, 0 failed, 0 skipped${more} |`), written);
+    assert.ok(written.includes(`the same numbers in both reports | ${checked} |`), written);
+  }
 });
 
 test('a report of a failed npm audit leaves the row of the licences in the table', (t) => {
@@ -490,10 +511,9 @@ test('a page or a list to read that is missing or empty fails the job after a su
   );
   put(
     'reports/mutation/mutation.json',
-    '{"files":{"a.ts":{"mutants":[{"id":"1","status":"Killed"}]}}}',
+    '{"files":{"a.ts":{"mutants":[{"id":"1-0","status":"Killed"},{"id":"2-0","status":"Killed"}]}}}',
   );
-  put('reports/mutation/part-1.json', '{}');
-  put('reports/mutation/part-2.json', '{}');
+  put('package-lock.json', '{"packages":{"":{},"node_modules/a":{}}}');
   const none = { info: 0, low: 0, moderate: 0, high: 0, critical: 0, total: 0 };
   put(
     'reports/audit/audit.json',
@@ -505,7 +525,7 @@ test('a page or a list to read that is missing or empty fails the job after a su
   const pages = {
     tests: ['reports/coverage/index.html'],
     e2e: ['reports/e2e/index.html'],
-    mutation: ['reports/mutation/part-1.html', 'reports/mutation/part-2.html'],
+    mutation: ['1.json', '1.html', '2.json', '2.html'].map((end) => `reports/mutation/part-${end}`),
     libraries: ['reports/licences/licences.csv'],
   };
   const run = (part, step) =>
@@ -522,7 +542,9 @@ test('a page or a list to read that is missing or empty fails the job after a su
     assert.equal(right.status, 0, right.stderr);
     assert.doesNotMatch(right.stdout, /missing or empty/);
     for (const file of files) {
-      for (const spoil of [() => rmSync(join(folder, file)), () => put(file, '')]) {
+      const at = join(folder, file);
+      const remove = () => rmSync(at, { recursive: true });
+      for (const spoil of [remove, () => put(file, ''), () => (remove(), mkdirSync(at))]) {
         spoil();
         const { status, stdout, stderr } = run(part, 'success');
         assert.equal(status, 1, file);
@@ -530,7 +552,30 @@ test('a page or a list to read that is missing or empty fails the job after a su
         assert.ok(stderr.includes(file));
         assert.equal(run(part, 'failure').status, 0);
       }
+      rmSync(join(folder, file), { recursive: true });
       put(file, 'text');
     }
+  }
+  // Both files of a part are lost together.
+  for (const number of [1, 2]) {
+    const both = ['json', 'html'].map((form) => `reports/mutation/part-${number}.${form}`);
+    both.forEach((file) => rmSync(join(folder, file)));
+    const { status, stdout } = run('mutation', 'success');
+    assert.equal(status, 1);
+    assert.ok(stdout.includes(`| Reports that are missing or empty | ${both.join(', ')} |`));
+    both.forEach((file) => put(file, 'text'));
+  }
+  // The joined report has a change of no part, and npm checked other packages than the project has.
+  put(
+    'reports/mutation/mutation.json',
+    '{"files":{"a.ts":{"mutants":[{"id":"1","status":"Killed"}]}}}',
+  );
+  const strange = run('mutation', 'success');
+  assert.deepEqual([strange.status, /belongs to no part/.test(strange.stderr)], [1, true]);
+  for (const packages of ['{"":{}}', '{"":{},"node_modules/a":{},"node_modules/b":{}}']) {
+    put('package-lock.json', `{"packages":${packages}}`);
+    const other = run('libraries', 'success');
+    assert.deepEqual([other.status, /package-lock.json names/.test(other.stderr)], [1, true]);
+    assert.match(other.stdout, /\| Known vulnerabilities \| report unreadable \|/);
   }
 });

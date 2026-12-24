@@ -131,7 +131,7 @@ test('a right site passes every check, and every page and every file of the buil
   const right = await site(t, { seen: ({ url }) => asked.push(url) });
   await checkPages(right, BUILT);
   assert.deepEqual(asked, [
-    ...['/', '/lessons', '/lessons/7?tab=files', '/api'],
+    ...['/', '/lessons', '/lessons/7?tab=files', '/api', '/50x.html'],
     ...Object.keys(BUILT),
     '/assets/missing.js',
   ]);
@@ -155,7 +155,7 @@ test('a site that does not open the page of the build at every address fails', a
     }
   }
   // Each page and each file has its own rule for the memory of the browser.
-  for (const at of ['/', '/lessons', '/api', ...Object.keys(BUILT)]) {
+  for (const at of ['/', '/lessons', '/api', '/50x.html', ...Object.keys(BUILT)]) {
     const other = keeping(at) === 'no-cache' ? keeping('/assets/') : 'no-cache';
     const kept = await site(t, { cache: (path) => path === at && other });
     await assert.rejects(checkPages(kept, BUILT), (failure) =>
@@ -226,15 +226,48 @@ test('a build without its page, its files or its texts, or with a lost or change
       /The build gave/,
     );
   }
-  // The name has no mark of the content.
-  const plain = PAGE.replace('/assets/index-0000000a.js', '/assets/app.js');
+  // Each names a file that is not there: in another folder, without a mark in the name, or ahead of its use.
+  const [script, styles] = ['/assets/index-0000000a.js', '/assets/index-0000000a.css'];
+  for (const [path, text, address] of [
+    [script, 'import("./sub/page-0000000c.js")', '/assets/sub/page-0000000c.js'],
+    [script, 'import(`./missing.js`)', '/assets/missing.js'],
+    [script, 'import{a as b}from"./missing.js";b()', '/assets/missing.js'],
+    [script, 'import"../missing.js"', '/missing.js'],
+    [script, 'const files=["assets/missing.css"]', '/assets/missing.css'],
+    [styles, '@font-face{src:url("missing.woff2")}', '/assets/missing.woff2'],
+    [styles, '@font-face{src:url(/missing.woff2)}', '/missing.woff2'],
+    [styles, "@font-face{src:url( 'missing.woff2' )}", '/assets/missing.woff2'],
+    ['/index.html', PAGE.replace(script, '/assets/app.js'), '/assets/app.js'],
+    ['/index.html', `${PAGE}<link rel='icon' href='icon.svg'>`, '/icon.svg'],
+  ]) {
+    assert.throws(
+      () => checkBuild({ ...named, [path]: Buffer.from(text) }, SOURCES),
+      { message: `${path} names ${address}, which the build did not give.` },
+      text,
+    );
+  }
   assert.throws(
-    () => checkBuild({ ...BUILT, '/index.html': Buffer.from(plain) }, SOURCES),
-    /The page names \/assets\/app.js, which the build did not give/,
+    () => checkBuild({ ...named, '/assets/inter-0000000b.woff2': Buffer.from('') }, SOURCES),
+    /The build gave nothing in \/assets\/inter-0000000b.woff2/,
   );
+  // A text, a comment, an address of the application or of another site and a value in an address load no file of the build.
+  for (const [path, text] of [
+    [
+      script,
+      'const copy="example-20261224.js",from="missing.js";import("https://example.com/a.js")',
+    ],
+    [
+      styles,
+      `/* url(missing.woff2) other-0000000c.js */a{background:url("data:image/svg+xml,<a fill='url(%23a)'/>")}`,
+    ],
+    ['/index.html', `${PAGE.replace(script, `${script}?v=1`)}<a href="/lessons">Lessons</a>`],
+  ]) {
+    checkBuild({ ...named, [path]: Buffer.from(text) }, SOURCES);
+  }
   // The page starts nothing: a part is lost, stands in a comment or leads to another place.
   for (const [from, to, what] of [
     [/^/, '<!--', 'element'],
+    [/^(.*?<\/div>)/, '<template>$1</template>', 'element'],
     ['id="root"', 'id="other"', 'element'],
     ['id="root"', 'id="root-2"', 'element'],
     ['id="root"', 'data-id="root"', 'element'],

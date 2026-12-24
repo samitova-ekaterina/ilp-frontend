@@ -100,6 +100,7 @@ jobs:
         with:
           name: test-and-coverage-reports
           path: reports
+          if-no-files-found: error
       - name: Write the results to the summary of the run
         if: always()
         env:
@@ -172,6 +173,7 @@ jobs:
         id: join
         run: npx playwright merge-reports --config=playwright.config.ts reports/e2e-blob
       - name: Check that the report holds every test once
+        id: check
         run: |
           npx playwright test --list --reporter=json > reports/e2e-list.json
           npx playwright merge-reports --reporter=json reports/e2e-blob > reports/e2e-run.json
@@ -187,11 +189,13 @@ jobs:
             reports/e2e-blob/resources
             reports/e2e-results
             reports/tests/junit-e2e.xml
+          if-no-files-found: error
           overwrite: true
       - name: Write the results to the summary of the run
         if: always()
         env:
           PARTS: ${{ needs.e2e-parts.result }}
+          CHECKED: ${{ steps.check.outcome }}
           REPORTED: ${{ steps.join.outcome }}
         run: node scripts/write-summary.mjs e2e >> "$GITHUB_STEP_SUMMARY"
       # Without the report of a failed part the joined one looks complete, so the job must be red.
@@ -260,6 +264,7 @@ jobs:
         with:
           name: mutation-report
           path: reports/mutation
+          if-no-files-found: error
           overwrite: true
       - name: Write the results to the summary of the run
         if: always()
@@ -298,6 +303,7 @@ jobs:
           path: |
             reports/licences
             reports/audit
+          if-no-files-found: error
       - name: Write the results to the summary of the run
         if: always()
         env:

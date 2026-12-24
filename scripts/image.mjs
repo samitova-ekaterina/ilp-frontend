@@ -206,7 +206,37 @@ const KINDS = {
 /** The ending of a name, by which the type of a file is told; capital letters do not matter. */
 const formOf = (path) => path.split('.').at(-1).toLowerCase();
 
-/** The first stage lost nothing: its page, every file that another one names, and every file of the folder public as it lies in the repository. */
+/** Where a script or a style file names what it loads: beside itself, or from the top of the site as Vite lists what to load ahead. */
+const LOADED = {
+  js: /(?:\bimport\s*\(?|\bfrom)\s*(["'`])(?<beside>\.{0,2}\/[^"'`]+)\1|(["'`])(?<top>\/?assets\/[^"'`\s]+)\3/g,
+  css: /\burl\(\s*(?:"(?<two>[^"]*)"|'(?<one>[^']*)'|(?<beside>[^"')\s]+))\s*\)/g,
+};
+
+/** The elements of a page; what stands in a comment or in a template is not part of it yet. */
+function tagsOf(page) {
+  const seen = page.replace(/<!--[\s\S]*?(-->|$)|<template\b[\s\S]*?(<\/template>|$)/g, '');
+  return [...seen.matchAll(/<(\w+)([^>]*)>/g)].map(([, name, rest]) => ({ name, rest }));
+}
+
+/** The files of the site that a file loads, by their addresses: found as the browser finds them. An address of another site is left out. */
+function loadsOf(path, text) {
+  const form = formOf(path);
+  const names =
+    form === 'html'
+      ? tagsOf(text)
+          .filter(({ name }) => ['script', 'link'].includes(name))
+          .flatMap(({ rest }) => /\s(?:src|href)=["']?([^"'\s>]+)/.exec(rest)?.[1] ?? [])
+      : [...text.replace(form === 'css' ? /\/\*[\s\S]*?\*\//g : '', '').matchAll(LOADED[form])].map(
+          ({ groups: { beside, two, one, top } }) =>
+            beside ?? two ?? one ?? `/${top.replace(/^\//, '')}`,
+        );
+  return names
+    .map((name) => new URL(name, `http://site${path}`))
+    .filter(({ host }) => host === 'site')
+    .map(({ pathname }) => decodeURIComponent(pathname));
+}
+
+/** The first stage lost nothing: its page, every file that another one loads, and every file of the folder public as it lies in the repository. */
 export function checkBuild(files, sources) {
   for (const folder of ['/assets/', '/locales/']) {
     expect(
@@ -215,28 +245,30 @@ export function checkBuild(files, sources) {
       `The build gave no page or nothing in ${folder}.`,
     );
   }
-  // Vite gives every file of /assets/ a name with a mark of its content, by which the names are found in the page, the scripts and the styles.
   for (const [path, content] of Object.entries(files)) {
     if (['html', 'js', 'css'].includes(formOf(path))) {
       expect(content.length > 0, `The build gave nothing in ${path}.`);
-      for (const [name] of content.toString().matchAll(/[\w.-]+-[\w-]{8}\.(?:js|css|woff2)\b/g)) {
-        expect(files[`/assets/${name}`], `${path} names ${name}, which the build did not give.`);
+      for (const address of loadsOf(path, content.toString())) {
+        expect(files[address], `${path} names ${address}, which the build did not give.`);
+        expect(files[address].length > 0, `The build gave nothing in ${address}.`);
       }
     }
   }
-  // What stands in a comment is not part of the page.
-  const page = files['/index.html'].toString().replace(/<!--[\s\S]*?(-->|$)/g, '');
-  const tags = [...page.matchAll(/<(\w+)([^>]*)>/g)].map(([, name, rest]) => ({ name, rest }));
-  for (const { rest } of tags) {
-    const [, address] = /\s(?:src|href)="(\/[^"]*)"/.exec(rest) ?? [];
-    expect(!address || files[address], `The page names ${address}, which the build did not give.`);
-  }
+  const tags = tagsOf(files['/index.html'].toString());
   const has = (name, ...parts) =>
     tags.some((tag) => tag.name === name && parts.every((part) => part.test(tag.rest)));
   for (const [what, found] of Object.entries({
     'element for the application': has('div', /\sid=("root"|'root'|root(?=\s|$))/),
-    'script of the application': has('script', /\stype="module"/, /\ssrc="\/assets\/[^"]+\.js"/),
-    'styles of the application': has('link', /\srel="stylesheet"/, /\shref="\/assets\/[^"]+\.css"/),
+    'script of the application': has(
+      'script',
+      /\stype="module"/,
+      /\ssrc="\/assets\/[^"?]+\.js(\?[^"]*)?"/,
+    ),
+    'styles of the application': has(
+      'link',
+      /\srel="stylesheet"/,
+      /\shref="\/assets\/[^"?]+\.css(\?[^"]*)?"/,
+    ),
   })) {
     expect(found, `The page of the build has no ${what}.`);
   }
@@ -267,7 +299,8 @@ export async function checkPages(site, files, ready) {
   if (ready) {
     checkPage('/', ready);
   }
-  for (const path of ['/', '/lessons', '/lessons/7?tab=files', '/api']) {
+  // The image of nginx has a page of its own at the last one.
+  for (const path of ['/', '/lessons', '/lessons/7?tab=files', '/api', '/50x.html']) {
     checkPage(path, await ask(site + path));
   }
   for (const [path, right] of Object.entries(files)) {

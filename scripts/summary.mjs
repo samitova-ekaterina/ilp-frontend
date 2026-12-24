@@ -106,23 +106,24 @@ export function countTests(xml) {
   return { passed: tests - failures - errors - skipped, failed: failures + errors, skipped };
 }
 
+/** The share has two decimals and the rest is left out, so only a whole coverage is 100. */
+const shareOf = ({ total, covered }) => Math.floor((1000 * 100 * covered) / total / 10) / 100;
+
+/** The numbers of a file or of the whole report agree. A file without lines, such as one with types only, has 0 or 100 per cent. */
+const agree = ({ total, covered, pct }) =>
+  isCount(total) &&
+  isCount(covered) &&
+  covered <= total &&
+  (total === 0 ? [0, 100].includes(pct) : pct === shareOf({ total, covered }));
+
 export function lineCoverage({ total: all, ...files }) {
   const { total, covered, pct } = all.lines;
-  const sumOf = (count) =>
-    Object.values(files).reduce(
-      (sum, { lines }) => sum + (isCount(lines[count]) ? lines[count] : NaN),
-      0,
-    );
-  // The report gives two decimals and leaves the rest out: only a whole coverage is 100.
+  for (const [file, { lines }] of Object.entries(files)) {
+    expect(agree(lines), `The coverage of ${file} contradicts itself.`);
+  }
+  const sumOf = (count) => Object.values(files).reduce((sum, { lines }) => sum + lines[count], 0);
   expect(
-    isCount(total) &&
-      isCount(covered) &&
-      total > 0 &&
-      covered <= total &&
-      typeof pct === 'number' &&
-      pct === Math.floor((1000 * 100 * covered) / total / 10) / 100 &&
-      total === sumOf('total') &&
-      covered === sumOf('covered'),
+    agree(all.lines) && total > 0 && total === sumOf('total') && covered === sumOf('covered'),
     `The coverage is '${pct}' with ${covered} of ${total} lines, and its files hold ${sumOf('covered')} of ${sumOf('total')}.`,
   );
   return pct;
@@ -159,6 +160,11 @@ export function countMutants(report) {
   const detected = statuses.filter((status) => DETECTED.includes(status)).length;
   const missed = statuses.filter((status) => MISSED.includes(status)).length;
   return { detected, total: detected + missed };
+}
+
+/** npm looks at every package of package-lock.json, where the application itself has the empty name. */
+export function countPackages(lock) {
+  return Object.keys(lock.packages).filter((name) => name !== '').length;
 }
 
 export function countVulnerabilities(audit) {

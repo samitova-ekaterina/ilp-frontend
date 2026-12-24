@@ -92,6 +92,11 @@ export function reaches(percent, least) {
 /** The numbers of a part must be right before they are changed: after that a missing or a repeated one looks like a right one. */
 function checkPart(report, index) {
   const changes = mutantsOf(report).map((mutant) => mutant.id);
+  // Stryker counts the changes; the same number written in another way would be one more change.
+  const strange = changes.find((id) => !/^(0|[1-9]\d*)$/.test(id));
+  if (strange !== undefined) {
+    throw new Error(`A change of the report ${index + 1} has a wrong number: '${strange}'.`);
+  }
   const tests = Object.values(report.testFiles ?? {}).flatMap((file) =>
     file.tests.map((one) => one.id),
   );

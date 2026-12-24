@@ -236,6 +236,12 @@ test('a number that is missing, no text or repeated in a part fails the join bef
     one[1].testFiles['a.test.ts'].tests[0].id = id;
     assert.throws(() => joinReports(one, whole('a.ts', 'b.ts')), /A test of the report 2 has no/);
   }
+  // The same number in another spelling is not one more change.
+  for (const id of ['1 ', ' 1', '01', '+1', '1.0', '1e0', 'one']) {
+    const mutant = parts();
+    mutant[0].files['a.ts'].mutants[0].id = id;
+    assert.throws(() => joinReports(mutant, whole('a.ts', 'b.ts')), /report 1 has a wrong number/);
+  }
   // Two files of one part share the numbers of the part.
   const both = report({ 'a.ts': ['Killed'], 'b.ts': ['Survived'] });
   assert.throws(

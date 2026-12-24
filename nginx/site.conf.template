@@ -1,7 +1,7 @@
 # The rules of render.yaml for the local environment: one address for the pages and for the API.
 server {
     listen 80;
-    root /usr/share/nginx/html;
+    root /usr/share/nginx/site;
     # The server is looked for at a request and not at the start: the site opens also while the server does not run.
     resolver ${NGINX_LOCAL_RESOLVERS} valid=5s;
     # Whether a file is too large is decided by the server alone.

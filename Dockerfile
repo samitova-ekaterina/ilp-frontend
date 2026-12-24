@@ -12,4 +12,5 @@ FROM nginx:1.30-alpine
 ENV NGINX_ENTRYPOINT_LOCAL_RESOLVERS=1
 ENV ILP_SERVER_ADDRESS=http://server:8080
 COPY nginx/site.conf.template /etc/nginx/templates/default.conf.template
-COPY --from=build /site/dist /usr/share/nginx/html
+# A folder of its own: the usual one holds pages of nginx, which would open instead of the application.
+COPY --from=build /site/dist /usr/share/nginx/site
