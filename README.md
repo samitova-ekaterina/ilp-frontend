@@ -12,7 +12,7 @@ You need Node.js 24 (the file `.node-version` names the version) and npm.
 | ---------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
 | `npm ci`                     | Installs the libraries exactly as `package-lock.json` records them                                                                                                                                                                                                                                                 |
 | `npm run dev`                | Starts the application at `http://localhost:5173`; requests that start with `/api` are passed to the server at `http://localhost:8080`                                                                                                                                                                             |
-| `npm run build`              | Checks the types and builds the application into the folder `dist`, then checks that the built site is whole, see [the check of the build](#the-check-of-the-build)                                                                                                                                                |
+| `npm run build`              | Checks the types and builds the application into the folder `dist`                                                                                                                                                                                                                                                 |
 | `npm run preview`            | Serves the built application on the local computer                                                                                                                                                                                                                                                                 |
 | `npm run showcase`           | Starts the showcase of the common components at `http://localhost:4174` on the development server of Vite; the end-to-end tests open it, and the build of the application does not take it                                                                                                                         |
 | `npm run lint`               | Checks the code style with ESLint                                                                                                                                                                                                                                                                                  |
@@ -265,20 +265,6 @@ What the one address costs was measured on 03.12.2026 from one computer with the
 
 The free service of the server stops after 15 minutes without requests. A request sent through the address of the site while the server was stopped waited 157 seconds and then received the usual answer; no error came back. During this time the page shows the loading placeholder.
 
-## The check of the build
-
-`npm run build` ends with [`scripts/check-build.mjs`](scripts/check-build.mjs), so a build that is not whole fails everywhere: on a computer, in the pipeline, in the image of the site and on Render, which then keeps the version before it. Vite itself stops when an imported file is missing; this check compares what Vite has written with the list that Vite gives about its own files (`vite build --manifest`):
-
-- every file of the list is there and not empty;
-- the page starts the application: it has one element with the id `root`, exactly the script that the list names for `index.html`, and exactly the styles and the scripts to load ahead that belong to it, each by its whole address;
-- every file of the site that a script or a style file names in one of the ways below is there and not empty, and the site holds no script or style file that nothing names; any other file of the folder `assets` is in the list or is named.
-
-After a good check the list is removed, so it does not get into the site.
-
-The page may hold only the elements and the attributes named in `PAGE_MAY_HOLD` of [`scripts/build.mjs`](scripts/build.mjs), and a second page is refused, and so are a script and a style file of the folder `public` that nothing names. Anything else could change what the browser does in a way that the check does not see: `base` moves every address, `media` turns styles off. An icon of the site, for example, is therefore added to `index.html` together with its check.
-
-The files are read by the parsers acorn, parse5 and css-tree, so an address in a comment or inside a text is not taken for a file. Seen in a script are `import`, a worker, `new URL(..., import.meta.url)`, the list of files that Vite loads ahead, and a text that is as a whole a name that Vite gives to an imported file (`/assets/logo-` with eight signs and an ending); in styles, `url()`, `@import` and `image-set()`. The address of a worker has to begin with `/` or to stand in `new URL(..., import.meta.url)`: any other one is counted from the page that is open. Not seen are a file of the folder `public` that a script names, an address that the code puts together while it runs, as those of the interface texts, an address inside a longer text, as in styles taken with `?inline`, what a picture or a file of data names inside itself, and what else a script or a style file does. The check expects the site at the top of its address and its files in the folder `assets`, as Vite does without other settings; it accepts neither maps of the sources nor all styles in one file.
-
 ## The image of the site
 
 The [`Dockerfile`](Dockerfile) builds an image with the ready site and the web server nginx. It is made for the local environment of `ilp-backend`, where the database, the server and the site are to start together. Render does not use it: there the site is still built and served by the platform itself, see [How the application is deployed](#how-the-application-is-deployed).
@@ -297,36 +283,46 @@ These commands open the site at `http://localhost:8081` with the server that run
 
 After a successful build of the site the pipeline builds this image and starts it ([`scripts/check-image.mjs`](scripts/check-image.mjs)):
 
-- the page opens, also by a direct address where nginx has a page of its own, and every file that the first stage of the image built is in the site unchanged;
-- no file of the folder `public` is lost or changed in the build; whether the build itself is whole is checked as it is built, see [the check of the build](#the-check-of-the-build);
+- the image holds the same site that the job Build has saved: every file is given unchanged and with its type, and there is no other file;
+- the page opens, also by a direct address and by one where nginx has a page of its own;
 - requests to `/api/` with every method that the application uses reach a stand-in for the server unchanged, with their cookies, their anti-forgery token, their type and, once for each of the three stand-ins, a body of 51 megabytes; the answers come back with their cookies and headers, a refusal of the server too;
 - a server that comes back at another address of the network is found, and so is one that only `ILP_SERVER_ADDRESS` names;
 - without the server a request to `/api/` is refused with 502, and the pages still open.
 
-Whether the application works in a browser is checked by the end-to-end tests, on a site that they build with the same command, and not with this image. At the end the check removes the containers and the network that it made; it fails when one of them stays. The image is not published anywhere.
+Whether the application works is shown by the end-to-end tests: in the pipeline they open the same saved site in the three browsers, and a script, a style file or a font that a page asks for and the site does not have fails the test. A file that no page asks for in these tests, such as a font for another alphabet, is only compared.
+
+At the end the check removes the containers and the network that it made; it fails when one of them stays. The image is not published anywhere. On a computer the same check is started with these commands, each after the one before it has passed:
+
+```
+npm ci
+npm run build
+node scripts/pull-images.mjs
+docker build --tag ilp-frontend:check .
+node scripts/check-image.mjs ilp-frontend:check dist
+```
 
 ## The pipeline
 
 The checks of this repository run in GitHub Actions; the file is [`.github/workflows/checks.yml`](.github/workflows/checks.yml). They start on every push to `develop` or `main`, on a pull request into one of them, a draft one included, and by hand. A working branch is checked by its pull request, so its commit has one run. A pull request from `develop` into `main` gives a commit of `develop` a second run. When a pull request gets `develop` or `main` as its new target branch, the checks start with the next push.
 
-| Job                                     | What it does                                                                                                                                          |
-| --------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Code style                              | Checks the code with ESLint, the style files with Stylelint and the format with Prettier                                                              |
-| Build                                   | Checks that the generated API types match the saved API description, checks the types, builds the application and checks that the built site is whole |
-| Tests and coverage                      | Runs the component tests and checks that they cover at least 80 % of the lines                                                                        |
-| End-to-end tests, part 1 to part 6      | Each runs its own share of the end-to-end tests with an accessibility check on the built application and on the showcase of the components            |
-| End-to-end tests and accessibility      | Joins the reports of the six parts and checks that every part is green and no test is lost                                                            |
-| Mutation tests, part 1 to part 6        | Each changes the code of its own files in small ways and checks that the tests notice                                                                 |
-| Mutation tests                          | Joins the reports of the six parts and checks that the tests noticed at least 80 % of the changes                                                     |
-| Libraries: licences and vulnerabilities | Checks the licences of the libraries and runs `npm audit`; a critical vulnerability fails the run                                                     |
-| Container image                         | Builds the image of the site and checks its pages and its way to the server, see [the image of the site](#the-image-of-the-site)                      |
-| All checks                              | Is green only when every other job is green                                                                                                           |
+| Job                                     | What it does                                                                                                                                        |
+| --------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Code style                              | Checks the code with ESLint, the style files with Stylelint and the format with Prettier                                                            |
+| Build                                   | Checks that the generated API types match the saved API description, checks the types, builds the application and saves the site for the jobs below |
+| Tests and coverage                      | Runs the component tests and checks that they cover at least 80 % of the lines                                                                      |
+| End-to-end tests, part 1 to part 6      | Each runs its own share of the end-to-end tests with an accessibility check on the saved site and on the showcase of the components                 |
+| End-to-end tests and accessibility      | Joins the reports of the six parts and checks that every part is green and no test is lost                                                          |
+| Mutation tests, part 1 to part 6        | Each changes the code of its own files in small ways and checks that the tests notice                                                               |
+| Mutation tests                          | Joins the reports of the six parts and checks that the tests noticed at least 80 % of the changes                                                   |
+| Libraries: licences and vulnerabilities | Checks the licences of the libraries and runs `npm audit`; a critical vulnerability fails the run                                                   |
+| Container image                         | Builds the image of the site, compares it with the saved site and checks its way to the server, see [the image of the site](#the-image-of-the-site) |
+| All checks                              | Is green only when every other job is green                                                                                                         |
 
 The jobs between Build and All checks run at the same time, after the build; only the jobs End-to-end tests and accessibility and Mutation tests wait for their six parts. The job All checks waits for every other job.
 
 The two longest checks, all the end-to-end tests and the mutation tests of the files listed in `stryker.config.json`, are not shortened in any run whose jobs go through to the end; to make them faster, each is divided between six jobs.
 
-The end-to-end tests are divided by Playwright itself (`--shard`), so every test of the three browser engines and the two window sizes is in exactly one part. The job End-to-end tests and accessibility joins the reports of the parts into one page and one list of results. Then it compares the tests of the parts, one by one, with all the tests that Playwright finds in the project and fails when a test is missing or was run twice, or when the list of results tells other numbers ([`scripts/check-e2e.mjs`](scripts/check-e2e.mjs)).
+The end-to-end tests are divided by Playwright itself (`--shard`), so every test of the three browser engines and the two window sizes is in exactly one part. The parts do not build the application: they open the site that the job Build has saved, the same that the image is compared with. The hosting platform builds the site once more, with the same command. The job End-to-end tests and accessibility joins the reports of the parts into one page and one list of results. Then it compares the tests of the parts, one by one, with all the tests that Playwright finds in the project and fails when a test is missing or was run twice, or when the list of results tells other numbers ([`scripts/check-e2e.mjs`](scripts/check-e2e.mjs)).
 
 For the mutation tests the files listed in `stryker.config.json` are divided by their length ([`scripts/mutation-part.mjs`](scripts/mutation-part.mjs)). The job Mutation tests then joins the six reports into one, fails when a file is missing or was checked twice, and compares the share of the noticed changes in all the files with the threshold ([`scripts/join-mutation.mjs`](scripts/join-mutation.mjs)). On your own computer the command `npm run test:mutation` checks all the files in one go.
 

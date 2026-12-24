@@ -401,18 +401,18 @@ test('a value that is named twice makes a report unreadable', (t) => {
   t.after(() => rmSync(folder, { recursive: true }));
   const lines = '{"lines":{"total":10,"covered":0,"covered":10,"pct":100}}';
   const mutant = '{"id":"1","status":"Survived","status":"Killed"}';
-  const none = '"info":0,"low":0,"moderate":0,"high":0,"critical":1,"critical":0,"total":0';
-  for (const [part, file, text] of [
+  const audit = (critical) =>
+    `{"vulnerabilities":{},"metadata":{"vulnerabilities":{"info":0,"low":0,"moderate":0,"high":0,${critical},"total":0},"dependencies":{"total":1}}}`;
+  const packages = '"packages":{"":{},"node_modules/a":{}}';
+  for (const [part, file, text, locked = `{${packages}}`] of [
     ['tests', 'coverage/coverage-summary.json', `{"total":${lines},"a.ts":${lines}}`],
     ['mutation', 'mutation/mutation.json', `{"files":{"a.ts":{"mutants":[${mutant}]}}}`],
-    [
-      'libraries',
-      'audit/audit.json',
-      `{"vulnerabilities":{},"metadata":{"vulnerabilities":{${none}},"dependencies":{"total":1}}}`,
-    ],
+    ['libraries', 'audit/audit.json', audit('"critical":1,"critical":0')],
+    ['libraries', 'audit/audit.json', audit('"critical":0'), `{"packages":{},${packages}}`],
   ]) {
     mkdirSync(join(folder, 'reports', file, '..'), { recursive: true });
     writeFileSync(join(folder, 'reports', file), text);
+    writeFileSync(join(folder, 'package-lock.json'), locked);
     const { status, stdout, stderr } = spawnSync(process.execPath, [script, part], {
       cwd: folder,
       env: { ...process.env, LICENCES: 'failure', REPORTED: 'failure' },

@@ -73,6 +73,8 @@ jobs:
         with:
           name: site
           path: dist
+          # Without this a file whose name begins with a dot would be left out.
+          include-hidden-files: true
           if-no-files-found: error
 
   tests:
@@ -90,7 +92,7 @@ jobs:
       - name: Install the libraries
         run: npm ci
       - name: Run the tests of the scripts of the pipeline
-        run: node --test scripts/json.test.mjs scripts/summary.test.mjs scripts/mutation.test.mjs scripts/e2e-parts.test.mjs scripts/build.test.mjs scripts/image.test.mjs scripts/workflow.test.mjs
+        run: node --test scripts/json.test.mjs scripts/summary.test.mjs scripts/mutation.test.mjs scripts/e2e-parts.test.mjs scripts/image.test.mjs scripts/workflow.test.mjs
       - name: Run the component tests and check that the coverage is not below the threshold
         id: tests
         run: npm run test
@@ -125,6 +127,12 @@ jobs:
           cache: npm
       - name: Install the libraries
         run: npm ci
+      # The browsers open the saved site and not one more build of it: the image is compared with the same files.
+      - name: Take the built site
+        uses: actions/download-artifact@v8
+        with:
+          name: site
+          path: dist
       - name: Restore the browsers downloaded by earlier runs
         uses: actions/cache@v5
         with:
@@ -328,13 +336,16 @@ jobs:
         run: node scripts/pull-images.mjs
       - name: Build the image
         id: build
-        # The first stage gets a name too: the check compares the files of the site with those that were built there.
-        run: |
-          docker build --target build --tag ilp-frontend:built .
-          docker build --tag ilp-frontend:check .
+        run: docker build --tag ilp-frontend:check .
+      # The site that the end-to-end tests open in the browsers: the image has to hold the same files.
+      - name: Take the built site
+        uses: actions/download-artifact@v8
+        with:
+          name: site
+          path: dist
       - name: Check the site and the way to the server
         id: check
-        run: node scripts/check-image.mjs ilp-frontend:check ilp-frontend:built
+        run: node scripts/check-image.mjs ilp-frontend:check dist
       - name: Write the results to the summary of the run
         if: always()
         env:

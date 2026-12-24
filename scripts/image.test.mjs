@@ -5,7 +5,6 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import {
-  checkBuild,
   checkImage,
   checkPages,
   checkRefusal,
@@ -27,7 +26,7 @@ const PAGE =
   '<div id="root"></div><script type="module" src="/assets/index-0000000a.js"></script><link rel="stylesheet" href="/assets/index-0000000a.css">';
 const SCRIPT = 'document.getElementById("root");';
 const TEXTS = '{"save":"Save"}';
-/** What the first stage of the image built. */
+/** The built site, which the image has to hold. */
 const BUILT = Object.fromEntries(
   Object.entries({
     '/index.html': PAGE,
@@ -64,10 +63,6 @@ const FILES = {
 
 const keeping = (path) =>
   path.startsWith('/assets/') ? 'public, max-age=31536000, immutable' : 'no-cache';
-
-const SOURCES = Object.fromEntries(
-  Object.entries(BUILT).filter(([path]) => path.startsWith('/locales/')),
-);
 
 /** A site like the one in the image; the changes spoil one thing each. */
 async function site(t, changes = {}) {
@@ -192,21 +187,14 @@ test('a file of the site that is not the one of the build, or has another type, 
   await assert.rejects(checkPages(shown, BUILT), /A missing file is answered/);
 });
 
-test('a build without its page, its files or its texts, or with a lost or changed file of public, fails', async (t) => {
-  const without = (part) =>
-    Object.fromEntries(Object.entries(BUILT).filter(([path]) => !path.startsWith(part)));
-  for (const part of ['/', '/index.html', '/assets/', '/locales/']) {
-    assert.throws(() => checkBuild(without(part), SOURCES), /The build gave no page or nothing in/);
+test('a file that the image has lost fails, whichever it is, and so does one of an unknown type', async (t) => {
+  for (const path of Object.keys(BUILT).filter((path) => path !== '/index.html')) {
+    // What nginx answers in place of a missing file.
+    const lost = path.startsWith('/assets/') ? FILES['/assets/missing.js'] : FILES['/index.html'];
+    await assert.rejects(checkPages(await site(t, { files: { [path]: lost } }), BUILT), (failure) =>
+      failure.message.startsWith(`${path} is not what the build gave: `),
+    );
   }
-  checkBuild(BUILT, SOURCES);
-  for (const [path, right] of Object.entries(SOURCES)) {
-    for (const files of [without(path), { ...BUILT, [path]: Buffer.concat([right, right]) }]) {
-      assert.throws(() => checkBuild(files, SOURCES), {
-        message: `The build lost or changed public${path}.`,
-      });
-    }
-  }
-  assert.throws(() => checkBuild(BUILT, {}), /No file of the folder public/);
   const unknown = checkPages(await site(t), { ...BUILT, '/a.bin': Buffer.from('') });
   await assert.rejects(unknown, /a.bin: the check does not know the type of .bin/);
 });
@@ -358,6 +346,19 @@ test('an answer that is changed on its way back fails, also when only the first 
     [{ answer: (back, code) => code === 429 && delete back['retry-after'] }, /Retry-After/],
     [{ files: { '/api/v1/refused': [502, {}, ''] } }, /request \/api\/v1\/refused: 502/],
     [{ files: { '/api/v1/refused': [201, {}, ''] } }, /request \/api\/v1\/refused: 201/],
+    // What the server has seen is told twice: the wrong value would be lost behind the right one.
+    [
+      {
+        files: {
+          '/api/v1/languages': [
+            201,
+            { 'Content-Type': 'application/json' },
+            '{"method":"PUT","method":"GET"}',
+          ],
+        },
+      },
+      /named twice: method/,
+    ],
   ];
   for (const [changes, message] of cases) {
     await assert.rejects(checkRequests(await site(t, changes)), message);
@@ -485,7 +486,7 @@ test('an answer at the end of the time is too late, and no question is asked aft
 });
 
 /** Docker of a computer on which someone else uses the same names: every call is kept, one of them is refused. */
-function computer(refused = () => false) {
+function computer(refused = () => false, held = Object.keys(BUILT)) {
   const calls = [];
   const made = [];
   const portOf = (id) => 49_000 + made.indexOf(id);
@@ -498,14 +499,17 @@ function computer(refused = () => false) {
       made.push(String(made.length + 1).padStart(64, 'a'));
       return made.at(-1);
     }
+    if (args[0] === 'exec') {
+      return held.map((path) => `/usr/share/nginx/site${path}`).join('\n');
+    }
     return args[0] === 'port' ? `127.0.0.1:${portOf(args[1])}\n[::1]:1` : '';
   };
   return { calls, made, docker, portOf };
 }
 
 /** The whole check with this computer; the checks of the answers pass unless the test gives others. */
-async function run({ docker }, checks = {}) {
-  const told = { logs: [], lines: [], asked: [], read: [] };
+async function run({ docker }, checks = {}, files = BUILT) {
+  const told = { logs: [], lines: [], asked: [] };
   let answers = 0;
   // Every answer of the waiting has a mark of its own, so a later check cannot get the answer of an earlier one unseen.
   const note =
@@ -516,12 +520,10 @@ async function run({ docker }, checks = {}) {
     };
   const result = checkImage({
     image: 'site:1',
-    built: 'built:1',
+    files,
     node: 'node:24',
     script: '/image-server.mjs',
     name: 'check-1',
-    readBuilt: (id) => (told.read.push(id), checks.built ?? BUILT),
-    sources: SOURCES,
     docker,
     showLogs: (id) => told.logs.push(id),
     log: (line) => told.lines.push(line),
@@ -543,7 +545,7 @@ test('the check removes everything that it made, by its number', async () => {
   const told = await run(docker);
   assert.equal(told.failure, undefined);
   const [network, ...containers] = docker.made;
-  assert.equal(containers.length, 6);
+  assert.equal(containers.length, 5);
   assert.deepEqual(removals(docker.calls), [
     ...containers.map((id) => `rm --force --volumes ${id}`),
     `network rm ${network}`,
@@ -557,8 +559,7 @@ test('every stage starts what it needs and checks the first answer of its own', 
   const told = await run({
     docker: (...args) => (events.push(`docker ${args.join(' ')}`), docker.docker(...args)),
   });
-  const [network, built, first, one, two, other, second] = docker.made;
-  assert.deepEqual(told.read, [built]);
+  const [network, first, one, two, other, second] = docker.made;
   const at = (id) => `http://127.0.0.1:${docker.portOf(id)}`;
   const languages = (id) => `${at(id)}/api/v1/languages`;
   const page = BUILT['/index.html'];
@@ -584,12 +585,12 @@ test('every stage starts what it needs and checks the first answer of its own', 
   const server = (name, port) =>
     `${inside} --network-alias ${name} --env PORT=${port} --volume /image-server.mjs:/image-server.mjs:ro node:24 node /image-server.mjs`;
   // The second server starts before the first one stops, and none has the usual name when the last site starts.
-  assert.deepEqual(events.slice(0, -7), [
+  assert.deepEqual(events.slice(0, -6), [
     'docker network create check-1',
-    create('built', 'built:1'),
     create('site', `${site} site:1`),
     `docker start ${first}`,
     `docker port ${first} 80`,
+    `docker exec ${first} find /usr/share/nginx/site ! -type d`,
     create('one', server('server', 8080)),
     `docker start ${one}`,
     create('two', server('server', 8080)),
@@ -614,16 +615,17 @@ test('the servers are changed between the checks and not before them', async () 
     { docker: (...args) => (events.push(args[0]), docker.docker(...args)) },
     { waitFor: note('wait'), checkRequests: note('requests'), checkRefusal: note('refusal') },
   );
-  const text = events.filter((event) => !['port', 'rm', 'network'].includes(event)).join(' ');
+  const other = ['port', 'exec', 'rm', 'network'];
+  const text = events.filter((event) => !other.includes(event)).join(' ');
   const start = 'create start';
   assert.equal(
     text,
-    `create ${start} wait refusal ${start} wait requests ${start} stop wait requests stop wait refusal ${start} ${start} wait requests`,
+    `${start} wait refusal ${start} wait requests ${start} stop wait requests stop wait refusal ${start} ${start} wait requests`,
   );
 });
 
 test('after a refusal of docker only what was made before it is read, stopped and removed', async () => {
-  const names = ['network create', '-built ', '-site ', '-one ', '-two ', '-other ', '-named '];
+  const names = ['network create', '-site ', '-one ', '-two ', '-other ', '-named '];
   for (const [made, name] of names.entries()) {
     const docker = computer((call) => call.includes('create') && call.includes(name));
     const told = await run(docker);
@@ -639,17 +641,26 @@ test('after a refusal of docker only what was made before it is read, stopped an
     const later = docker.calls.filter((call) => !/^(network )?create /.test(call));
     assert.ok(later.every((call) => !call.includes('check-1')));
   }
-  // A build without a text of the repository is refused before the site is started.
-  const lost = computer();
-  const { failure } = await run(lost, {
-    built: { ...BUILT, '/locales/ru/common.json': undefined },
-  });
-  assert.match(failure, /lost or changed public\/locales\/ru\/common.json/);
-  assert.equal(removals(lost.calls).length, 2);
   // Made, but not started: it is removed too.
   const docker = computer((call) => call.startsWith('start'));
   await run(docker);
-  assert.equal(removals(docker.calls).length, 3);
+  assert.equal(removals(docker.calls).length, 2);
+});
+
+test('a file that only the image holds fails, and its name is told', async () => {
+  for (const more of ['/assets/index.js.map', '/.env', '/.vite/manifest.json']) {
+    const { failure } = await run(computer(undefined, [...Object.keys(BUILT), more]));
+    assert.equal(failure, `The image holds more than the built site: ${more}.`);
+  }
+});
+
+test('a folder without a built site is refused before docker is asked for anything', async () => {
+  for (const files of [{}, { ...BUILT, '/index.html': Buffer.from('') }]) {
+    const docker = computer();
+    const { failure } = await run(docker, {}, files);
+    assert.match(failure, /holds no built site/);
+    assert.deepEqual(docker.calls, []);
+  }
 });
 
 test('what is not removed makes the check fail, and the rest is still removed', async () => {
@@ -658,7 +669,7 @@ test('what is not removed makes the check fail, and the rest is still removed', 
     const docker = computer((call) => refused.test(call));
     const told = await run(docker);
     assert.match(told.failure, /^Not everything of the check was removed: refused/);
-    assert.equal(removals(docker.calls).length, 7);
+    assert.equal(removals(docker.calls).length, 6);
     // The first reason stays the result, and the log names the other one.
     const both = await run(
       computer((call) => refused.test(call)),
@@ -676,9 +687,9 @@ test('an answer of docker without a number is not used', async () => {
   assert.deepEqual(calls, ['network create check-1']);
   const other = computer();
   const named = await run({
-    docker: (...args) => (args[0] === 'create' ? 'check-1-built' : other.docker(...args)),
+    docker: (...args) => (args[0] === 'create' ? 'check-1-site' : other.docker(...args)),
   });
-  assert.match(named.failure, /docker create gave no number: 'check-1-built'/);
+  assert.match(named.failure, /docker create gave no number: 'check-1-site'/);
   assert.deepEqual(removals(other.calls), [`network rm ${other.made[0]}`]);
 });
 

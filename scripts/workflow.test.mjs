@@ -54,7 +54,7 @@ test('the commands that the jobs run by their names do what the jobs count on', 
     'lint:styles': 'stylelint "src/**/*.css" "e2e/**/*.css"',
     'format:check': 'prettier --check .',
     'api:types': 'openapi-ts',
-    build: 'tsc -b && vite build --manifest && node scripts/check-build.mjs dist',
+    build: 'tsc -b && vite build',
     test: 'vitest run --coverage',
     'test:e2e': 'playwright test',
     'test:mutation': 'stryker run',
@@ -69,6 +69,27 @@ test('the commands that the jobs run by their names do what the jobs count on', 
   assert.deepEqual([...new Set(named)].toSorted(), Object.keys(expected).toSorted());
   for (const [name, command] of Object.entries(expected)) {
     assert.equal(scripts[name], command, name);
+  }
+});
+
+test('the end-to-end tests open the saved site in the pipeline, and on a computer they build it first', async (t) => {
+  const { CI } = process.env;
+  t.after(() => {
+    delete process.env.CI;
+    Object.assign(process.env, CI && { CI });
+  });
+  assert.equal(scripts.preview, 'vite preview');
+  const serve = 'npm run preview -- --port 4173 --strictPort';
+  const url = 'http://localhost:4173';
+  for (const [ci, command] of [
+    ['true', serve],
+    ['', `npm run build && ${serve}`],
+  ]) {
+    process.env.CI = ci;
+    // The settings are read anew for every address, and the pipeline names itself by this variable.
+    const { default: config } = await import(`../playwright.config.ts?ci=${ci}`);
+    assert.deepEqual(config.webServer[0], { command, url, reuseExistingServer: false });
+    assert.equal(config.use.baseURL, url);
   }
 });
 
@@ -175,7 +196,7 @@ test('every report is saved under its name and taken where it is joined', () => 
   const strict = { 'if-no-files-found': 'error' };
   // An empty saving is a mistake too: the steps before it have written nothing.
   assert.deepEqual(using('upload-artifact'), {
-    build: [{ name: 'site', path: 'dist', ...strict }],
+    build: [{ name: 'site', path: 'dist', 'include-hidden-files': true, ...strict }],
     tests: [{ name: 'test-and-coverage-reports', path: 'reports', ...strict }],
     'e2e-parts': [
       {
@@ -207,7 +228,11 @@ test('every report is saved under its name and taken where it is joined', () => 
     ],
   });
   const joined = { 'merge-multiple': true };
+  // The browsers open the very files that the site in the image is compared with.
+  const site = [{ name: 'site', path: 'dist' }];
   assert.deepEqual(using('download-artifact'), {
+    'e2e-parts': site,
+    image: site,
     e2e: [{ pattern: 'end-to-end-part-*', path: 'reports', ...joined }],
     mutation: [{ pattern: 'mutation-part-*', path: 'reports/mutation', ...joined }],
   });
@@ -242,7 +267,7 @@ test('every job takes exactly its steps, in their order: what is saved or joined
       ...start,
       ['npm ci'],
       [
-        `node --test ${['json', 'summary', 'mutation', 'e2e-parts', 'build', 'image', 'workflow'].map((name) => `scripts/${name}.test.mjs`).join(' ')}`,
+        `node --test ${['json', 'summary', 'mutation', 'e2e-parts', 'image', 'workflow'].map((name) => `scripts/${name}.test.mjs`).join(' ')}`,
       ],
       ['npm run test'],
       'upload-artifact',
@@ -251,6 +276,7 @@ test('every job takes exactly its steps, in their order: what is saved or joined
     'e2e-parts': [
       ...start,
       ['npm ci'],
+      'download-artifact',
       'cache',
       ['npx playwright install --with-deps chromium firefox webkit'],
       [`npm run test:e2e -- --shard=${part}/${parts} --reporter=list,blob`],
@@ -299,11 +325,9 @@ test('every job takes exactly its steps, in their order: what is saved or joined
     image: [
       ...start,
       ['node scripts/pull-images.mjs'],
-      [
-        'docker build --target build --tag ilp-frontend:built .',
-        'docker build --tag ilp-frontend:check .',
-      ],
-      ['node scripts/check-image.mjs ilp-frontend:check ilp-frontend:built'],
+      ['docker build --tag ilp-frontend:check .'],
+      'download-artifact',
+      ['node scripts/check-image.mjs ilp-frontend:check dist'],
       summary('image'),
     ],
   };

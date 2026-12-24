@@ -327,6 +327,8 @@ test('a part out of range, a number that is missing and a pattern in the setting
   }
   put('stryker.config.json', JSON.stringify({ mutate: ['a.ts', 'src/*.ts'] }));
   assert.match(run('mutation-part.mjs', '1', '2').stderr, /ENOENT.*src[\\/]\*\.ts/);
+  put('stryker.config.json', '{"mutate":["b.ts"],"mutate":["a.ts"]}');
+  assert.match(run('mutation-part.mjs', '1', '1').stderr, /named twice: mutate/);
 });
 
 test('the join writes one report and follows the threshold for all the files together', () => {

@@ -138,9 +138,12 @@ test('the script tells the number of the tests, and fails on a lost test and on 
     assert.equal(other.status, 1);
     assert.match(other.stderr, /The two reports of the run differ/);
   }
-  const twice = run(whole, JSON.stringify(whole).replace('{', '{"suites":[],'));
-  assert.equal(twice.status, 1);
-  assert.match(twice.stderr, /named twice: suites/);
+  // The value that is lost is the wrong one, so without a refusal the script would pass.
+  const twice = JSON.stringify(whole).replace('{', '{"suites":[],');
+  for (const { status, stderr } of [run(twice, whole), run(whole, twice)]) {
+    assert.equal(status, 1);
+    assert.match(stderr, /named twice: suites/);
+  }
 });
 
 test('the outcomes of the tests are counted in the words of the summary', () => {

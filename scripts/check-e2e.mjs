@@ -6,7 +6,8 @@ import { readJson } from './json.mjs';
 import { countTests } from './summary.mjs';
 
 const [list, run, junit] = process.argv.slice(2).map((file) => readFileSync(file, 'utf8'));
-const [listed, reported] = [list, run].map((text) => countEach(readJson(text)));
+const result = readJson(run);
+const [listed, reported] = [readJson(list), result].map((report) => countEach(report));
 if (listed.size === 0) {
   throw new Error('The list of the end-to-end tests is empty.');
 }
@@ -16,7 +17,7 @@ if (differences.length > 0) {
 }
 // The summary of the run is made from the JUnit report.
 const told = JSON.stringify(countTests(junit));
-const seen = JSON.stringify(countOutcomes(readJson(run)));
+const seen = JSON.stringify(countOutcomes(result));
 if (told !== seen) {
   throw new Error(`The two reports of the run differ: ${told} in JUnit and ${seen} in JSON.`);
 }

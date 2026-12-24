@@ -8,6 +8,9 @@ import { readJson } from './json.mjs';
 
 const SECOND = 'public.ecr.aws/docker/library';
 
+/** Where the image keeps the site, see the Dockerfile. */
+const SITE = '/usr/share/nginx/site';
+
 /** The instructions of a Dockerfile, each as one line: without the comments and without the texts of files that stand inside an instruction. */
 function instructionsOf(dockerfile) {
   const lines = dockerfile.split(/\r?\n/);
@@ -206,24 +209,9 @@ const KINDS = {
 /** The ending of a name, by which the type of a file is told; capital letters do not matter. */
 const formOf = (path) => path.split('.').at(-1).toLowerCase();
 
-/** The first stage lost nothing: it has its page, its scripts and its texts, and every file of the folder public as it lies in the repository. */
-export function checkBuild(files, sources) {
-  for (const folder of ['/assets/', '/locales/']) {
-    expect(
-      files['/index.html']?.length > 0 &&
-        Object.keys(files).some((path) => path.startsWith(folder)),
-      `The build gave no page or nothing in ${folder}.`,
-    );
-  }
-  expect(Object.keys(sources).length > 0, 'No file of the folder public is known.');
-  for (const [path, source] of Object.entries(sources)) {
-    expect(files[path]?.equals(source), `The build lost or changed public${path}.`);
-  }
-}
-
 /**
  * The site gives every file of the build as it is and with its type, opens the page of the build at every address of a page, and does not
- * let the browser keep that page. The files come from the first stage of the image, where they were built.
+ * let the browser keep that page. The files come from outside the image, so a file that the image has lost is still asked for.
  */
 export async function checkPages(site, files, ready) {
   const page = files['/index.html'];
@@ -341,24 +329,24 @@ export async function checkRefusal(site, page, ready) {
 }
 
 /**
- * Starts the image, first without a server and then with stand-ins, and checks the answers; the files of the site are compared with
- * those of the image of its first stage. Only what was made here is stopped, read
- * and removed, by the number that Docker gave it: a container of someone else with the same name stays as it is.
+ * Starts the image, first without a server and then with stand-ins, and checks the answers; the image has to hold the built site, that
+ * is these files, and nothing more. Only what was made here is stopped, read and removed, by the number that Docker gave it: a container
+ * of someone else with the same name stays as it is.
  */
 export async function checkImage({
   image,
-  built,
+  files,
   node,
   script,
   name,
-  readBuilt,
-  sources,
   docker,
   showLogs,
   log,
   checks,
 }) {
   const { checkPages, checkRefusal, checkRequests, waitFor } = checks;
+  const page = files['/index.html'];
+  expect(page?.length > 0, 'The folder holds no built site: npm run build makes it.');
   const containers = [];
   let network;
   const numbered = (...args) => {
@@ -366,20 +354,17 @@ export async function checkImage({
     expect(/^[0-9a-f]{64}$/.test(id), `docker ${args[0]} gave no number: '${id}'`);
     return id;
   };
-  const create = (which, ...args) => {
-    const id = numbered('create', '--pull', 'never', '--name', `${name}-${which}`, ...args);
-    containers.push(id);
-    return id;
-  };
   const start = (which, ...args) => {
-    const id = create(which, '--network', network, ...args);
+    const named = ['--name', `${name}-${which}`, '--network', network];
+    const id = numbered('create', '--pull', 'never', ...named, ...args);
+    containers.push(id);
     docker('start', id);
     return id;
   };
   // Port 0: any free port of this computer.
   const startSite = (which, ...settings) => {
     const id = start(which, '--publish', '127.0.0.1:0:80', ...settings, image);
-    return `http://${docker('port', id, '80').split('\n')[0]}`;
+    return { id, site: `http://${docker('port', id, '80').split('\n')[0]}` };
   };
   const startServer = (which, host, port) =>
     start(
@@ -394,10 +379,10 @@ export async function checkImage({
   let failure;
   try {
     network = numbered('network', 'create', name);
-    const files = readBuilt(create('built', built));
-    checkBuild(files, sources);
-    const page = files['/index.html'];
-    const site = startSite('site');
+    const { id, site } = startSite('site');
+    const held = docker('exec', id, 'find', SITE, '!', '-type', 'd').split('\n');
+    const more = held.map((file) => file.slice(SITE.length)).filter((path) => !(path in files));
+    expect(more.length === 0, `The image holds more than the built site: ${more.join(', ')}.`);
     await checkPages(site, files, await waitFor(`${site}/`, 200));
     await checkRefusal(site, page);
     log('Without the server the pages open and requests to /api/ are refused with 502.');
@@ -421,7 +406,7 @@ export async function checkImage({
 
     // No server has the usual name now, so only the address of the setting can answer.
     startServer('other', 'other-server', 9090);
-    const named = startSite('named', '--env', 'ILP_SERVER_ADDRESS=http://other-server:9090');
+    const named = startSite('named', '--env', 'ILP_SERVER_ADDRESS=http://other-server:9090').site;
     await checkRequests(named, await untilServed(named));
     log('ILP_SERVER_ADDRESS leads to a server with another name and port.');
   } catch (reason) {
