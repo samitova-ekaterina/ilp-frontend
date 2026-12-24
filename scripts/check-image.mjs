@@ -15,7 +15,23 @@ const docker = (...args) => execFileSync('docker', args, { encoding: 'utf8' }).t
 
 const script = fileURLToPath(new URL('image-server.mjs', import.meta.url));
 const startServer = (which) =>
-  docker('run', '--detach', '--pull', 'never', '--name', `${name}-${which}`, '--network', name, '--network-alias', 'server', '--volume', `${script}:/image-server.mjs:ro`, node, 'node', '/image-server.mjs');
+  docker(
+    'run',
+    '--detach',
+    '--pull',
+    'never',
+    '--name',
+    `${name}-${which}`,
+    '--network',
+    name,
+    '--network-alias',
+    'server',
+    '--volume',
+    `${script}:/image-server.mjs:ro`,
+    node,
+    'node',
+    '/image-server.mjs',
+  );
 const containers = ['site', 'one', 'two'].map((which) => `${name}-${which}`);
 
 try {
