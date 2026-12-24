@@ -1114,6 +1114,81 @@ describe('the answer after a new password set by a link', () => {
     expect(requests.getQueryData<MeResponse>(ME_KEY)?.displayName).toBe('Annastasia');
   });
 
+  describe('failed', () => {
+    // The check fails late: what a question asked after it has been told by then is the newer answer.
+    async function theCheckFailingAfter(
+      askLater: (requests: ReturnType<typeof newRequests>) => Promise<unknown>,
+      later: () => Response = () => HttpResponse.json({ ...learner, displayName: 'Annastasia' }),
+    ) {
+      silenceTheErrorLog();
+      const late = anAnswerHeldBack();
+      let asked = 0;
+      server.use(
+        http.get(ME_PATH, async () => {
+          asked += 1;
+          if (asked > 1) {
+            return later();
+          }
+          await late.held();
+          return HttpResponse.json(problem(503, 'common.unavailable'), { status: 503 });
+        }),
+      );
+      const requests = newRequests();
+      requests.setQueryData(ME_KEY, learner);
+      const checked = askWhetherStillSignedIn(requests);
+      await waitFor(() => expect(late.asked()).toBe(1));
+      await askLater(requests).catch(() => undefined);
+      late.letItGo();
+      return checked;
+    }
+
+    it.each([
+      ['a change of another tab', takeTheChangeOfAnotherTab],
+      ['a change of this tab', askWhoAmIAnew],
+    ])('takes the later answer, asked after %s, for its own', async (_, askLater) => {
+      await expect(theCheckFailingAfter(askLater)).resolves.toMatchObject({
+        displayName: 'Annastasia',
+      });
+    });
+
+    it('knows nothing when the later question has failed too', async () => {
+      await expect(
+        theCheckFailingAfter(takeTheChangeOfAnotherTab, () =>
+          HttpResponse.json(problem(503, 'common.unavailable'), { status: 503 }),
+        ),
+      ).resolves.toBeUndefined();
+    });
+
+    it('knows nothing when no question was asked after it, only before', async () => {
+      server.use(signedInAs(learner));
+      await askWhoAmIAnew(newRequests());
+
+      await expect(theCheckFailingAfter(() => Promise.resolve())).resolves.toBeUndefined();
+    });
+
+    it.each([
+      [
+        'another user is there now',
+        () => HttpResponse.json({ ...learner, email: 'b@example.com' }),
+      ],
+      [
+        'nobody is signed in now',
+        () => HttpResponse.json(problem(401, 'auth.unauthenticated'), { status: 401 }),
+      ],
+    ])('knows nothing of its own session when %s', async (_, later) => {
+      await expect(theCheckFailingAfter(takeTheChangeOfAnotherTab, later)).resolves.toBeUndefined();
+    });
+
+    it('knows nothing once the session named by the later answer has ended', async () => {
+      await expect(
+        theCheckFailingAfter(async (requests) => {
+          await takeTheChangeOfAnotherTab(requests);
+          startAnotherSession();
+        }),
+      ).resolves.toBeUndefined();
+    });
+  });
+
   it('tells that nobody is signed in when a later answer is on its way, and leaves the user to it', async () => {
     const late = anAnswerHeldBack();
     let asked = 0;

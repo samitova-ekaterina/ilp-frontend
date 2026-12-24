@@ -24,6 +24,7 @@ import { canHearTheOtherTabs, actOnAChangeOfTheUser, tellTheActionDone } from '.
 import { ChangedElsewhere, refusalOf } from './refusals';
 import {
   AnswerOfAnEarlierSession,
+  ApiError,
   type Asked,
   currentSession,
   isApiError,
@@ -38,6 +39,7 @@ import {
   isFormOpen,
   letTheOpenFormsTell,
   rememberThePause,
+  timesLifted,
 } from './shownRefusal';
 import { rememberTheWindowOf } from './toastHost';
 import { isTheSameAddress } from './thePage';
@@ -201,6 +203,8 @@ export function owned<TData, TVariables = void>(
       const once = numbers.get(context);
       const theUserHasChanged = () => !resultKeptAfterAChange && owner !== currentSession();
       let sent = false;
+      // Until the request goes, the lifts are counted from the start: the last count is the one of the sending.
+      let liftedAtTheSending = once && timesLifted(once.action);
       const outdated = () => (toldWhenOutdated ? new ChangedElsewhere() : new ActionTakenBack());
       const beforeSending = async () => {
         const now = await sameUserAsBefore(
@@ -222,6 +226,7 @@ export function owned<TData, TVariables = void>(
         if (once !== undefined) {
           goingOut(once.action, once.number);
           sent = true;
+          liftedAtTheSending = timesLifted(once.action);
         }
       };
       const onAccepted = () => {
@@ -251,6 +256,18 @@ export function owned<TData, TVariables = void>(
         // Taken back while the token was asked for: a failure of the token is no news for a user who has left.
         if (once !== undefined && !sent && isTakenBack(once.action, once.number)) {
           throw new ActionTakenBack();
+        }
+        // Refused before the pause was lifted: with a form of the action on the screen the refusal is told without its
+        // time, and the next try asks the server itself. Elsewhere a message would only speak of what is over.
+        if (
+          once !== undefined &&
+          isApiError(error) &&
+          error.retryAfterSeconds !== null &&
+          timesLifted(once.action) !== liftedAtTheSending
+        ) {
+          throw formOf(once.action) === null
+            ? new ActionTakenBack()
+            : new ApiError(error.status, error.problem, error);
         }
         // A pause holds the action also when its form was left before the answer came.
         if (once !== undefined && isApiError(error)) {

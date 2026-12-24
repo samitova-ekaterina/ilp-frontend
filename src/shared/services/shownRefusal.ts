@@ -82,8 +82,16 @@ export function forgetThePauses(): void {
   pauses.setState({}, true);
 }
 
+const lifted = new Map<string, number>();
+
+// How many times the pause of the action has been lifted: a try sent before the last time must not bring it back.
+export function timesLifted(action: ActionKey): number {
+  return lifted.get(nameOf(action)) ?? 0;
+}
+
 // The server has lifted the pause, or may have: the next try asks the server itself.
 export function forgetThePauseOf(action: ActionKey): void {
+  lifted.set(nameOf(action), timesLifted(action) + 1);
   pauses.setState({ [nameOf(action)]: undefined });
   useToasts.getState().forgetTheRefusals(nameOf(action));
 }

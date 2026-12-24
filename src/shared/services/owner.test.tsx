@@ -27,8 +27,8 @@ import {
 } from './owner';
 import { ChangedElsewhere } from './refusals';
 import { anotherTab, aTurnForTheMessages } from '../testing/otherTab';
-import { AnswerOfAnEarlierSession, request, startAnotherSession } from './request';
-import { formOf, rememberThePause, useShownRefusal } from './shownRefusal';
+import { AnswerOfAnEarlierSession, ApiError, request, startAnotherSession } from './request';
+import { forgetThePauseOf, formOf, rememberThePause, useShownRefusal } from './shownRefusal';
 import { chosenAddress, openAddress } from './openAddress';
 import { useToasts } from './toasts';
 
@@ -616,6 +616,179 @@ describe('the same action done in another tab', () => {
 
     expect(tab.heard).toEqual([]);
     tab.close();
+  });
+});
+
+describe('a pause that comes late', () => {
+  function aSignIn(requests = newRequests()) {
+    return renderHook(
+      () => ({
+        signIn: useMutation(
+          owned((_: void, asked) => request<void>(PATH, { method: 'PATCH' }, asked), {
+            action: 'sign-in',
+          }),
+        ),
+        shown: useShownRefusal('sign-in'),
+      }),
+      { wrapper: ({ children }) => withRequests(children, requests) },
+    );
+  }
+
+  function refusedWithAPause() {
+    const held = anAnswerHeldBack();
+    document.cookie = 'XSRF-TOKEN=a-token; Path=/';
+    server.use(
+      http.patch(PATH, async () => {
+        await held.held();
+        return HttpResponse.json(problem(429, 'auth.too-many-attempts'), {
+          status: 429,
+          headers: { 'Retry-After': '600' },
+        });
+      }),
+    );
+    return held;
+  }
+
+  it('does not bring back a pause lifted since the try was sent, and is told without its time', async () => {
+    const held = refusedWithAPause();
+    const { result } = aSignIn();
+    act(() => result.current.signIn.mutate());
+    await waitFor(() => expect(held.asked()).toBe(1));
+
+    act(() => forgetThePauseOf('sign-in'));
+    held.letItGo();
+
+    await waitFor(() => expect(result.current.signIn.isError).toBe(true));
+    expect(result.current.shown.waiting).toBe(false);
+    expect(useToasts.getState().toasts).toEqual([]);
+    expect(result.current.signIn.error).toMatchObject({
+      status: 429,
+      problem: { code: 'auth.too-many-attempts' },
+      retryAfterSeconds: null,
+    });
+  });
+
+  it.each([
+    ['of another action', () => forgetThePauseOf('password-reset-letter')],
+    ['of nothing', () => {}],
+  ])('holds the action after the lift %s', async (_, lift) => {
+    const held = refusedWithAPause();
+    const { result } = aSignIn();
+    act(() => result.current.signIn.mutate());
+    await waitFor(() => expect(held.asked()).toBe(1));
+
+    act(lift);
+    held.letItGo();
+
+    await waitFor(() => expect(result.current.shown.waiting).toBe(true));
+  });
+
+  it('is told nowhere when the action has no form open to tell it', async () => {
+    const held = refusedWithAPause();
+    const { result } = renderHook(
+      () =>
+        useMutation(
+          owned((_: void, asked) => request<void>(PATH, { method: 'PATCH' }, asked), {
+            action: 'confirmation-letter',
+          }),
+        ),
+      { wrapper: ({ children }) => withRequests(children, newRequests()) },
+    );
+    act(() => result.current.mutate());
+    await waitFor(() => expect(held.asked()).toBe(1));
+
+    act(() => forgetThePauseOf('confirmation-letter'));
+    held.letItGo();
+
+    await waitFor(() => expect(result.current.error).toBeInstanceOf(ActionTakenBack));
+  });
+
+  it.each([
+    ['is told nowhere when its form was left', false],
+    ['is told without its time when the form is open again', true],
+  ])('%s', async (_, openAgain) => {
+    const held = refusedWithAPause();
+    const requests = newRequests();
+    const { result, unmount } = aSignIn(requests);
+    act(() => result.current.signIn.mutate());
+    await waitFor(() => expect(held.asked()).toBe(1));
+    const [mutation] = requests.getMutationCache().getAll();
+    unmount();
+    if (openAgain) {
+      aSignIn(requests);
+    }
+
+    act(() => forgetThePauseOf('sign-in'));
+    held.letItGo();
+
+    await waitFor(() => expect(mutation?.state.status).toBe('error'));
+    expect(isActionTakenBack(mutation?.state.error)).toBe(!openAgain);
+  });
+
+  it('holds the action when the token itself was refused with a pause after an earlier lift', async () => {
+    document.cookie = 'XSRF-TOKEN=; Max-Age=0; Path=/';
+    server.use(
+      http.get('/api/v1/languages', () =>
+        HttpResponse.json(problem(429, 'auth.too-many-attempts'), {
+          status: 429,
+          headers: { 'Retry-After': '600' },
+        }),
+      ),
+    );
+    const { result } = aSignIn();
+    act(() => forgetThePauseOf('sign-in'));
+
+    act(() => result.current.signIn.mutate());
+
+    await waitFor(() => expect(result.current.shown.waiting).toBe(true));
+  });
+
+  it('gives a refusal without a pause as it came, also after the lift', async () => {
+    const held = anAnswerHeldBack();
+    const refused = new ApiError(400, null);
+    const { result } = renderHook(
+      () =>
+        useMutation(
+          owned(
+            async () => {
+              await held.held();
+              throw refused;
+            },
+            { action: 'sign-in' },
+          ),
+        ),
+      { wrapper: ({ children }) => withRequests(children, newRequests()) },
+    );
+    act(() => result.current.mutate());
+    await waitFor(() => expect(held.asked()).toBe(1));
+
+    act(() => forgetThePauseOf('sign-in'));
+    held.letItGo();
+
+    await waitFor(() => expect(result.current.error).toBe(refused));
+  });
+
+  it('holds the action when the try pressed before the lift was sent only after it', async () => {
+    const held = refusedWithAPause();
+    const token = anAnswerHeldBack();
+    document.cookie = 'XSRF-TOKEN=; Max-Age=0; Path=/';
+    server.use(
+      http.get('/api/v1/languages', async () => {
+        await token.held();
+        document.cookie = 'XSRF-TOKEN=a-token; Path=/';
+        return HttpResponse.json([]);
+      }),
+    );
+    const { result } = aSignIn();
+    act(() => result.current.signIn.mutate());
+    await waitFor(() => expect(token.asked()).toBe(1));
+
+    act(() => forgetThePauseOf('sign-in'));
+    token.letItGo();
+    await waitFor(() => expect(held.asked()).toBe(1));
+    held.letItGo();
+
+    await waitFor(() => expect(result.current.shown.waiting).toBe(true));
   });
 });
 

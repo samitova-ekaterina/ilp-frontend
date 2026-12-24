@@ -27,6 +27,7 @@ import {
   isApiError,
   request,
 } from '../../../shared/services/request';
+import { forgetThePauseOf } from '../../../shared/services/shownRefusal';
 import { windowOf } from '../../../shared/services/toastHost';
 import { useToasts } from '../../../shared/services/toasts';
 
@@ -198,6 +199,8 @@ async function expectingTheAddress(
     throw error;
   }
   tell('accepted');
+  // The server counts the letters of each address by itself: the pause was of the address given up.
+  forgetThePauseOf('confirmation-letter');
 }
 
 // The page of the correction leads back to the profile once the address is confirmed, so the reason goes in a message.

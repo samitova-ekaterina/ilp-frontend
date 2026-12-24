@@ -132,6 +132,9 @@ export function forgetTheUser(
 // Every answer "who am I" counts in the order it was asked: an answer asked earlier does not replace a later one.
 let asked = 0;
 
+// The last question answered with a user: an earlier question of the same session that fails after it knows the answer.
+let answered = 0;
+
 // The answer names another user than the one shown: the tab forgets the user before, then shows the new one.
 function takeTheUser(client: QueryClient, me: MeResponse): void {
   const known = client.getQueryData<MeResponse | null>(ME_KEY);
@@ -164,6 +167,7 @@ export function hasMissedAChange(): boolean {
 // An answer no longer waited for, as one asked before a change, does nothing at all.
 export async function fetchMe({ client, signal }: Question): Promise<MeResponse | null> {
   asked += 1;
+  const mine = asked;
   let me: MeResponse;
   try {
     me = await request<MeResponse>('/api/v1/users/me');
@@ -189,6 +193,7 @@ export async function fetchMe({ client, signal }: Question): Promise<MeResponse 
   mayHaveEnded = null;
   missed = null;
   takeTheUser(client, me);
+  answered = mine;
   sayThatTheUserIsStillSignedIn();
   forgetTheEndOfTheSession();
   rememberTheAcceptedAction(null);
@@ -244,6 +249,7 @@ async function askQuietly(
   await client.cancelQueries({ queryKey: ME_KEY });
   asked += 1;
   const mine = asked;
+  const session = currentSession();
   try {
     const me = await request<MeResponse>('/api/v1/users/me');
     // A later answer, asked after a change made meanwhile, is newer: this one only tells the result of the link.
@@ -251,6 +257,7 @@ async function askQuietly(
       mayHaveEnded = null;
       missed = null;
       takeTheUser(client, me);
+      answered = mine;
       sayThatTheUserIsStillSignedIn();
       client.setQueryData(ME_KEY, me);
     }
@@ -260,7 +267,8 @@ async function askQuietly(
       if (asked === mine) {
         onFailure();
       }
-      return undefined;
+      const answeredSince = answered > mine && session === currentSession();
+      return answeredSince ? client.getQueryData<MeResponse>(ME_KEY) : undefined;
     }
     if (asked === mine) {
       tellTheEndLeftOpen();

@@ -389,7 +389,7 @@ describe('the way to the sign-in when the check after the new password has faile
     await waitFor(() => expect(held.asked()).toBe(1));
     await showTheChange(requests);
     held.letItGo();
-    expect(await check).toBeUndefined();
+    expect(await check).toEqual(learner);
 
     server.use(nobodySignedIn);
     await showTheChange(requests);

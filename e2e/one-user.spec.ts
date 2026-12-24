@@ -1,5 +1,6 @@
 import type { Page } from '@playwright/test';
 import type { LearningLinkResponse, MeResponse } from '../src/shared/models/api/index.ts';
+import { untilUsed } from './answers.ts';
 import { expect, GUEST, learner, teacherAndLearner, test, withTheToken } from './app.ts';
 import { aLink, anna, bob, heldBack, Server, signIn } from './twoUsers.ts';
 
@@ -430,6 +431,129 @@ test.describe('what another tab has made out of date', () => {
 
     await expect(page.getByText(/^Too many attempts/)).toHaveCount(0);
     await expect(page.getByRole('main').getByRole('button', { name: 'Sign in' })).toBeEnabled();
+  });
+
+  for (const form of ['open', 'left meanwhile', 'open again']) {
+    // The answer to the try was on its way when the pause was lifted.
+    test(`a pause that comes late, after a new password there, its form ${form}; the pause of the next try holds`, async ({
+      page,
+    }) => {
+      const server = new OneUser(anna);
+      server.signedIn = null;
+      await server.serve(page);
+      const held = heldBack();
+      let tries = 0;
+      await page.route('**/api/v1/sessions', async (route) => {
+        tries += 1;
+        if (tries === 1) {
+          await held.done;
+        }
+        return route.fulfill({
+          status: 429,
+          headers: { 'Retry-After': '600' },
+          json: { code: 'auth.too-many-attempts', requestId: 'prepared' },
+        });
+      });
+      await page.goto('/sign-in');
+      await signIn(page, anna);
+      await expect.poll(() => tries).toBe(1);
+      if (form !== 'open') {
+        await page.getByRole('link', { name: 'Forgot password?' }).click();
+        await expect(
+          page.getByRole('heading', { level: 1, name: 'Forgot password' }),
+        ).toBeVisible();
+      }
+      if (form === 'open again') {
+        await page.goBack();
+        await expect(page.getByRole('button', { name: 'Signing in…' })).toBeVisible();
+      }
+      const letter = await anotherTab(page, server);
+      await letter.route('**/api/v1/password-resets', (route) => route.fulfill({ status: 204 }));
+      await letter.goto('/password-reset#own');
+      await letter.getByLabel('New password', { exact: true }).fill('a password of the test');
+      await letter.getByRole('button', { name: 'Save password' }).click();
+      await expect(letter.getByText(/^Password changed/)).toBeVisible();
+
+      await untilUsed(page, '/api/v1/sessions', held.letGo);
+
+      const send = page.getByRole('main').getByRole('button', { name: 'Sign in' });
+      if (form === 'left meanwhile') {
+        await expect(page.getByText(/Too many attempts/)).toHaveCount(0);
+        await page.goBack();
+      } else {
+        await expect(page.getByText(/Too many attempts\.$/)).toBeVisible();
+      }
+      await expect(send).toBeEnabled();
+      await page.getByLabel('E-mail').fill(anna.email);
+      await page.getByLabel('Password', { exact: true }).fill('a password of the test');
+      await send.click();
+      await expect(page.getByText('Too many attempts. Try again in 10 minutes.')).toBeVisible();
+      await expect(send).toBeDisabled();
+    });
+  }
+
+  for (const there of [false, true]) {
+    test(`the message of a pause of Send again, once the e-mail is corrected ${there ? 'there' : 'here'}`, async ({
+      page,
+    }) => {
+      const server = new OneUser({ ...anna, emailConfirmed: false });
+      await server.serve(page);
+      await page.route('**/api/v1/email-confirmation-letters', (route) =>
+        route.fulfill({
+          status: 429,
+          headers: { 'Retry-After': '600' },
+          json: { code: 'auth.too-many-attempts', requestId: 'prepared' },
+        }),
+      );
+      await page.goto(there ? '/profile' : '/profile/email');
+      await page.getByRole('button', { name: 'Send again' }).click();
+      await expect(page.getByText(/^Too many attempts/)).toBeVisible();
+      const tab = there ? await anotherTab(page, server) : page;
+      await tab.route('**/api/v1/users/me/email', (route) => {
+        server.change({ email: 'new@example.com' });
+        return route.fulfill({ status: 204 });
+      });
+      if (there) {
+        await tab.goto('/profile/email');
+      }
+      await tab.getByLabel('New e-mail').fill('new@example.com');
+      await tab.getByLabel('Current password', { exact: true }).fill('a password of the test');
+
+      await tab.getByRole('button', { name: 'Save' }).click();
+
+      await expect(page.getByRole('link', { name: 'E-mail new@example.com' })).toBeVisible();
+      await expect(page.getByText(/^Too many attempts/)).toHaveCount(0);
+    });
+  }
+
+  test('a late failure of the check after a new password, once a change there has named the user', async ({
+    page,
+  }) => {
+    const server = new OneUser(anna);
+    await server.serve(page);
+    const check = heldBack();
+    await page.route('**/api/v1/password-resets', (route) => {
+      server.nextRead = check;
+      server.nextReadFails = 503;
+      return route.fulfill({ status: 204 });
+    });
+    await page.goto('/password-reset#of-another-account');
+    await page.getByLabel('New password', { exact: true }).fill('a password of the test');
+    await page.getByRole('button', { name: 'Save password' }).click();
+    await expect.poll(() => server.nextReadFails).toBeNull();
+    const other = await anotherTab(page, server);
+    await other.goto('/profile/name');
+    await other.getByRole('textbox', { name: 'Name' }).fill('Annastasia');
+    const read = page.waitForResponse(
+      (response) => response.url().endsWith('/api/v1/users/me') && response.status() === 200,
+    );
+    await other.getByRole('button', { name: 'Save' }).click();
+    await read;
+
+    check.letGo();
+
+    await expect(page.getByText(/You are still signed in to your own account/)).toBeVisible();
+    await expect(page.getByRole('main').getByText('Sign in', { exact: true })).toHaveCount(0);
   });
 
   test('not the pause of the sign-in after a confirmed e-mail there', async ({ page }) => {

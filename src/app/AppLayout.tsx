@@ -97,6 +97,7 @@ export function AppLayout() {
       listenToTheCorrections((correction) => {
         noteTheCorrection(correction);
         if (correction.state === 'accepted') {
+          forgetThePauseOf('confirmation-letter');
           void takeTheChangeOfAnotherTab(client);
         }
       }),

@@ -31,6 +31,7 @@ import {
   currentSession,
   startAnotherSession,
 } from '../../../shared/services/request';
+import { rememberThePause, useShownRefusal } from '../../../shared/services/shownRefusal';
 import { languageOfTheTexts } from '../../../shared/i18n/i18n';
 import { askOnce, useOnItsWay } from '../../../shared/services/actions';
 import { anotherTab } from '../../../shared/testing/otherTab';
@@ -914,4 +915,29 @@ describe('what another tab has made out of date before it is sent', () => {
 
     expect(sent).toBe(1);
   });
+});
+
+it.each([
+  ['ends once the address is corrected', 204, false],
+  ['stays when the correction is refused', 400, true],
+])('the pause of a new letter %s', async (_, status, waiting) => {
+  silenceTheErrorLog();
+  document.cookie = 'XSRF-TOKEN=a-token; Path=/';
+  server.use(
+    http.put('/api/v1/users/me/email', () => new HttpResponse(null, { status })),
+    http.get(ME_PATH, () => HttpResponse.json(learner)),
+  );
+  rememberThePause('confirmation-letter', { code: 'auth.too-many-attempts', waitSeconds: 60 });
+  const { result } = renderHook(
+    () => ({ email: useCorrectEmail(), letter: useShownRefusal('confirmation-letter') }),
+    { wrapper: ({ children }) => withRequests(children, newRequests()) },
+  );
+
+  await act(() =>
+    result.current.email
+      .mutateAsync({ email: 'zoe@example.com', currentPassword: 'a password' })
+      .catch(() => undefined),
+  );
+
+  expect(result.current.letter.waiting).toBe(waiting);
 });

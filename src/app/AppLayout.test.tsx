@@ -609,6 +609,24 @@ it('takes the pause of the sign-in away after a new password in another tab, not
   tab.close();
 });
 
+it('takes the pause of a new letter away once the address is corrected in another tab, not while it is sent', async () => {
+  const tab = anotherTab();
+  const address = 'teacher.new@example.com';
+  rememberThePause('confirmation-letter', { code: 'auth.too-many-attempts', waitSeconds: 60 });
+  const { result } = renderHook(() => useShownRefusal('confirmation-letter'));
+  server.use(signedInAs({ ...teacher, emailConfirmed: false }));
+  openTheNameFormOf(newRequests());
+  await screen.findByRole('textbox', { name: 'Name' });
+
+  tab.correctsTheAddress({ address, state: 'sent' });
+  await act(aTurnForTheMessages);
+  expect(result.current.waiting).toBe(true);
+
+  tab.correctsTheAddress({ address, state: 'accepted' });
+  await waitFor(() => expect(result.current.waiting).toBe(false));
+  tab.close();
+});
+
 it('shows the own data changed in another tab and keeps the form open here as it was', async () => {
   const tab = anotherTab();
   server.use(signedInAs({ ...teacher, emailConfirmed: false }));
