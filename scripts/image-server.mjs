@@ -20,11 +20,12 @@ export const standIn = () =>
         host: request.headers.host,
         cookie: request.headers.cookie,
         token: request.headers['x-xsrf-token'],
+        type: request.headers['content-type'],
         body: body.digest('hex'),
       }),
     );
   });
 
 if (import.meta.main) {
-  standIn().listen(8080);
+  standIn().listen(Number(process.env.PORT));
 }

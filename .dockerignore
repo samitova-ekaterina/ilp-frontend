@@ -1,12 +1,14 @@
 # Not needed for the build of the site. The folder e2e stays: the check of the types reads it.
-.git
-node_modules
-dist
-reports
+# A folder of any depth: what lies in public would go into the site.
+**/.git
+**/node_modules
+**/dist
+**/reports
 **/*.log
 # Settings of one computer.
 **/*.local
 **/.env*
 **/.npmrc
-.idea
-.vscode
+**/.idea
+**/.vscode
+**/.DS_Store

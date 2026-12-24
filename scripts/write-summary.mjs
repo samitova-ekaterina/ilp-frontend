@@ -12,14 +12,16 @@ const NO_REPORT = 'no report';
 const UNREADABLE = 'report unreadable';
 
 // A job that failed early has no report, and a tool that failed can leave one without numbers.
-// The row says so, and the other rows of the table are still written.
+// The row says so, and the other rows of the table are still written. A report that is there and cannot be read fails the job.
 function read(file, toText) {
   if (!existsSync(file)) {
     return NO_REPORT;
   }
   try {
     return toText(readFileSync(file, 'utf8'));
-  } catch {
+  } catch (failure) {
+    console.error(`${file}: ${failure.message}`);
+    process.exitCode = 1;
     return UNREADABLE;
   }
 }

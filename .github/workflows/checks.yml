@@ -277,11 +277,10 @@ jobs:
         id: licences
         run: npm run libraries:licences
       - name: Check all packages for known vulnerabilities
-        # The full list is saved as a report; only a critical vulnerability fails the run.
+        # The full list is saved as a report; only a critical vulnerability fails the run. One question gives both the report and the outcome.
         run: |
           mkdir -p reports/audit
-          npm audit --json > reports/audit/audit.json || true
-          npm run libraries:audit
+          npm run --silent libraries:audit -- --json > reports/audit/audit.json || { cat reports/audit/audit.json; exit 1; }
       - name: Save the licence and vulnerability reports
         if: always()
         uses: actions/upload-artifact@v7

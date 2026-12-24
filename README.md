@@ -278,10 +278,17 @@ These commands open the site at `http://localhost:8081` with the server that run
 
 - The settings of nginx, [`nginx/site.conf.template`](nginx/site.conf.template), follow the two rules of `render.yaml`: a request that starts with `/api/` goes to the server, any other address opens the application. Only a missing file of the build, under `/assets/`, is answered with 404.
 - `ILP_SERVER_ADDRESS` names the server; without it the address is `http://server:8080`, the name of the server in the local environment. The address begins with `http://` and has no slash or path at the end.
-- The site opens also while the server does not run. A request to `/api/` is then refused with 502; the page repeats it and after some seconds tells the user to try again in a minute.
+- The site opens also while the server does not run. A request to `/api/` is then refused with 502, and the page treats it as any answer of 500 and above, see [What a failed request leads to](#what-a-failed-request-leads-to): a request for data is repeated twice before the message, an action of a form is not repeated.
 - nginx sets no limit for the size of a file and leaves the decision to the server.
 
-The pipeline builds this image in every run and starts it ([`scripts/check-image.mjs`](scripts/check-image.mjs)): the pages open, also by a direct address; a request to `/api/` with its cookies, its anti-forgery token and a body of three megabytes reaches a stand-in for the server unchanged, and the answer comes back with its cookies; a server that comes back at another address of the network is found; without the server the refusal is 502. The image is not published anywhere.
+After a successful build of the site the pipeline builds this image and starts it ([`scripts/check-image.mjs`](scripts/check-image.mjs)):
+
+- the pages open, also by a direct address, with their scripts, their styles and the texts of the project;
+- reading and sending requests to `/api/` reach a stand-in for the server unchanged, with their cookies, their anti-forgery token, their type and a body of 51 megabytes, and the answers come back with their cookies and headers;
+- a server that comes back at another address of the network is found, and so is one that only `ILP_SERVER_ADDRESS` names;
+- without the server a request to `/api/` is refused with 502, and the pages still open.
+
+Whether the scripts work in a browser is checked by the end-to-end tests and not with this image. At the end the check removes the containers and the network that it made; it fails when one of them stays. The image is not published anywhere.
 
 ## The pipeline
 
@@ -302,15 +309,15 @@ The checks of this repository run in GitHub Actions; the file is [`.github/workf
 
 The jobs between Build and All checks run at the same time, after the build; only the jobs End-to-end tests and accessibility and Mutation tests wait for their six parts. The job All checks waits for every other job.
 
-The two longest checks are done in full in every run, and to make them faster each is divided between six jobs.
+The two longest checks are done in full in every run in which the site was built, and to make them faster each is divided between six jobs.
 
 The end-to-end tests are divided by Playwright itself (`--shard`), so every test of the three browser engines and the two window sizes is in exactly one part. The job End-to-end tests and accessibility joins the reports of the parts into one page and one list of results. Then it compares the tests of the parts, one by one, with all the tests that Playwright finds in the project and fails when a test is missing or was run twice ([`scripts/check-e2e.mjs`](scripts/check-e2e.mjs)).
 
 For the mutation tests the files listed in `stryker.config.json` are divided by their length ([`scripts/mutation-part.mjs`](scripts/mutation-part.mjs)). The job Mutation tests then joins the six reports into one, fails when a file is missing or was checked twice, and compares the share of the noticed changes in all the files with the threshold ([`scripts/join-mutation.mjs`](scripts/join-mutation.mjs)). On your own computer the command `npm run test:mutation` checks all the files in one go.
 
-The jobs Code style, Tests and coverage, End-to-end tests and accessibility, Mutation tests, Libraries and Container image write their results to the first page of the run: the numbers of the tests, the coverage of lines, the results of the three code style checks, the detected mutants, the licences and the vulnerabilities, the build of the image and the check of its answers. The tables are written by the script [`scripts/write-summary.mjs`](scripts/write-summary.mjs), also when a job fails.
+The jobs Code style, Tests and coverage, End-to-end tests and accessibility, Mutation tests, Libraries and Container image write their results to the first page of the run: the numbers of the tests, the coverage of lines, the results of the three code style checks, the detected mutants, the licences and the vulnerabilities, the build of the image and the check of its answers. The tables are written by the script [`scripts/write-summary.mjs`](scripts/write-summary.mjs), also when a job fails. A step that was stopped is called cancelled, and one that did not start, not run. A report that is there but is cut, lacks a number or has numbers that cannot be together is called unreadable, and the job fails.
 
-Every run saves the built site and four sets of reports: the tests and the coverage, the end-to-end tests, the mutation tests, the licences and the vulnerabilities. The reports of the parts of the end-to-end tests and of the mutation tests are saved too. Render publishes a new version only when all checks of the commit have passed.
+A run in which the site was built saves the site and four sets of reports: the tests and the coverage, the end-to-end tests, the mutation tests, the licences and the vulnerabilities. The reports of the parts of the end-to-end tests and of the mutation tests are saved too. Render publishes a new version only when all checks of the commit have passed.
 
 The branches `develop` and `main` are protected by a ruleset described in [`.github/rulesets/green-pipeline.json`](.github/rulesets/green-pipeline.json): a change reaches them only through a pull request, the job All checks must be green, and the branch must hold the latest changes of the target branch. In the trial on 08.12.2026, [pull request #289](https://github.com/samitova-ekaterina/ilp-frontend/pull/289) with a test that fails on purpose was blocked, and GitHub refused to merge it. The command that applies the file and the details are in [the common document](https://github.com/samitova-ekaterina/ilp-backend/blob/develop/docs/pipeline.md#the-rule-for-develop-and-main).
 
