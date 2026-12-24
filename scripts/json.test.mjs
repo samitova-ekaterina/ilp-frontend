@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { readFileSync, readdirSync } from 'node:fs';
 import { test } from 'node:test';
 import { readJson } from './json.mjs';
 
@@ -36,4 +37,16 @@ test('a text that is not JSON is refused', () => {
   for (const text of ['', '{"a":1', '{a:1}', '{"a":1}}']) {
     assert.throws(() => readJson(text), SyntaxError);
   }
+});
+
+test('no script of the pipeline reads JSON past this check', () => {
+  const folder = new URL('.', import.meta.url);
+  const other =
+    /\bJSON\s*\??\.?\s*\[?\W*parse\b|\.json\(\)|type:\s*['"]json|\bcreateRequire\b|}\s*=\s*JSON\b/;
+  const past = readdirSync(folder, { recursive: true })
+    .filter((name) => /\.[cm]?[jt]s$/.test(name) && !/\.test\.|^json\.mjs$/.test(name))
+    .filter((name) =>
+      other.test(readFileSync(new URL(name.replaceAll('\\', '/'), folder), 'utf8')),
+    );
+  assert.deepEqual(past, []);
 });

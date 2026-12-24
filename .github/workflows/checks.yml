@@ -90,7 +90,7 @@ jobs:
       - name: Install the libraries
         run: npm ci
       - name: Run the tests of the scripts of the pipeline
-        run: node --test scripts/json.test.mjs scripts/summary.test.mjs scripts/mutation.test.mjs scripts/e2e-parts.test.mjs scripts/image.test.mjs scripts/workflow.test.mjs
+        run: node --test scripts/json.test.mjs scripts/summary.test.mjs scripts/mutation.test.mjs scripts/e2e-parts.test.mjs scripts/build.test.mjs scripts/image.test.mjs scripts/workflow.test.mjs
       - name: Run the component tests and check that the coverage is not below the threshold
         id: tests
         run: npm run test

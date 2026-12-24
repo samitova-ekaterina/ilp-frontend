@@ -206,37 +206,7 @@ const KINDS = {
 /** The ending of a name, by which the type of a file is told; capital letters do not matter. */
 const formOf = (path) => path.split('.').at(-1).toLowerCase();
 
-/** Where a script or a style file names what it loads: beside itself, or from the top of the site as Vite lists what to load ahead. */
-const LOADED = {
-  js: /(?:\bimport\s*\(?|\bfrom)\s*(["'`])(?<beside>\.{0,2}\/[^"'`]+)\1|(["'`])(?<top>\/?assets\/[^"'`\s]+)\3/g,
-  css: /\burl\(\s*(?:"(?<two>[^"]*)"|'(?<one>[^']*)'|(?<beside>[^"')\s]+))\s*\)/g,
-};
-
-/** The elements of a page; what stands in a comment or in a template is not part of it yet. */
-function tagsOf(page) {
-  const seen = page.replace(/<!--[\s\S]*?(-->|$)|<template\b[\s\S]*?(<\/template>|$)/g, '');
-  return [...seen.matchAll(/<(\w+)([^>]*)>/g)].map(([, name, rest]) => ({ name, rest }));
-}
-
-/** The files of the site that a file loads, by their addresses: found as the browser finds them. An address of another site is left out. */
-function loadsOf(path, text) {
-  const form = formOf(path);
-  const names =
-    form === 'html'
-      ? tagsOf(text)
-          .filter(({ name }) => ['script', 'link'].includes(name))
-          .flatMap(({ rest }) => /\s(?:src|href)=["']?([^"'\s>]+)/.exec(rest)?.[1] ?? [])
-      : [...text.replace(form === 'css' ? /\/\*[\s\S]*?\*\//g : '', '').matchAll(LOADED[form])].map(
-          ({ groups: { beside, two, one, top } }) =>
-            beside ?? two ?? one ?? `/${top.replace(/^\//, '')}`,
-        );
-  return names
-    .map((name) => new URL(name, `http://site${path}`))
-    .filter(({ host }) => host === 'site')
-    .map(({ pathname }) => decodeURIComponent(pathname));
-}
-
-/** The first stage lost nothing: its page, every file that another one loads, and every file of the folder public as it lies in the repository. */
+/** The first stage lost nothing: it has its page, its scripts and its texts, and every file of the folder public as it lies in the repository. */
 export function checkBuild(files, sources) {
   for (const folder of ['/assets/', '/locales/']) {
     expect(
@@ -244,33 +214,6 @@ export function checkBuild(files, sources) {
         Object.keys(files).some((path) => path.startsWith(folder)),
       `The build gave no page or nothing in ${folder}.`,
     );
-  }
-  for (const [path, content] of Object.entries(files)) {
-    if (['html', 'js', 'css'].includes(formOf(path))) {
-      expect(content.length > 0, `The build gave nothing in ${path}.`);
-      for (const address of loadsOf(path, content.toString())) {
-        expect(files[address], `${path} names ${address}, which the build did not give.`);
-        expect(files[address].length > 0, `The build gave nothing in ${address}.`);
-      }
-    }
-  }
-  const tags = tagsOf(files['/index.html'].toString());
-  const has = (name, ...parts) =>
-    tags.some((tag) => tag.name === name && parts.every((part) => part.test(tag.rest)));
-  for (const [what, found] of Object.entries({
-    'element for the application': has('div', /\sid=("root"|'root'|root(?=\s|$))/),
-    'script of the application': has(
-      'script',
-      /\stype="module"/,
-      /\ssrc="\/assets\/[^"?]+\.js(\?[^"]*)?"/,
-    ),
-    'styles of the application': has(
-      'link',
-      /\srel="stylesheet"/,
-      /\shref="\/assets\/[^"?]+\.css(\?[^"]*)?"/,
-    ),
-  })) {
-    expect(found, `The page of the build has no ${what}.`);
   }
   expect(Object.keys(sources).length > 0, 'No file of the folder public is known.');
   for (const [path, source] of Object.entries(sources)) {

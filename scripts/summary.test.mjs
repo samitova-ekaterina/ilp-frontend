@@ -579,3 +579,31 @@ test('a page or a list to read that is missing or empty fails the job after a su
     assert.match(other.stdout, /\| Known vulnerabilities \| report unreadable \|/);
   }
 });
+
+test('the row of the vulnerabilities names every level, also the lowest one', (t) => {
+  const folder = mkdtempSync(join(tmpdir(), 'summary-'));
+  t.after(() => rmSync(folder, { recursive: true }));
+  mkdirSync(join(folder, 'reports/audit'), { recursive: true });
+  const levels = { info: 1, low: 2, moderate: 3, high: 4, critical: 5 };
+  const names = Object.entries(levels).flatMap(([severity, count]) =>
+    Array.from({ length: count }, (_, at) => [`${severity}-${at}`, { severity }]),
+  );
+  const packages = Object.fromEntries(names.map(([name]) => [`node_modules/${name}`, {}]));
+  writeFileSync(
+    join(folder, 'package-lock.json'),
+    JSON.stringify({ packages: { '': {}, ...packages } }),
+  );
+  writeFileSync(
+    join(folder, 'reports/audit/audit.json'),
+    JSON.stringify({
+      vulnerabilities: Object.fromEntries(names),
+      metadata: { vulnerabilities: { ...levels, total: 15 }, dependencies: { total: 15 } },
+    }),
+  );
+  const { stdout } = spawnSync(process.execPath, [script, 'libraries'], {
+    cwd: folder,
+    env: { ...process.env, LICENCES: 'failure', REPORTED: 'failure' },
+    encoding: 'utf8',
+  });
+  assert.match(stdout, /\| 15 packages checked: 5 critical, 4 high, 3 moderate, 2 low, 1 info \|/);
+});

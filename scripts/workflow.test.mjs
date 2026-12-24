@@ -1,15 +1,20 @@
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { readFileSync } from 'node:fs';
+import { readFileSync, readdirSync } from 'node:fs';
 import { test } from 'node:test';
 import { load } from 'js-yaml';
 
 const workflow = load(readFileSync('.github/workflows/checks.yml', 'utf8'));
 const { jobs } = workflow;
 const { 'all-checks': last, ...others } = jobs;
+const { scripts } = JSON.parse(readFileSync('package.json', 'utf8'));
+/** The command of a step without the empty space around it, which means nothing to the shell; an action has none. */
+const commandOf = ({ run = '' }) => run.trim();
 /** The steps of a job in their order: the lines of a command, or the name of an action. */
 const stepsOf = (job) =>
-  job.steps.map(({ run, uses }) => run?.trim().split('\n') ?? uses.replace(/^.*\/|@.*$/g, ''));
+  job.steps.map((step) =>
+    step.uses ? step.uses.replace(/^.*\/|@.*$/g, '') : commandOf(step).split('\n'),
+  );
 const usesAction = (step, name) => step.uses?.startsWith(`actions/${name}@`) ?? false;
 /** A condition means the same with and without its brackets. */
 const conditionOf = ({ if: condition }) => condition?.replace(/^\$\{\{\s*(.*?)\s*\}\}$/, '$1');
@@ -24,6 +29,64 @@ test('the checks start for develop and main and for every pull request into them
   assert.ok('workflow_dispatch' in workflow.on);
   assert.deepEqual([byHand ?? {}, more], [{}, {}]);
   assert.deepEqual(workflow.permissions, { contents: 'read' });
+  // A job with rights of its own would not have these.
+  for (const [name, job] of Object.entries(jobs)) {
+    assert.equal(job.permissions, undefined, name);
+  }
+});
+
+test('every job takes the commit of its run and the version of Node.js that the project names', () => {
+  for (const [name, { steps }] of Object.entries(others)) {
+    const settings = (action) =>
+      steps.filter((step) => usesAction(step, action)).map((step) => step.with ?? {});
+    // Another commit or another repository can be named only in the settings of the action.
+    const [{ ref, repository, path }, ...again] = settings('checkout');
+    assert.deepEqual([ref, repository, path, again], [undefined, undefined, undefined, []], name);
+    const [{ cache, ...node }, ...more] = settings('setup-node');
+    assert.deepEqual([node, more], [{ 'node-version-file': '.node-version' }, []], name);
+    assert.ok([undefined, 'npm'].includes(cache), name);
+  }
+});
+
+test('the commands that the jobs run by their names do what the jobs count on', () => {
+  const expected = {
+    lint: 'eslint .',
+    'lint:styles': 'stylelint "src/**/*.css" "e2e/**/*.css"',
+    'format:check': 'prettier --check .',
+    'api:types': 'openapi-ts',
+    build: 'tsc -b && vite build && node scripts/check-build.mjs dist',
+    test: 'vitest run --coverage',
+    'test:e2e': 'playwright test',
+    'test:mutation': 'stryker run',
+    'libraries:licences':
+      'node --test scripts/licences.test.mjs && node scripts/check-licences.mjs',
+    'libraries:audit': 'npm audit --audit-level=critical',
+  };
+  const runs = Object.values(jobs).flatMap(({ steps }) => steps.map(commandOf));
+  const named = runs.flatMap((run) =>
+    [...run.matchAll(/\bnpm run (?:-\S+ )*([\w:-]+)/g)].map(([, name]) => name),
+  );
+  assert.deepEqual([...new Set(named)].toSorted(), Object.keys(expected).toSorted());
+  for (const [name, command] of Object.entries(expected)) {
+    assert.equal(scripts[name], command, name);
+  }
+});
+
+test('the coverage and the mutation tests fail below 80 %', async () => {
+  const { default: config } = await import('../vite.config.ts');
+  const { include, exclude, thresholds: least } = config.test.coverage;
+  assert.ok(least.lines >= 80);
+  // A file that is left out here is not seen in the share, and a test that is left out does not run.
+  assert.deepEqual(include, ['src/**/*.{ts,tsx}']);
+  assert.deepEqual(exclude, ['src/main.tsx', 'src/**/*.test.{ts,tsx}', 'src/shared/testing/**']);
+  assert.deepEqual(config.test.include, ['src/**/*.test.{ts,tsx}']);
+  // Vitest would take a file of its own in place of vite.config.ts.
+  assert.deepEqual(
+    readdirSync('.').filter((name) => name.startsWith('vitest.')),
+    [],
+  );
+  const { thresholds } = JSON.parse(readFileSync('stryker.config.json', 'utf8'));
+  assert.ok(thresholds.break >= 80);
 });
 
 test('All checks waits for every other job once and runs whatever their outcome is', () => {
@@ -67,17 +130,20 @@ test('only the jobs that join parts have a condition, and they run after a faile
 });
 
 test('a step that fails makes its job red; the steps after it run only to report, or as one more check of the style', () => {
-  assert.equal(workflow.defaults, undefined);
+  assert.deepEqual([workflow.defaults, workflow.env], [undefined, undefined]);
   for (const [name, job] of Object.entries(jobs)) {
     assert.equal(job['continue-on-error'], undefined, name);
-    assert.equal(job.defaults, undefined, name);
+    assert.deepEqual([job.defaults, job.env], [undefined, undefined], name);
     for (const step of job.steps) {
       assert.equal(step['continue-on-error'], undefined, step.name);
-      assert.equal(step.shell, undefined, step.name);
+      assert.deepEqual([step.shell, step['working-directory']], [undefined, undefined], step.name);
+      // A variable can change what a command does, for example what npm audit leaves out.
+      const named = /write-summary\.mjs|--shard=|\$RESULTS/.test(commandOf(step));
+      assert.equal(step.env !== undefined, named, step.name);
     }
     // What tells about a failure runs after a failure too. The site is saved only when it is built.
     for (const step of job.steps) {
-      const { run = '' } = step;
+      const run = commandOf(step);
       const tells =
         (usesAction(step, 'upload-artifact') && name !== 'build') ||
         run.startsWith('node scripts/write-summary.mjs ') ||
@@ -90,10 +156,7 @@ test('a step that fails makes its job red; the steps after it run only to report
   }
   // The checks of the style ask for the outcome of this step.
   const { steps } = jobs.style;
-  assert.deepEqual(
-    steps.filter(({ id }) => id === 'install').map(({ run }) => run),
-    ['npm ci'],
-  );
+  assert.deepEqual(steps.filter(({ id }) => id === 'install').map(commandOf), ['npm ci']);
 });
 
 test('every report is saved under its name and taken where it is joined', () => {
@@ -176,7 +239,7 @@ test('every job takes exactly its steps, in their order: what is saved or joined
       ...start,
       ['npm ci'],
       [
-        `node --test ${['json', 'summary', 'mutation', 'e2e-parts', 'image', 'workflow'].map((name) => `scripts/${name}.test.mjs`).join(' ')}`,
+        `node --test ${['json', 'summary', 'mutation', 'e2e-parts', 'build', 'image', 'workflow'].map((name) => `scripts/${name}.test.mjs`).join(' ')}`,
       ],
       ['npm run test'],
       'upload-artifact',
@@ -249,8 +312,6 @@ test('every job takes exactly its steps, in their order: what is saved or joined
   const [shard] = jobs['e2e-parts'].steps.filter(({ run }) => run?.includes('--shard='));
   assert.deepEqual(shard.env, { PLAYWRIGHT_BLOB_OUTPUT_DIR: 'reports/e2e-blob' });
   assert.equal(jobs.image['timeout-minutes'], 15);
-  const { scripts } = JSON.parse(readFileSync('package.json', 'utf8'));
-  assert.equal(scripts['libraries:audit'], 'npm audit --audit-level=critical');
 });
 
 test('every summary gets the outcome of the very step that it tells about', () => {
@@ -270,10 +331,10 @@ test('every summary gets the outcome of the very step that it tells about', () =
     image: { BUILD: 'docker build', CHECK: 'node scripts/check-image.mjs' },
   })) {
     const { steps } = jobs[name];
-    const summary = steps.find(({ run }) => run?.includes(`write-summary.mjs ${name} `));
+    const summary = steps.find((step) => commandOf(step).includes(`write-summary.mjs ${name} `));
     const wanted = Object.entries(writers).map(([key, command]) => {
-      const matches = ({ run = '' }) =>
-        run.split('\n')[0] === command || run.startsWith(`${command} `);
+      const matches = (step) =>
+        commandOf(step).split('\n')[0] === command || commandOf(step).startsWith(`${command} `);
       const [writer, ...more] = steps.filter(matches);
       assert.equal(more.length, 0, command);
       assert.ok(writer.id && steps.indexOf(writer) < steps.indexOf(summary), command);
