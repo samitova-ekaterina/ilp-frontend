@@ -158,6 +158,13 @@ export function takeBack(key: ActionKey): boolean {
   return waits;
 }
 
+// The server asks to wait: the action does not go out any more, and its page or form is as before the press.
+export function holdBack(key: ActionKey, number: symbol): void {
+  if (!isTakenBack(key, number)) {
+    actions.setState({ [key]: undefined });
+  }
+}
+
 // The name of the link of the same letter whose action is on its way: the value is kept only until the answer.
 // An action of the user before that still waits will not be sent.
 export function linkOnItsWay(action: LetterAction, value: string): string | null {

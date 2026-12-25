@@ -506,6 +506,49 @@ test.describe('what another tab has made out of date', () => {
     answer.letGo();
   });
 
+  for (const where of ['here', 'in the other tab'] as const) {
+    test(`the pause of the new e-mail, asked for ${where}, stays when the correction is answered after it`, async ({
+      page,
+    }) => {
+      const server = new OneUser({ ...anna, emailConfirmed: false });
+      await server.serve(page);
+      const answer = heldBack();
+      let saved = false;
+      await page.route('**/api/v1/users/me/email', async (route) => {
+        server.change({ email: 'new@example.com' });
+        saved = true;
+        await answer.done;
+        return route.fulfill({ status: 204 });
+      });
+      const other = await anotherTab(page, server);
+      await other.goto('/profile');
+      const asks = where === 'here' ? page : other;
+      await asks.route('**/api/v1/email-confirmation-letters', (route) =>
+        route.fulfill({
+          status: 429,
+          headers: { 'Retry-After': '600' },
+          json: { code: 'auth.too-many-attempts', requestId: 'prepared' },
+        }),
+      );
+      await page.goto('/profile/email');
+      await page.getByLabel('New e-mail').fill('new@example.com');
+      await page.getByLabel('Current password', { exact: true }).fill('a password of the test');
+      await page.getByRole('button', { name: 'Save' }).click();
+      await expect.poll(() => saved).toBe(true);
+      const read = asks.waitForResponse('**/api/v1/users/me');
+      await comesBackToTheTab(asks);
+      await read;
+      await asks.getByRole('button', { name: 'Send again' }).click();
+      await expect(asks.getByText(/^Too many attempts/)).toBeVisible();
+
+      answer.letGo();
+      await expect(page.getByText(/^E-mail changed\./)).toBeVisible();
+      await everythingHasGone(asks);
+
+      await expect(asks.getByText(/^Too many attempts/)).toBeVisible();
+    });
+  }
+
   test('a late failure of the check after a new password, once a change there has named the user', async ({
     page,
   }) => {

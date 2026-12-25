@@ -56,9 +56,13 @@ export function forgetTheCorrections(): void {
   expected.clear();
 }
 
+// The server keeps an address without spaces around and in lower case: the answer names it so.
+function asKept(address: string): string {
+  return address.trim().toLowerCase();
+}
+
 export function noteTheCorrection({ address, state }: Correction): void {
-  // The server keeps an address without spaces around and in lower case: the answer names it so.
-  const kept = address.trim().toLowerCase();
+  const kept = asKept(address);
   if (state === 'accepted') {
     // The address accepted before it is given up: whoever has it now is another user. One still on its way in another
     // tab stays, and so does one sent later whose answer has come first: that one is the address the server has now.
@@ -71,13 +75,14 @@ export function noteTheCorrection({ address, state }: Correction): void {
       }
     }
     expected.set(kept, state);
+  } else if (state === 'sent') {
+    // In the order sent, so an address corrected back is the last one again; it stays accepted.
+    const before = expected.get(kept) ?? state;
+    expected.delete(kept);
+    expected.set(kept, before);
   } else if (expected.get(kept) !== 'accepted') {
     // Not accepted, or no answer to tell it: the address may be the one of the next user.
-    if (state === 'failed') {
-      expected.delete(kept);
-    } else {
-      expected.set(kept, state);
-    }
+    expected.delete(kept);
   }
 }
 
@@ -152,15 +157,25 @@ function aQuestionOfAChange(): number {
   return asked;
 }
 
+// The server counts the letters of each address by itself, so the pause goes with the address given up. Two things tell
+// of the new one, in any order: the profile and the answer to the correction. Only the first of them takes the pause
+// away: after it a pause is of the new address, or of a still newer one the screen shows already.
+export function forgetThePauseOfTheAddressBefore(client: QueryClient, corrected: string): void {
+  const inTheOrderSent = [...expected.keys()];
+  const shown = client.getQueryData<MeResponse | null>(ME_KEY)?.email ?? '';
+  if (inTheOrderSent.indexOf(shown) < inTheOrderSent.indexOf(asKept(corrected))) {
+    forgetThePauseOf('confirmation-letter');
+  }
+}
+
 // The answer names another user than the one shown: the tab forgets the user before, then shows the new one.
 function takeTheUser(client: QueryClient, me: MeResponse): void {
   const known = client.getQueryData<MeResponse | null>(ME_KEY);
   if (known && !isTheSameUser(known, me)) {
     startAnotherSession();
     forgetWhatWasReceivedAndSent(client);
-  } else if (known && known.email !== me.email && expected.get(me.email) !== 'accepted') {
-    // The server counts the letters of each address by itself, and the answer to the correction has not told it yet.
-    forgetThePauseOf('confirmation-letter');
+  } else if (known && expected.get(me.email) !== 'accepted') {
+    forgetThePauseOfTheAddressBefore(client, me.email);
   }
   // Named for the first time in this session: the user starts from the section opened last on the device.
   takeWhatTheDeviceRemembers();

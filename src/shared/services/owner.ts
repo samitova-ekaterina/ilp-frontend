@@ -24,6 +24,7 @@ import {
   endTheLink,
   failTheLink,
   goingOut,
+  holdBack,
   isTakenBack,
   nameOf,
   numberOf,
@@ -47,6 +48,7 @@ import {
   formOf,
   isFormOpen,
   letTheOpenFormsTell,
+  pausedSince,
   rememberThePause,
   timesLifted,
 } from './shownRefusal';
@@ -265,6 +267,10 @@ export function owned<TData, TVariables = void>(
         }
         if (!isTheLastPress && doneMeanwhile.length > 0) {
           throw outdated();
+        }
+        // Another link of the kind has been answered with a pause since the press: it counts for this one too.
+        if ((pausedSince(once.action) ?? 0) >= pressed) {
+          holdBack(once.action, once.number);
         }
         goingOut(once.action, once.number);
         sent = true;

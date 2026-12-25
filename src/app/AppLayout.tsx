@@ -11,6 +11,7 @@ import { chooseLanguage } from '../shared/i18n/i18n';
 import { useCurrentRole } from '../shared/services/currentRole';
 import { takeTheChangeOfTheLinks } from '../shared/services/learningLinks';
 import {
+  forgetThePauseOfTheAddressBefore,
   hasMissedAChange,
   noteTheCorrection,
   takeTheChangeOfAnotherTab,
@@ -105,7 +106,7 @@ export function AppLayout() {
       listenToTheCorrections((correction) => {
         noteTheCorrection(correction);
         if (correction.state === 'accepted') {
-          forgetThePauseOf('confirmation-letter');
+          forgetThePauseOfTheAddressBefore(client, correction.address);
           void takeTheChangeOfAnotherTab(client);
         }
       }),

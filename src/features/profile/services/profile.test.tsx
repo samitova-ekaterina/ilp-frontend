@@ -960,9 +960,15 @@ describe('what another tab has made out of date before it is sent', () => {
 });
 
 it.each([
-  ['ends once the address is corrected', 204, false],
-  ['stays when the correction is refused', 400, true],
-])('the pause of a new letter %s', async (_, status, waiting) => {
+  ['ends once the address is corrected', 204, learner.email, false],
+  ['stays when the correction is refused', 400, learner.email, true],
+  [
+    'stays when the profile named the corrected address before the answer',
+    204,
+    'zoe@example.com',
+    true,
+  ],
+])('the pause of a new letter %s', async (_, status, shown, waiting) => {
   silenceTheErrorLog();
   document.cookie = 'XSRF-TOKEN=a-token; Path=/';
   server.use(
@@ -970,14 +976,16 @@ it.each([
     http.get(ME_PATH, () => HttpResponse.json(learner)),
   );
   rememberThePause('confirmation-letter', { code: 'auth.too-many-attempts', waitSeconds: 60 });
+  const requests = newRequests();
+  requests.setQueryData(['me'], { ...learner, email: shown });
   const { result } = renderHook(
     () => ({ email: useCorrectEmail(), letter: useShownRefusal('confirmation-letter') }),
-    { wrapper: ({ children }) => withRequests(children, newRequests()) },
+    { wrapper: ({ children }) => withRequests(children, requests) },
   );
 
   await act(() =>
     result.current.email
-      .mutateAsync({ email: 'zoe@example.com', currentPassword: 'a password' })
+      .mutateAsync({ email: ' Zoe@example.com ', currentPassword: 'a password' })
       .catch(() => undefined),
   );
 

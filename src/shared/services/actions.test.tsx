@@ -14,6 +14,7 @@ import {
   failTheLink,
   forgetTheActions,
   goingOut,
+  holdBack,
   isActionTakenBack,
   isOnItsWay,
   isTakenBack,
@@ -468,3 +469,16 @@ it.each([
     expect(result.current?.signedIn ?? null).toBe(said);
   },
 );
+
+it('is held back only as it was asked: the same action asked anew meanwhile goes on', () => {
+  askOnce('sign-out');
+  const earlier = numberOf('sign-out');
+  takeBack('sign-out');
+  askOnce('sign-out');
+
+  holdBack('sign-out', earlier);
+  expect(isOnItsWay('sign-out')).toBe(true);
+
+  holdBack('sign-out', numberOf('sign-out'));
+  expect(isOnItsWay('sign-out')).toBe(false);
+});

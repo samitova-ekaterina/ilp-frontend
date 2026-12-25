@@ -9,6 +9,7 @@ import type {
 import { rolesOf } from '../../../shared/models/role';
 import { LEARNING_LINKS_KEY } from '../../../shared/services/learningLinks';
 import {
+  forgetThePauseOfTheAddressBefore,
   noteTheCorrection,
   showAndTellTheChange,
   showTheChange,
@@ -26,7 +27,6 @@ import {
   isApiError,
   request,
 } from '../../../shared/services/request';
-import { forgetThePauseOf } from '../../../shared/services/shownRefusal';
 import { windowOf } from '../../../shared/services/toastHost';
 import { useToasts } from '../../../shared/services/toasts';
 import { displayNameAsKept } from './displayName';
@@ -202,8 +202,6 @@ async function expectingTheAddress(
     throw error;
   }
   tell('accepted');
-  // The server counts the letters of each address by itself: the pause was of the address given up.
-  forgetThePauseOf('confirmation-letter');
 }
 
 // The page of the correction leads back to the profile once the address is confirmed, so the reason goes in a message.
@@ -215,6 +213,7 @@ export function useCorrectEmail() {
           await expectingTheAddress(correction.email, asked, (expecting) =>
             sendJson('/api/v1/users/me/email', 'PUT', correction, expecting),
           );
+          forgetThePauseOfTheAddressBefore(client, correction.email);
         } catch (error) {
           if (isConfirmedAlready(error)) {
             await showAndTellTheChange(client);

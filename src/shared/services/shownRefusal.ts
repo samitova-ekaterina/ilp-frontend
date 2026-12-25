@@ -78,6 +78,12 @@ export function rememberThePause(action: ActionKey, refusal: Refusal): void {
   }
 }
 
+// Since when the server asks to wait before the next try, or nothing when it does not.
+export function pausedSince(action: ActionKey): number | null {
+  const kept = pauses.getState()[nameOf(action)];
+  return kept?.session === currentSession() && kept.until > Date.now() ? kept.since : null;
+}
+
 export function forgetThePauses(): void {
   pauses.setState({}, true);
 }

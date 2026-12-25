@@ -9,6 +9,7 @@ import {
   isAPause,
   isFormOpen,
   letTheOpenFormsTell,
+  pausedSince,
   rememberThePause,
   useShownRefusal,
 } from './shownRefusal';
@@ -202,4 +203,15 @@ it('leaves a refusal to the form still open also when the router has named no ad
   letTheOpenFormsTell();
 
   expect(useToasts.getState().toasts).toEqual([]);
+});
+
+it('tells since when an action is paused, and nothing from the very end of the pause', () => {
+  vi.useFakeTimers({ now: 1_000_000 });
+  rememberThePause('sign-in', { code: 'auth.too-many-attempts', waitSeconds: 60 });
+
+  vi.setSystemTime(1_059_999);
+  expect(pausedSince('sign-in')).toBe(1_000_000);
+  vi.setSystemTime(1_060_000);
+  expect(pausedSince('sign-in')).toBeNull();
+  vi.useRealTimers();
 });

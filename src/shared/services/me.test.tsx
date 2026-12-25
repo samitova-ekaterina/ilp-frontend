@@ -22,20 +22,21 @@ import * as otherTabs from './otherTabs';
 import { anAnswerHeldBack } from '../testing/heldAnswer';
 import { anotherTab } from '../testing/otherTab';
 import {
-  theUserHasChanged,
   askWhetherStillSignedIn,
-  isTheSameUser,
-  noteTheCorrection,
-  useChangesOfTheUser,
   askWhoAmIAnew,
   fetchMe,
+  forgetThePauseOfTheAddressBefore,
   forgetTheUser,
   hasMissedAChange,
+  isTheSameUser,
   ME_KEY,
   nobodyIsKnown,
+  noteTheCorrection,
   showAtOnce,
   showTheChange,
   takeTheChangeOfAnotherTab,
+  theUserHasChanged,
+  useChangesOfTheUser,
   useMe,
 } from './me';
 import { rememberThePause, useShownRefusal } from './shownRefusal';
@@ -1644,6 +1645,43 @@ describe('the pause of the letter to confirm the address', () => {
     const pause = await readsTheProfileWith('new@example.com');
 
     expect(pause.current.waiting).toBe(true);
+  });
+
+  it('stays when an earlier correction is answered after the screen shows a later one', async () => {
+    const requests = newRequests();
+    noteTheCorrection({ address: 'first@example.com', state: 'sent' });
+    noteTheCorrection({ address: 'second@example.com', state: 'accepted' });
+    requests.setQueryData(ME_KEY, { ...teacher, email: 'second@example.com' });
+    rememberThePause('confirmation-letter', tooMany);
+    const { result } = renderHook(() => useShownRefusal('confirmation-letter'));
+
+    noteTheCorrection({ address: 'first@example.com', state: 'accepted' });
+    act(() => forgetThePauseOfTheAddressBefore(requests, 'first@example.com'));
+    expect(result.current.waiting).toBe(true);
+
+    noteTheCorrection({ address: ' Third@example.com', state: 'accepted' });
+    act(() => forgetThePauseOfTheAddressBefore(requests, ' Third@example.com'));
+    expect(result.current.waiting).toBe(false);
+  });
+
+  it('goes with the later address when the user comes back to the one before it, and not at its late answer', () => {
+    const requests = newRequests();
+    const { result } = renderHook(() => useShownRefusal('confirmation-letter'));
+    noteTheCorrection({ address: 'first@example.com', state: 'accepted' });
+    noteTheCorrection({ address: 'second@example.com', state: 'sent' });
+    requests.setQueryData(ME_KEY, { ...teacher, email: 'second@example.com' });
+    act(() => rememberThePause('confirmation-letter', tooMany));
+
+    noteTheCorrection({ address: 'first@example.com', state: 'sent' });
+    noteTheCorrection({ address: 'first@example.com', state: 'accepted' });
+    act(() => forgetThePauseOfTheAddressBefore(requests, 'first@example.com'));
+    expect(result.current.waiting).toBe(false);
+
+    requests.setQueryData(ME_KEY, { ...teacher, email: 'first@example.com' });
+    act(() => rememberThePause('confirmation-letter', tooMany));
+    noteTheCorrection({ address: 'second@example.com', state: 'accepted' });
+    act(() => forgetThePauseOfTheAddressBefore(requests, 'second@example.com'));
+    expect(result.current.waiting).toBe(true);
   });
 
   it('stays while the address is the same', async () => {

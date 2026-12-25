@@ -1,3 +1,4 @@
+import { onlineManager } from '@tanstack/react-query';
 import { act, cleanup, render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { http, HttpResponse } from 'msw';
@@ -6,6 +7,7 @@ import { afterEach, describe, expect, it } from 'vitest';
 import type { Problem } from '../../../shared/models/api';
 import { takeTheLinksOfTheLetters } from '../../../shared/services/linkValue';
 import { startAnotherSession } from '../../../shared/services/request';
+import { pausedSince } from '../../../shared/services/shownRefusal';
 import { enter } from '../../../shared/testing/enter';
 import { openAnotherLetter } from '../../../shared/testing/letter';
 import { silenceTheErrorLog } from '../../../shared/testing/log';
@@ -486,6 +488,39 @@ it('says to a guest who has signed in after the new password and comes back that
   openAt('/password-reset', requests);
 
   expect(await screen.findByText(/You are still signed in/)).toBeVisible();
+});
+
+it('keeps the password of a second link in its form when the first one is answered with a pause before it goes', async () => {
+  silenceTheErrorLog();
+  const first = anAnswerHeldBack();
+  server.use(
+    nobodySignedIn,
+    http.post(RESETS_PATH, async ({ request }) => {
+      sent.push(await request.json());
+      await first.held();
+      return HttpResponse.json(problem(429, 'auth.too-many-attempts'), {
+        status: 429,
+        headers: { 'Retry-After': '300' },
+      });
+    }),
+  );
+  const { user } = openAt('/password-reset#first');
+  await save(user, GOOD_PASSWORD);
+  await waitFor(() => expect(first.asked()).toBe(1));
+  onlineManager.setOnline(false);
+  act(() => openAnotherLetter('/password-reset#second'));
+  await waitFor(() => expect(screen.getByLabelText('New password')).toHaveValue(''));
+  await save(user, 'the password of the second');
+  expect(await screen.findByText('Saving…')).toBeVisible();
+  first.letItGo();
+  await waitFor(() => expect(pausedSince('password-reset:first')).not.toBeNull());
+
+  act(() => onlineManager.setOnline(true));
+
+  expect(await screen.findByRole('button', { name: 'Save password' })).toBeDisabled();
+  expect(screen.getByRole('alert')).toHaveTextContent('Too many attempts. Try again in 5 minutes.');
+  expect(screen.getByLabelText('New password')).toHaveValue('the password of the second');
+  expect(sent).toEqual([{ value: 'first', password: GOOD_PASSWORD }]);
 });
 
 describe('the same letter opened again while its password is on its way', () => {

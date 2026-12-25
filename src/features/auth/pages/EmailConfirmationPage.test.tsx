@@ -9,6 +9,7 @@ import type { MeResponse } from '../../../shared/models/api';
 import { takeTheLinksOfTheLetters } from '../../../shared/services/linkValue';
 import { forgetTheUser } from '../../../shared/services/me';
 import { startAnotherSession } from '../../../shared/services/request';
+import { pausedSince } from '../../../shared/services/shownRefusal';
 import { aNewUserHasSignedIn } from '../../../shared/services/session';
 import { shownMessages } from '../../../shared/testing/messages';
 import { anAnswerHeldBack } from '../../../shared/testing/heldAnswer';
@@ -497,6 +498,37 @@ describe('a link opened during the pause of another one', () => {
     expect(sent).toEqual([{ value: 'one' }]);
     await act(() => vi.advanceTimersByTimeAsync(61_000));
 
+    expect(await screen.findByText('Your e-mail is confirmed.')).toBeVisible();
+    expect(sent).toEqual([{ value: 'one' }, { value: 'two' }]);
+  });
+
+  it('waits also when it was opened before the pause and has not gone yet', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    silenceTheErrorLog();
+    server.use(nobodySignedIn);
+    const first = anAnswerHeldBack();
+    theServerAnswers(async () => {
+      if (sent.length > 1) {
+        return new HttpResponse(null, { status: 204 });
+      }
+      await first.held();
+      return pause(300)();
+    });
+    openAt('/email-confirmation#one');
+    await waitFor(() => expect(first.asked()).toBe(1));
+    onlineManager.setOnline(false);
+    act(() => openAnotherLetter('/email-confirmation#two'));
+    expect(await screen.findByText('Checking the link…')).toBeVisible();
+    first.letItGo();
+    await waitFor(() => expect(pausedSince('email-confirmation:one')).not.toBeNull());
+
+    act(() => onlineManager.setOnline(true));
+
+    expect(await screen.findByRole('alert')).toHaveTextContent(
+      'This link will then be checked by itself. Keep this page open.',
+    );
+    expect(sent).toEqual([{ value: 'one' }]);
+    await act(() => vi.advanceTimersByTimeAsync(301_000));
     expect(await screen.findByText('Your e-mail is confirmed.')).toBeVisible();
     expect(sent).toEqual([{ value: 'one' }, { value: 'two' }]);
   });
