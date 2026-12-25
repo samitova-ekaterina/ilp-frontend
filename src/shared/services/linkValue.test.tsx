@@ -1,10 +1,11 @@
 import { act, cleanup, render, screen, waitFor } from '@testing-library/react';
 import { StrictMode, useLayoutEffect } from 'react';
 import { createBrowserRouter, RouterProvider } from 'react-router';
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, onTestFinished } from 'vitest';
 import { openAnotherLetter } from '../testing/letter';
 import { askOnce, ofTheLink } from './actions';
 import { leadsToAnotherLink, takeTheLinksOfTheLetters, useLetterLink } from './linkValue';
+import { hearOfEveryLeaving } from './owner';
 
 function ShowTheValue() {
   const { id, value } = useLetterLink();
@@ -31,12 +32,16 @@ afterEach(() => {
 });
 
 // The tab as it starts at the address: the links are taken first, then the router is made.
-function theTabStartsAt(address: string, state: unknown = null) {
+function theTabStartsAt(
+  address: string,
+  state: unknown = null,
+  beforeTheSignIn = () => Promise.resolve(null),
+) {
   window.history.pushState(state, '', address);
   takeTheLinksOfTheLetters([['password-reset', '/password-reset']]);
   const router = createBrowserRouter([
     { path: '/password-reset', Component: ShowTheValue },
-    { path: '/sign-in', Component: () => <h1>Sign in</h1> },
+    { path: '/sign-in', loader: beforeTheSignIn, Component: () => <h1>Sign in</h1> },
   ]);
   routers.push(router);
   return router;
@@ -180,6 +185,63 @@ it('gives the value to the page also when a place on it was chosen before it was
   await waitFor(() => expect(theEntry()).toEqual({ address: '/password-reset#content', state }));
 });
 
+it('gives a place to the link it was pressed in, also when an earlier one is still drawn or the page is away', async () => {
+  openAt('/password-reset#first');
+  await screen.findByText('first');
+  const { state: first } = theEntry();
+
+  // Both in one moment, before the page has drawn the second link.
+  openAnotherLetter('/password-reset#second');
+  const { state: second } = theEntry();
+  openAnotherLetter('/password-reset#content');
+  expect(second).not.toEqual(first);
+  expect(theEntry()).toEqual({ address: '/password-reset#content', state: second });
+  await screen.findByText('second');
+
+  // Away for a moment, as while the user is asked for anew.
+  cleanup();
+  openAnotherLetter('/password-reset#content');
+  expect(theEntry()).toEqual({ address: '/password-reset#content', state: second });
+});
+
+describe('a page chosen before the one of the letter was drawn', () => {
+  // "Skip to content" and a link pressed while the texts of the page are on their way.
+  async function anotherPageIsChosen() {
+    let theSignInHasCome = () => {};
+    const coming = new Promise<null>((resolve) => {
+      theSignInHasCome = () => resolve(null);
+    });
+    const router = theTabStartsAt('/password-reset#value-from-a-letter', null, () => coming);
+    const forget = hearOfEveryLeaving(router);
+    onTestFinished(forget);
+    openAnotherLetter('/password-reset#content');
+    void router.navigate('/sign-in');
+    render(<RouterProvider router={router} />);
+    await screen.findByText('value-from-a-letter');
+    return { theSignInHasCome };
+  }
+
+  it('opens, and the page of the letter does not bring the user back', async () => {
+    const { theSignInHasCome } = await anotherPageIsChosen();
+
+    act(theSignInHasCome);
+
+    expect(await screen.findByRole('heading', { name: 'Sign in' })).toBeVisible();
+  });
+
+  it('leaves the entry the name of its link: Back leads to the same link', async () => {
+    const { theSignInHasCome } = await anotherPageIsChosen();
+    const name = nameOfTheLink();
+    act(theSignInHasCome);
+    await screen.findByRole('heading', { name: 'Sign in' });
+
+    await goes(-1, () => expect(nameOfTheLink()).toBe(name));
+
+    expect(theEntry()).toEqual({ address: '/password-reset#content', state: { letterLink: name } });
+    expect(screen.getByText('no value')).toBeVisible();
+  });
+});
+
 it('does not give the value that waits for its page to an entry without a link', async () => {
   const router = theTabStartsAt('/password-reset#first');
   await act(() => router.navigate('/password-reset'));
@@ -249,8 +311,8 @@ it('takes no value from a place on the page, as the link "Skip to content", and 
     expect(theEntry()).toEqual({ address: '/password-reset#content', state: { letterLink: name } }),
   );
   expect(router.state.location.hash).toBe('#content');
-  // The same entry has got the name: Back leads to the page as it was before the press.
-  expect(router.state.historyAction).toBe('REPLACE');
+  // The press alone has given the entry its name: nothing goes over a page the user chooses at once after it.
+  expect(router.state.historyAction).toBe('POP');
   expect(screen.getByText('kept')).toBeVisible();
   // The place belongs to its link: from a later link the way back to it does not take the later one along.
   act(() => openAnotherLetter('/password-reset#second'));
@@ -260,24 +322,20 @@ it('takes no value from a place on the page, as the link "Skip to content", and 
 });
 
 it('takes no value from a place on the page also when the tab starts at it', async () => {
+  // A tab of its own knows nothing of the entry open before.
+  openAnotherLetter('/');
   openAt('/password-reset#content');
 
   expect(await screen.findByText('no value')).toBeVisible();
-  expect(theEntry().address).toBe('/password-reset#content');
+  expect(theEntry()).toEqual({ address: '/password-reset#content', state: undefined });
 });
 
 describe('the way from a link of a letter', () => {
   it.each([
-    ['the entry of the same link', { hash: '', state: { letterLink: 'the-link' } }, false],
-    ['the entry of another link', { hash: '', state: { letterLink: 'another' } }, true],
-    ['an entry without a link', { hash: '', state: null }, true],
-    ['a place on the page', { hash: '#content', state: null }, false],
-    [
-      'a place on the page in the entry of another link',
-      { hash: '#content', state: { letterLink: 'another' } },
-      true,
-    ],
-  ])('to %s', (_, to, leads) => {
-    expect(leadsToAnotherLink(to, 'the-link')).toBe(leads);
+    ['the entry of the same link', { letterLink: 'the-link' }, false],
+    ['the entry of another link', { letterLink: 'another' }, true],
+    ['an entry without a link', null, true],
+  ])('to %s', (_, state, leads) => {
+    expect(leadsToAnotherLink({ state }, 'the-link')).toBe(leads);
   });
 });

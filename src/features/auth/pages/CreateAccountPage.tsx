@@ -38,6 +38,7 @@ import { askOnce, useOnItsWay } from '../../../shared/services/actions';
 import { useAcceptedAction } from '../../../shared/services/acceptedAction';
 import { applyRefusal, fieldErrorText, namedRefusal } from '../../../shared/services/formRefusals';
 import { nobodyIsKnown } from '../../../shared/services/me';
+import { useChosenAddress } from '../../../shared/services/openAddress';
 import { hasLeft, useNotSentAfterLeaving } from '../../../shared/services/owner';
 import { passwordRuleState } from '../../../shared/services/passwordRule';
 import { CURRENT_POLICY_KEY, useCurrentPolicy } from '../../../shared/services/policy';
@@ -46,6 +47,7 @@ import { failureKey } from '../../../shared/services/request';
 import { keptReturn } from '../../../shared/services/returnAddress';
 import { SIGN_IN_PATH } from '../../../shared/services/session';
 import { useShownRefusal } from '../../../shared/services/shownRefusal';
+import { isTheSameAddress } from '../../../shared/services/thePage';
 import { FORGOT_PASSWORD_PATH } from '../paths';
 import { EMAIL_TAKEN, useCountries, useRegister } from '../services/registration';
 import styles from './AuthForm.module.css';
@@ -130,6 +132,7 @@ export default function CreateAccountPage() {
   const [search] = useSearchParams();
   const navigate = useNavigate();
   const { pathname } = useLocation();
+  const chosen = useChosenAddress() ?? pathname;
   const client = useQueryClient();
   const countries = useCountries();
   const policy = useCurrentPolicy();
@@ -346,7 +349,10 @@ export default function CreateAccountPage() {
       />
     );
   }
-  if (countries.data === undefined) {
+  // Without a country there is no age of consent to offer the ages by.
+  const tooEarly = second && (!firstDone || country === undefined);
+  // A guest who has chosen another page before the countries have come goes on there and is not brought back.
+  if (countries.data === undefined || (tooEarly && !isTheSameAddress(chosen, pathname))) {
     return (
       <>
         {heading(1)}
@@ -354,8 +360,7 @@ export default function CreateAccountPage() {
       </>
     );
   }
-  // Without a country there is no age of consent to offer the ages by.
-  if (second && (!firstDone || country === undefined)) {
+  if (tooEarly) {
     return <Navigate to={{ search: firstSearch.toString() }} replace />;
   }
 

@@ -12,6 +12,7 @@ import { aTurnForTheMessages } from '../../../shared/testing/otherTab';
 import { newRequests, withRequests } from '../../../shared/testing/render';
 import { rememberTheAcceptedAction } from '../../../shared/services/acceptedAction';
 import { askOnce } from '../../../shared/services/actions';
+import { hearOfEveryLeaving } from '../../../shared/services/owner';
 import { learner, ME_PATH, problem, server } from '../../../shared/testing/server';
 import { setInSight, watched } from '../../../shared/testing/sight';
 import CreateAccountPage from './CreateAccountPage';
@@ -68,16 +69,32 @@ function prepare(answer?: Answer, policies: PolicyVersionResponse[] = [POLICY]) 
   };
 }
 
-function open(path = '/create-account') {
+function held() {
+  let letGo = () => {};
+  const free = new Promise<void>((resolve) => {
+    letGo = resolve;
+  });
+  return { free, letGo: () => letGo() };
+}
+
+function open(path = '/create-account', beforeTheSignIn?: () => Promise<unknown>) {
   const router = createMemoryRouter(
     [
       { path: '/create-account', Component: CreateAccountPage },
-      { path: '/sign-in', Component: () => <h1>Sign in page</h1> },
+      {
+        path: '/sign-in',
+        loader: async () => {
+          await beforeTheSignIn?.();
+          return null;
+        },
+        Component: () => <h1>Sign in page</h1>,
+      },
     ],
     { initialEntries: [path] },
   );
-  render(withRequests(<RouterProvider router={router} />));
-  return { router, user: userEvent.setup() };
+  const requests = newRequests();
+  render(withRequests(<RouterProvider router={router} />, requests));
+  return { router, requests, user: userEvent.setup() };
 }
 
 type User = ReturnType<typeof userEvent.setup>;
@@ -197,6 +214,48 @@ it('opens the first screen when the second is opened before it', async () => {
   expect(await screen.findByLabelText('E-mail')).toBeInTheDocument();
   expect(router.state.location.search).toBe('');
   expect(router.state.historyAction).toBe('REPLACE');
+});
+
+it('does not bring a guest back who has chosen another page before the countries have come', async () => {
+  prepare();
+  const theCountries = held();
+  const theNextPage = held();
+  server.use(
+    http.get('/api/v1/countries', async () => {
+      await theCountries.free;
+      return HttpResponse.json(COUNTRIES);
+    }),
+  );
+  const { router, requests } = open('/create-account?step=2', () => theNextPage.free);
+  const forget = hearOfEveryLeaving(router);
+  await screen.findByRole('heading', { name: /Create account/ });
+
+  act(() => void router.navigate('/sign-in'));
+  theCountries.letGo();
+  await waitFor(() => expect(requests.isFetching()).toBe(0));
+  expect(screen.queryByLabelText('E-mail')).not.toBeInTheDocument();
+  await act(async () => {
+    theNextPage.letGo();
+    await theNextPage.free;
+  });
+
+  expect(await screen.findByRole('heading', { name: 'Sign in page' })).toBeVisible();
+  forget();
+});
+
+it('opens the first screen when the way to another page is given up', async () => {
+  prepare();
+  const { router, requests } = open('/create-account?step=2', () => new Promise(() => {}));
+  const forget = hearOfEveryLeaving(router);
+  act(() => void router.navigate('/sign-in'));
+  await waitFor(() => expect(requests.getQueryCache().getAll()).not.toHaveLength(0));
+  await waitFor(() => expect(requests.isFetching()).toBe(0));
+  expect(screen.queryByLabelText('E-mail')).not.toBeInTheDocument();
+  await act(() => router.navigate('/create-account?step=2', { replace: true }));
+
+  expect(await screen.findByLabelText('E-mail')).toBeVisible();
+  expect(router.state.location.search).toBe('');
+  forget();
 });
 
 it('names the ages by the age of consent of the chosen country', async () => {
