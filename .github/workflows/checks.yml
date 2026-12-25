@@ -73,6 +73,8 @@ jobs:
         with:
           name: site
           path: dist
+          # Without this a file whose name begins with a dot would be left out.
+          include-hidden-files: true
           if-no-files-found: error
 
   tests:
@@ -90,8 +92,9 @@ jobs:
       - name: Install the libraries
         run: npm ci
       - name: Run the tests of the scripts of the pipeline
-        run: node --test scripts/summary.test.mjs scripts/mutation.test.mjs scripts/e2e-parts.test.mjs
+        run: node --test scripts/json.test.mjs scripts/summary.test.mjs scripts/mutation.test.mjs scripts/e2e-parts.test.mjs scripts/image.test.mjs scripts/workflow.test.mjs
       - name: Run the component tests and check that the coverage is not below the threshold
+        id: tests
         run: npm run test
       - name: Save the test and coverage reports
         if: always()
@@ -99,8 +102,11 @@ jobs:
         with:
           name: test-and-coverage-reports
           path: reports
+          if-no-files-found: error
       - name: Write the results to the summary of the run
         if: always()
+        env:
+          REPORTED: ${{ steps.tests.outcome }}
         run: node scripts/write-summary.mjs tests >> "$GITHUB_STEP_SUMMARY"
 
   e2e-parts:
@@ -121,6 +127,12 @@ jobs:
           cache: npm
       - name: Install the libraries
         run: npm ci
+      # The browsers open the saved site and not one more build of it: the image is compared with the same files.
+      - name: Take the built site
+        uses: actions/download-artifact@v8
+        with:
+          name: site
+          path: dist
       - name: Restore the browsers downloaded by earlier runs
         uses: actions/cache@v5
         with:
@@ -166,12 +178,14 @@ jobs:
           path: reports
           merge-multiple: true
       - name: Join the reports
+        id: join
         run: npx playwright merge-reports --config=playwright.config.ts reports/e2e-blob
       - name: Check that the report holds every test once
+        id: check
         run: |
           npx playwright test --list --reporter=json > reports/e2e-list.json
           npx playwright merge-reports --reporter=json reports/e2e-blob > reports/e2e-run.json
-          node scripts/check-e2e.mjs reports/e2e-list.json reports/e2e-run.json
+          node scripts/check-e2e.mjs reports/e2e-list.json reports/e2e-run.json reports/tests/junit-e2e.xml
       - name: Save the report of the end-to-end tests
         if: always()
         uses: actions/upload-artifact@v7
@@ -183,11 +197,14 @@ jobs:
             reports/e2e-blob/resources
             reports/e2e-results
             reports/tests/junit-e2e.xml
+          if-no-files-found: error
           overwrite: true
       - name: Write the results to the summary of the run
         if: always()
         env:
           PARTS: ${{ needs.e2e-parts.result }}
+          CHECKED: ${{ steps.check.outcome }}
+          REPORTED: ${{ steps.join.outcome }}
         run: node scripts/write-summary.mjs e2e >> "$GITHUB_STEP_SUMMARY"
       # Without the report of a failed part the joined one looks complete, so the job must be red.
       - name: Fail when a part is not green
@@ -247,6 +264,7 @@ jobs:
           path: reports/mutation
           merge-multiple: true
       - name: Join the reports and check the threshold
+        id: join
         run: node scripts/join-mutation.mjs
       - name: Save the mutation report
         if: always()
@@ -254,9 +272,12 @@ jobs:
         with:
           name: mutation-report
           path: reports/mutation
+          if-no-files-found: error
           overwrite: true
       - name: Write the results to the summary of the run
         if: always()
+        env:
+          REPORTED: ${{ steps.join.outcome }}
         run: node scripts/write-summary.mjs mutation >> "$GITHUB_STEP_SUMMARY"
 
   libraries:
@@ -277,11 +298,11 @@ jobs:
         id: licences
         run: npm run libraries:licences
       - name: Check all packages for known vulnerabilities
-        # The full list is saved as a report; only a critical vulnerability fails the run.
+        id: audit
+        # The full list is saved as a report; only a critical vulnerability fails the run. One question gives both the report and the outcome.
         run: |
           mkdir -p reports/audit
-          npm audit --json > reports/audit/audit.json || true
-          npm run libraries:audit
+          npm run --silent libraries:audit -- --json > reports/audit/audit.json || { cat reports/audit/audit.json; exit 1; }
       - name: Save the licence and vulnerability reports
         if: always()
         uses: actions/upload-artifact@v7
@@ -290,17 +311,53 @@ jobs:
           path: |
             reports/licences
             reports/audit
+          if-no-files-found: error
       - name: Write the results to the summary of the run
         if: always()
         env:
           LICENCES: ${{ steps.licences.outcome }}
+          REPORTED: ${{ steps.audit.outcome }}
         run: node scripts/write-summary.mjs libraries >> "$GITHUB_STEP_SUMMARY"
+
+  image:
+    name: Container image
+    needs: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Check out the code
+        uses: actions/checkout@v6
+      - name: Set up Node.js
+        uses: actions/setup-node@v7
+        with:
+          node-version-file: .node-version
+      # From Docker Hub or, when it refuses, from the registry of Amazon: Docker Hub counts the downloads of the shared machines.
+      - name: Take the images that the Dockerfile starts from
+        run: node scripts/pull-images.mjs
+      - name: Build the image
+        id: build
+        run: docker build --tag ilp-frontend:check .
+      # The site that the end-to-end tests open in the browsers: the image has to hold the same files.
+      - name: Take the built site
+        uses: actions/download-artifact@v8
+        with:
+          name: site
+          path: dist
+      - name: Check the site and the way to the server
+        id: check
+        run: node scripts/check-image.mjs ilp-frontend:check dist
+      - name: Write the results to the summary of the run
+        if: always()
+        env:
+          BUILD: ${{ steps.build.outcome }}
+          CHECK: ${{ steps.check.outcome }}
+        run: node scripts/write-summary.mjs image >> "$GITHUB_STEP_SUMMARY"
 
   all-checks:
     name: All checks
     # The one job a branch rule looks at: it runs also when another job has failed or was skipped.
     if: always()
-    needs: [style, build, tests, e2e-parts, e2e, mutation-parts, mutation, libraries]
+    needs: [style, build, tests, e2e-parts, e2e, mutation-parts, mutation, libraries, image]
     runs-on: ubuntu-latest
     steps:
       - name: Fail when any other job is not green

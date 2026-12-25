@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { after, beforeEach, test } from 'node:test';
@@ -219,6 +219,70 @@ test('a file that is missing, checked twice or not in the settings fails the joi
   assert.throws(() => joinReports([], whole('a.ts')), /nothing to change: a\.ts/);
 });
 
+test('a number that is missing, no text or repeated in a part fails the join before it is changed', () => {
+  const parts = () => [
+    report({ 'a.ts': ['Killed', 'Killed'] }),
+    report({ 'b.ts': ['Killed'] }, [
+      ['0', 'one', 1],
+      ['1', 'two', 2],
+    ]),
+  ];
+  joinReports(parts(), whole('a.ts', 'b.ts'));
+  for (const id of [undefined, null, '', ' ', false, 0, {}, '1']) {
+    const mutant = parts();
+    mutant[0].files['a.ts'].mutants[0].id = id;
+    assert.throws(() => joinReports(mutant, whole('a.ts', 'b.ts')), /no number of its own/);
+    const one = parts();
+    one[1].testFiles['a.test.ts'].tests[0].id = id;
+    assert.throws(() => joinReports(one, whole('a.ts', 'b.ts')), /A test of the report 2 has no/);
+  }
+  // The same number in another spelling is not one more change.
+  for (const id of ['1 ', ' 1', '01', '+1', '1.0', '1e0', 'one']) {
+    const mutant = parts();
+    mutant[0].files['a.ts'].mutants[0].id = id;
+    assert.throws(() => joinReports(mutant, whole('a.ts', 'b.ts')), /report 1 has a wrong number/);
+  }
+  // Two files of one part share the numbers of the part.
+  const both = report({ 'a.ts': ['Killed'], 'b.ts': ['Survived'] });
+  assert.throws(
+    () => joinReports([both], whole('a.ts', 'b.ts')),
+    /A change of the report 1 has no/,
+  );
+});
+
+test('a file in which no change was tried fails the join and has no score', () => {
+  for (const mutants of [[], undefined]) {
+    const part = report({ 'a.ts': ['Killed'], 'b.ts': [] });
+    part.files['b.ts'].mutants = mutants;
+    assert.throws(() => joinReports([part], whole('a.ts', 'b.ts')), /No change was tried in b\.ts/);
+    assert.throws(() => score(part), /No change was tried in b\.ts/);
+  }
+  assert.throws(() => score({ files: {} }), /There is no file/);
+});
+
+test('one test is known in every part, in whatever order its place is written; another text of the tests is refused', () => {
+  const place = { start: { line: 3, column: 1 }, end: { line: 5, column: 2 } };
+  const turned = { end: { column: 2, line: 5 }, start: { column: 1, line: 3 } };
+  const parts = [report({ 'a.ts': ['Killed'] }), report({ 'b.ts': ['Killed'] })];
+  parts[0].testFiles['a.test.ts'].tests[0].location = place;
+  parts[1].testFiles['a.test.ts'].tests[0].location = turned;
+  const joined = joinReports(parts, whole('a.ts', 'b.ts'));
+  assert.equal(joined.testFiles['a.test.ts'].tests.length, 1);
+  for (const [side, name] of [
+    ['start', 'line'],
+    ['start', 'column'],
+    ['end', 'line'],
+    ['end', 'column'],
+  ]) {
+    const other = structuredClone(parts);
+    other[1].testFiles['a.test.ts'].tests[0].location[side][name] = 9;
+    const { tests } = joinReports(other, whole('a.ts', 'b.ts')).testFiles['a.test.ts'];
+    assert.equal(tests.length, 2, `${side} ${name}`);
+  }
+  parts[1].testFiles['a.test.ts'].source = 'other tests';
+  assert.throws(() => joinReports(parts, whole('a.ts', 'b.ts')), /different versions of the tests/);
+});
+
 test('the score is the share of the detected mutants; without mutants it is 0', () => {
   assert.equal(score(report({ 'a.ts': ['Killed', 'Timeout', 'Survived', 'NoCoverage'] })), 50);
   assert.equal(score(report({ 'a.ts': ['Ignored'] })), 0);
@@ -263,6 +327,8 @@ test('a part out of range, a number that is missing and a pattern in the setting
   }
   put('stryker.config.json', JSON.stringify({ mutate: ['a.ts', 'src/*.ts'] }));
   assert.match(run('mutation-part.mjs', '1', '2').stderr, /ENOENT.*src[\\/]\*\.ts/);
+  put('stryker.config.json', '{"mutate":["b.ts"],"mutate":["a.ts"]}');
+  assert.match(run('mutation-part.mjs', '1', '1').stderr, /named twice: mutate/);
 });
 
 test('the join writes one report and follows the threshold for all the files together', () => {
@@ -287,6 +353,39 @@ test('the join writes one report and follows the threshold for all the files tog
   assert.match(failed.stdout, /at least 81 % is expected/);
   const joined = JSON.parse(readFileSync(join(folder, 'reports/mutation/mutation.json'), 'utf8'));
   assert.deepEqual(Object.keys(joined.files), ['a.ts', 'b.ts']);
+});
+
+test('a report that cannot be counted is not saved as the whole one', () => {
+  put('stryker.config.json', JSON.stringify({ mutate: ['a.ts'], thresholds: { break: 80 } }));
+  const twice = report({ 'a.ts': ['Killed', 'Killed'] });
+  twice.files['a.ts'].mutants[1].id = twice.files['a.ts'].mutants[0].id;
+  put('reports/mutation/part-1.json', JSON.stringify(twice));
+  const failed = run('join-mutation.mjs');
+  assert.equal(failed.status, 1);
+  assert.match(failed.stderr, /no number of its own/);
+  assert.equal(existsSync(join(folder, 'reports/mutation/mutation.json')), false);
+});
+
+test('a join that fails leaves no report of an earlier run, and a value named twice fails it', () => {
+  const settings = '{"mutate":["a.ts"],"thresholds":{"break":80}}';
+  const right = JSON.stringify(report({ 'a.ts': ['Killed'] }));
+  const result = join(folder, 'reports/mutation/mutation.json');
+  for (const [config, part, message] of [
+    [settings, right.replace('"Killed"', '"Survived","status":"Killed"'), /named twice: status/],
+    [settings.replace('{"break"', '{"break":0,"break"'), right, /named twice: break/],
+    [settings, right.replace('"id":"0"', '"id":""'), /no number of its own/],
+  ]) {
+    put('stryker.config.json', settings);
+    put('reports/mutation/part-1.json', right);
+    assert.equal(run('join-mutation.mjs').status, 0);
+    assert.equal(existsSync(result), true);
+    put('stryker.config.json', config);
+    put('reports/mutation/part-1.json', part);
+    const failed = run('join-mutation.mjs');
+    assert.equal(failed.status, 1);
+    assert.match(failed.stderr, message);
+    assert.equal(existsSync(result), false);
+  }
 });
 
 test('the join without any report fails and names the files', () => {

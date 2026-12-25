@@ -119,5 +119,21 @@ export default tseslint.config(
     files: ['scripts/**/*.mjs'],
     languageOptions: { globals: globals.node },
   },
+  {
+    // A reminder for a new script: that each present one refuses a value named twice is shown by its own test.
+    files: ['scripts/**/*.mjs'],
+    ignores: ['scripts/json.mjs', 'scripts/**/*.test.mjs'],
+    rules: {
+      'no-restricted-properties': [
+        'error',
+        {
+          object: 'JSON',
+          property: 'parse',
+          message:
+            'Reports are read with readJson of scripts/json.mjs: it refuses a value named twice.',
+        },
+      ],
+    },
+  },
   prettier,
 );

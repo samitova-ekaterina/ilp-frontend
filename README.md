@@ -289,33 +289,70 @@ What the one address costs was measured on 03.12.2026 from one computer with the
 
 The free service of the server stops after 15 minutes without requests. A request sent through the address of the site while the server was stopped waited 157 seconds and then received the usual answer; no error came back. During this time the page shows the loading placeholder.
 
+## The image of the site
+
+The [`Dockerfile`](Dockerfile) builds an image with the ready site and the web server nginx. It is made for the local environment of `ilp-backend`, where the database, the server and the site are to start together. Render does not use it: there the site is still built and served by the platform itself, see [How the application is deployed](#how-the-application-is-deployed).
+
+```
+docker build --tag ilp-frontend:local .
+docker run --rm --publish 127.0.0.1:8081:80 --env ILP_SERVER_ADDRESS=http://host.docker.internal:8080 ilp-frontend:local
+```
+
+These commands open the site at `http://localhost:8081` with the server that runs at the port 8080 of the same computer; the name `host.docker.internal` works in Docker Desktop.
+
+- The settings of nginx, [`nginx/site.conf.template`](nginx/site.conf.template), follow the two rules of `render.yaml`: a request that starts with `/api/` goes to the server, any other address opens the application. Only a missing file of the build, under `/assets/`, is answered with 404.
+- `ILP_SERVER_ADDRESS` names the server; without it the address is `http://server:8080`, the name of the server in the local environment. The address begins with `http://` and has no slash or path at the end.
+- The site opens also while the server does not run. A request to `/api/` is then refused with 502, and the page treats it as any answer of 500 and above, see [What a failed request leads to](#what-a-failed-request-leads-to): a request for data is repeated twice before the message, an action of a form is not repeated.
+- nginx sets no limit for the size of a file and leaves the decision to the server.
+
+After a successful build of the site the pipeline builds this image and starts it ([`scripts/check-image.mjs`](scripts/check-image.mjs)):
+
+- the image holds the same site that the job Build has saved: every file is given unchanged and with its type, and there is no other file;
+- the page opens, also by a direct address and by one where nginx has a page of its own;
+- requests to `/api/` with every method that the application uses reach a stand-in for the server unchanged, with their cookies, their anti-forgery token, their type and, once for each of the three stand-ins, a body of 51 megabytes; the answers come back with their cookies and headers, a refusal of the server too;
+- a server that comes back at another address of the network is found, and so is one that only `ILP_SERVER_ADDRESS` names;
+- without the server a request to `/api/` is refused with 502, and the pages still open.
+
+Whether the application works is shown by the end-to-end tests: in the pipeline they open the same saved site in the three browsers, and a script, a style file or a font that a page asks for and the site does not have fails the test. A file that no page asks for in these tests, such as a font for another alphabet, is only compared.
+
+At the end the check removes the containers and the network that it made; it fails when one of them stays. The image is not published anywhere. On a computer the same check is started with these commands, each after the one before it has passed:
+
+```
+npm ci
+npm run build
+node scripts/pull-images.mjs
+docker build --tag ilp-frontend:check .
+node scripts/check-image.mjs ilp-frontend:check dist
+```
+
 ## The pipeline
 
 The checks of this repository run in GitHub Actions; the file is [`.github/workflows/checks.yml`](.github/workflows/checks.yml). They start on every push to `develop` or `main`, on a pull request into one of them, a draft one included, and by hand. A working branch is checked by its pull request, so its commit has one run. A pull request from `develop` into `main` gives a commit of `develop` a second run. When a pull request gets `develop` or `main` as its new target branch, the checks start with the next push.
 
-| Job                                     | What it does                                                                                                                               |
-| --------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------ |
-| Code style                              | Checks the code with ESLint, the style files with Stylelint and the format with Prettier                                                   |
-| Build                                   | Checks that the generated API types match the saved API description, checks the types and builds the application                           |
-| Tests and coverage                      | Runs the component tests and checks that they cover at least 80 % of the lines                                                             |
-| End-to-end tests, part 1 to part 6      | Each runs its own share of the end-to-end tests with an accessibility check on the built application and on the showcase of the components |
-| End-to-end tests and accessibility      | Joins the reports of the six parts and checks that every part is green and no test is lost                                                 |
-| Mutation tests, part 1 to part 6        | Each changes the code of its own files in small ways and checks that the tests notice                                                      |
-| Mutation tests                          | Joins the reports of the six parts and checks that the tests noticed at least 80 % of the changes                                          |
-| Libraries: licences and vulnerabilities | Checks the licences of the libraries and runs `npm audit`; a critical vulnerability fails the run                                          |
-| All checks                              | Is green only when every other job is green                                                                                                |
+| Job                                     | What it does                                                                                                                                        |
+| --------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Code style                              | Checks the code with ESLint, the style files with Stylelint and the format with Prettier                                                            |
+| Build                                   | Checks that the generated API types match the saved API description, checks the types, builds the application and saves the site for the jobs below |
+| Tests and coverage                      | Runs the component tests and checks that they cover at least 80 % of the lines                                                                      |
+| End-to-end tests, part 1 to part 6      | Each runs its own share of the end-to-end tests with an accessibility check on the saved site and on the showcase of the components                 |
+| End-to-end tests and accessibility      | Joins the reports of the six parts and checks that every part is green and no test is lost                                                          |
+| Mutation tests, part 1 to part 6        | Each changes the code of its own files in small ways and checks that the tests notice                                                               |
+| Mutation tests                          | Joins the reports of the six parts and checks that the tests noticed at least 80 % of the changes                                                   |
+| Libraries: licences and vulnerabilities | Checks the licences of the libraries and runs `npm audit`; a critical vulnerability fails the run                                                   |
+| Container image                         | Builds the image of the site, compares it with the saved site and checks its way to the server, see [the image of the site](#the-image-of-the-site) |
+| All checks                              | Is green only when every other job is green                                                                                                         |
 
 The jobs between Build and All checks run at the same time, after the build; only the jobs End-to-end tests and accessibility and Mutation tests wait for their six parts. The job All checks waits for every other job.
 
-The two longest checks are done in full in every run, and to make them faster each is divided between six jobs.
+The two longest checks, all the end-to-end tests and the mutation tests of the files listed in `stryker.config.json`, are not shortened in any run whose jobs go through to the end; to make them faster, each is divided between six jobs.
 
-The end-to-end tests are divided by Playwright itself (`--shard`), so every test of the three browser engines and the two window sizes is in exactly one part. The job End-to-end tests and accessibility joins the reports of the parts into one page and one list of results. Then it compares the tests of the parts, one by one, with all the tests that Playwright finds in the project and fails when a test is missing or was run twice ([`scripts/check-e2e.mjs`](scripts/check-e2e.mjs)).
+The end-to-end tests are divided by Playwright itself (`--shard`), so every test of the three browser engines and the two window sizes is in exactly one part. The parts do not build the application: they open the site that the job Build has saved, the same that the image is compared with. The hosting platform builds the site once more, with the same command. The job End-to-end tests and accessibility joins the reports of the parts into one page and one list of results. Then it compares the tests of the parts, one by one, with all the tests that Playwright finds in the project and fails when a test is missing or was run twice, or when the list of results tells other numbers ([`scripts/check-e2e.mjs`](scripts/check-e2e.mjs)).
 
 For the mutation tests the files listed in `stryker.config.json` are divided by their length ([`scripts/mutation-part.mjs`](scripts/mutation-part.mjs)). The job Mutation tests then joins the six reports into one, fails when a file is missing or was checked twice, and compares the share of the noticed changes in all the files with the threshold ([`scripts/join-mutation.mjs`](scripts/join-mutation.mjs)). On your own computer the command `npm run test:mutation` checks all the files in one go.
 
-The jobs Code style, Tests and coverage, End-to-end tests and accessibility, Mutation tests and Libraries write their results to the first page of the run: the numbers of the tests, the coverage of lines, the results of the three code style checks, the detected mutants, the licences and the vulnerabilities. The tables are written by the script [`scripts/write-summary.mjs`](scripts/write-summary.mjs), also when a job fails.
+The jobs Code style, Tests and coverage, End-to-end tests and accessibility, Mutation tests, Libraries and Container image write their results to the first page of the run: the numbers of the tests, the coverage of lines, the results of the three code style checks, the detected mutants, the licences and the vulnerabilities, the build of the image and the check of its answers. The tables are written by the script [`scripts/write-summary.mjs`](scripts/write-summary.mjs), also when a job fails. A step that was stopped is called cancelled, and one that did not start, not run. The numbers of a report are compared with its own details: the tests with their list, the coverage with its files, the vulnerabilities with the packages named, the number of the packages with `package-lock.json`. A report in which they differ, or that is cut, empty or names a value twice, is called unreadable, and the job fails; it also fails when a report, its page to read or the list of the licences is missing or empty though the step that writes it has passed. The numbers of the end-to-end tests are called not confirmed until they are compared with the list of the tests.
 
-Every run saves the built site and four sets of reports: the tests and the coverage, the end-to-end tests, the mutation tests, the licences and the vulnerabilities. The reports of the parts of the end-to-end tests and of the mutation tests are saved too. Render publishes a new version only when all checks of the commit have passed.
+A run whose jobs go through to the end saves the site and four sets of reports, and a job that fails on the way saves what it has by then: the tests and the coverage, the end-to-end tests, the mutation tests, the licences and the vulnerabilities. The reports of the parts of the end-to-end tests and of the mutation tests are saved too. Render publishes a new version only when all checks of the commit have passed.
 
 The branches `develop` and `main` are protected by a ruleset described in [`.github/rulesets/green-pipeline.json`](.github/rulesets/green-pipeline.json): a change reaches them only through a pull request, the job All checks must be green, and the branch must hold the latest changes of the target branch. In the trial on 08.12.2026, [pull request #289](https://github.com/samitova-ekaterina/ilp-frontend/pull/289) with a test that fails on purpose was blocked, and GitHub refused to merge it. The command that applies the file and the details are in [the common document](https://github.com/samitova-ekaterina/ilp-backend/blob/develop/docs/pipeline.md#the-rule-for-develop-and-main).
 

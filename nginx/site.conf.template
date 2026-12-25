@@ -1,0 +1,37 @@
+# The rules of render.yaml for the local environment: one address for the pages and for the API.
+server {
+    listen 80;
+    root /usr/share/nginx/site;
+    # The server is looked for at a request and not at the start: the site opens also while the server does not run.
+    resolver ${NGINX_LOCAL_RESOLVERS} valid=5s;
+    # Whether a file is too large is decided by the server alone.
+    client_max_body_size 0;
+
+    location /api/ {
+        set $ilp_server ${ILP_SERVER_ADDRESS};
+        # Without a path here the address of the request goes on as it came.
+        proxy_pass $ilp_server;
+        proxy_set_header Host $http_host;
+        # A server that has stopped is told of soon, not after a minute.
+        proxy_connect_timeout 5s;
+        # Longer than the minute that the server gives the storage of the files.
+        proxy_read_timeout 120s;
+    }
+
+    # Without this rule nginx would lead /api to /api/ and lose the port.
+    location = /api {
+        rewrite ^ /index.html last;
+    }
+
+    # The names of these files change with their content; a missing one is not replaced by the page.
+    location /assets/ {
+        try_files $uri =404;
+        add_header Cache-Control "public, max-age=31536000, immutable";
+    }
+
+    # The browser asks for the page anew each time, otherwise it would open the old site after a new build.
+    location / {
+        try_files $uri /index.html;
+        add_header Cache-Control "no-cache";
+    }
+}

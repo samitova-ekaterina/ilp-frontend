@@ -1,6 +1,7 @@
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname } from 'node:path';
 import { asCSV, init } from 'license-checker-rseidelsohn';
+import { readJson } from './json.mjs';
 import { ALLOWED, FONT_LICENCE, isAllowed } from './licences.mjs';
 
 const REPORT = 'reports/licences/licences.csv';
@@ -13,7 +14,7 @@ init(options, (error, libraries) => {
     throw error;
   }
   // The project itself is not a library; every other package is checked, also one marked as private.
-  const project = JSON.parse(readFileSync('package.json', 'utf8'));
+  const project = readJson(readFileSync('package.json', 'utf8'));
   delete libraries[`${project.name}@${project.version}`];
 
   mkdirSync(dirname(REPORT), { recursive: true });

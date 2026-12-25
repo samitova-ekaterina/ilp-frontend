@@ -92,8 +92,18 @@ export const test = base.extend<Fixtures>({
           ? route.fulfill({ status: 401, json: nobodySignedIn })
           : route.fulfill({ json: user }),
       );
+      // In place of a lost font comes the page with the code 200, and nothing else would tell of it; a lost script gets 404.
+      const lost: string[] = [];
+      context.on('response', (answer) => {
+        const { pathname } = new URL(answer.url());
+        const isPage = answer.headers()['content-type']?.startsWith('text/html');
+        if (pathname.startsWith('/assets/') && (isPage || answer.status() === 404)) {
+          lost.push(pathname);
+        }
+      });
       await use();
       expect(unprepared, 'requests no test has prepared an answer for').toEqual([]);
+      expect(lost, 'files that a page asks for and the site does not have').toEqual([]);
     },
     { auto: true },
   ],
