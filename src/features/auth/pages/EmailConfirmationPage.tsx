@@ -10,6 +10,7 @@ import { useConfirmEmail, useLetterAgain } from '../../../shared/services/emailC
 import { isShownByTheForm } from '../../../shared/services/formRefusals';
 import {
   askOnce,
+  isAskedFor,
   ofTheLink,
   type ResultOfALink,
   useResultOfTheLink,
@@ -184,10 +185,11 @@ export default function EmailConfirmationPage() {
   }, [mutate, id, value]);
 
   useEffect(() => {
-    if (held === null) {
+    // The answer may have come between the drawing and this moment: a link that has its result is not sent again.
+    if (held === null && !isAskedFor(ofTheLink('email-confirmation', String(id)))) {
       check();
     }
-  }, [check, held]);
+  }, [check, held, id]);
 
   return (
     <div className={styles.form}>

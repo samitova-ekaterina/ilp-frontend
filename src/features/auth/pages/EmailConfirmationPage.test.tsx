@@ -2,10 +2,11 @@ import { onlineManager } from '@tanstack/react-query';
 import { act, cleanup, render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { http, HttpResponse } from 'msw';
-import { StrictMode } from 'react';
+import { StrictMode, useLayoutEffect } from 'react';
 import { createBrowserRouter, RouterProvider } from 'react-router';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { MeResponse } from '../../../shared/models/api';
+import { askOnce, endTheLink, numberOf, ofTheLink } from '../../../shared/services/actions';
 import { takeTheLinksOfTheLetters } from '../../../shared/services/linkValue';
 import { forgetTheUser } from '../../../shared/services/me';
 import { startAnotherSession } from '../../../shared/services/request';
@@ -52,7 +53,11 @@ afterEach(() => {
   routers.splice(0).forEach((router) => router.dispose());
 });
 
-function openAt(address: string, requests = newRequests(), { anotherEntry = false } = {}) {
+function openAt(
+  address: string,
+  requests = newRequests(),
+  { anotherEntry = false, Page = EmailConfirmationPage } = {},
+) {
   // The page keeps the result of a link for the entry of the history of the browser, as in the application:
   // a page drawn anew without the link stands in the same entry, a page opened from the menu in another one.
   if (anotherEntry) {
@@ -62,7 +67,7 @@ function openAt(address: string, requests = newRequests(), { anotherEntry = fals
   }
   takeTheLinksOfTheLetters(LETTER_PAGES);
   const router = createBrowserRouter([
-    { path: '/email-confirmation', Component: EmailConfirmationPage },
+    { path: '/email-confirmation', Component: Page },
     { path: '/sign-in', Component: () => <h1>Sign in</h1> },
   ]);
   routers.push(router);
@@ -436,6 +441,28 @@ it('checks the same letter once when it is opened again before the answer, and b
 
   expect(await screen.findByText('Your e-mail is confirmed.')).toBeVisible();
   expect(sent).toHaveLength(1);
+});
+
+it('does not check the letter again when its answer comes between the drawing of the page and the check', async () => {
+  server.use(nobodySignedIn);
+  theServerAnswers(linkRefused('auth.link-used'));
+  openAt('/email-confirmation#a-value', undefined, { Page: () => <p>Another page</p> });
+  await screen.findByText('Another page');
+  const { usr } = window.history.state as { usr: { letterLink: string } };
+  const check = ofTheLink('email-confirmation', usr.letterLink);
+  askOnce(check, 'a-value');
+  const number = numberOf(check);
+  cleanup();
+
+  openAt('/email-confirmation', undefined, {
+    Page: () => {
+      useLayoutEffect(() => endTheLink(check, number), []);
+      return <EmailConfirmationPage />;
+    },
+  });
+
+  expect(await screen.findByText('Your e-mail is confirmed.')).toBeVisible();
+  expect(sent).toEqual([]);
 });
 
 it('does not call a used link confirmed by the address of the user who has signed in since', async () => {

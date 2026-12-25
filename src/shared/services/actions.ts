@@ -99,6 +99,11 @@ export function askOnce(key: ActionKey, value?: unknown): boolean {
   return true;
 }
 
+// On its way or with a result, right now and not as the page was drawn.
+export function isAskedFor(key: ActionKey): boolean {
+  return actions.getState()[key] !== undefined;
+}
+
 function put(key: ActionKey, value: unknown): symbol {
   const number = Symbol(key);
   const action: Action = {
