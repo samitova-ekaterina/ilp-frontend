@@ -1,7 +1,7 @@
 import { Check } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import type { Language } from '../models/language';
-import { chooseLanguage } from '../i18n/i18n';
+import { chooseLanguage, languageOfTheTexts } from '../i18n/i18n';
 import { useOnItsWay } from '../services/actions';
 import { useLanguages } from '../services/languages';
 import styles from './LanguageSwitcher.module.css';
@@ -16,7 +16,7 @@ function ownName(language: Language): string {
 }
 
 export function LanguageSwitcher() {
-  const { t, i18n } = useTranslation();
+  const { t } = useTranslation();
   const languages = useLanguages();
   // The account is being created in the language of the screen: another one chosen now would not reach it.
   const closed = useOnItsWay('registration');
@@ -27,7 +27,8 @@ export function LanguageSwitcher() {
   if (languages.isError || languages.data.length < 2) {
     return null;
   }
-  const others = languages.data.filter((language) => language.code !== i18n.resolvedLanguage);
+  const shown = languageOfTheTexts();
+  const others = languages.data.filter((language) => language.code !== shown);
   // With two languages the screen offers the other one; a list of choices waits for a third.
   if (languages.data.length === 2 && others.length === 1) {
     const [other] = others;
@@ -44,7 +45,7 @@ export function LanguageSwitcher() {
   return (
     <div role="group" aria-label={t('language.label')} className={styles.group}>
       {languages.data.map((language) => {
-        const chosen = language.code === i18n.resolvedLanguage;
+        const chosen = language.code === shown;
         return (
           <button
             key={language.code}

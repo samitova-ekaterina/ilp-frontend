@@ -1,3 +1,4 @@
+import { readdirSync } from 'node:fs';
 import js from '@eslint/js';
 import prettier from 'eslint-config-prettier';
 import boundaries from 'eslint-plugin-boundaries';
@@ -24,6 +25,14 @@ const ACTION_WITHOUT_A_NAME = {
   message:
     'Each action is written through owned() with its name, "action", so e2e/matrix.spec.ts has a row for it.',
 };
+
+// A page waits for the texts of its own section and for the common ones: any other section would show names of texts.
+const textsOnlyOf = (...sections) => ({
+  selector: `CallExpression[callee.name='useTranslation'] Literal${sections
+    .map((section) => `:not([value='${section}'])`)
+    .join('')}`,
+  message: `The texts here are of these sections: ${sections.join(', ')}. No page waits for others.`,
+});
 
 export default tseslint.config(
   { ignores: ['dist', 'reports', 'src/shared/models/api'] },
@@ -90,6 +99,30 @@ export default tseslint.config(
             },
           ],
         },
+      ],
+    },
+  },
+  ...readdirSync('src/features').map((feature) => ({
+    files: [`src/features/${feature}/**/*.{ts,tsx}`],
+    rules: {
+      'no-restricted-syntax': [
+        'error',
+        ...FORBIDDEN_EVERYWHERE,
+        ACTION_WITHOUT_A_NAME,
+        textsOnlyOf(feature, 'common'),
+      ],
+    },
+  })),
+  {
+    files: ['src/shared/**/*.{ts,tsx}'],
+    // The terms stand on the second screen of the registration only.
+    ignores: ['src/shared/components/TermsBox.tsx'],
+    rules: {
+      'no-restricted-syntax': [
+        'error',
+        ...FORBIDDEN_EVERYWHERE,
+        ACTION_WITHOUT_A_NAME,
+        textsOnlyOf('common'),
       ],
     },
   },

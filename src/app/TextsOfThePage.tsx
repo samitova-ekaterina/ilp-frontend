@@ -1,5 +1,5 @@
 import { type ReactNode, use } from 'react';
-import { bringTheTexts, hasTheTexts } from '../shared/i18n/i18n';
+import { bringTheTexts, isReadAsChosen } from '../shared/i18n/i18n';
 
 // The texts asked for by the page open now: a failure is kept as long as the page is open, and not asked about again.
 const asked = new Map<string, Promise<void>>();
@@ -10,7 +10,7 @@ export function forgetTheTextsAskedFor(): void {
 }
 
 function theTexts(section: string): Promise<void> | undefined {
-  if (!asked.has(section) && !hasTheTexts(section)) {
+  if (!asked.has(section) && !isReadAsChosen(section)) {
     asked.set(section, bringTheTexts(section));
   }
   return asked.get(section);
