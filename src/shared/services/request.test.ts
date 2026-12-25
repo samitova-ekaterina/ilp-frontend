@@ -642,11 +642,13 @@ it('checks before each sending of a change, the second try after a refused token
           checks.push(`before ${tokens.length}`);
           return Promise.resolve();
         },
+        onRefusedToken: () => checks.push(`refused ${tokens.length}`),
       },
     ),
   );
 
-  expect(checks).toEqual(['before 0', 'before 1']);
+  // The second refusal is the end: no other try follows it.
+  expect(checks).toEqual(['before 0', 'refused 1', 'before 1']);
   expect(tokens).toEqual(['refused', 'token-of-the-same-user']);
 });
 

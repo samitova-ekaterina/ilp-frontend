@@ -248,6 +248,37 @@ test.describe('a change made there and back in another tab and read here both ti
   });
 });
 
+test('a name refused with its token is not taken for the own one when another tab saves the same', async ({
+  page,
+}) => {
+  const server = new OneUser(anna);
+  await deafToTheOtherTabs(page);
+  await server.serve(page);
+  await page.goto('/profile/name');
+  const name = page.getByRole('textbox', { name: 'Name' });
+  const save = page.getByRole('button', { name: 'Save' });
+  let refused = false;
+  await page.route(`**${ME}`, (route) => {
+    if (refused || route.request().method() !== 'PATCH') {
+      return route.fallback();
+    }
+    refused = true;
+    return route.fulfill(REFUSED_TOKEN);
+  });
+  await page.route(TOKEN_SOURCE, (route) => route.fulfill(UNAVAILABLE), { times: 1 });
+  await name.fill('First');
+  await save.click();
+  await expect(save).toBeEnabled();
+  server.change({ displayName: 'First' });
+
+  await name.fill('Draft');
+  await save.click();
+
+  await expect(page.getByText('Changed in another window.')).toBeVisible();
+  await expect(name).toHaveValue('Draft');
+  expect(server.signedIn?.displayName).toBe('First');
+});
+
 test('the check before a change does not bring back a name replaced since', async ({ page }) => {
   const server = new OneUser(anna);
   holdTheNextQuestion.answerNow = () => server.signedIn;

@@ -25,6 +25,7 @@ import {
   type ActionKey,
   ActionTakenBack,
   answered,
+  backToWaiting,
   endTheLink,
   failTheLink,
   goingOut,
@@ -111,7 +112,9 @@ export function isAskedOnAFormOpenedAgain(context: MutationFunctionContext): boo
 }
 
 // What an action gives each of its requests: whose it is and the check before each change is sent.
-export type Owner = Required<Pick<Asked, 'owner' | 'beforeSending' | 'onAccepted'>>;
+export type Owner = Required<
+  Pick<Asked, 'owner' | 'beforeSending' | 'onRefusedToken' | 'onAccepted'>
+>;
 
 type Run<TData, TVariables> = (
   variables: TVariables,
@@ -222,8 +225,6 @@ export function owned<TData, TVariables = void>(
       // Until the request goes, the lifts are counted from the start: the last count is the one of the sending.
       let liftedAtTheSending = timesLifted(once.action);
       const beforeSending = async () => {
-        // Asked for a second time only when the server has refused the first request itself.
-        sent = false;
         const now = await sameUserAsBefore(
           context.client,
           saved !== undefined && hasMissedAChange(),
@@ -239,6 +240,10 @@ export function owned<TData, TVariables = void>(
         sent = true;
         liftedAtTheSending = timesLifted(once.action);
       };
+      const onRefusedToken = () => {
+        sent = false;
+        backToWaiting(once.action, once.number);
+      };
       const onAccepted = () => {
         noteAnActionDone(nameOf(once.action));
         // Only for the actions that may still hold another one back: nobody asks about the others.
@@ -248,11 +253,16 @@ export function owned<TData, TVariables = void>(
       };
       let result: TData;
       try {
-        result = await run(variables, { owner, beforeSending, onAccepted }, context.client, {
-          end: (signedIn) => endTheLink(once.action, once.number, signedIn),
-          fail: (failure) =>
-            failTheLink(once.action, once.number, asToldHere(context.client, failure)),
-        });
+        result = await run(
+          variables,
+          { owner, beforeSending, onRefusedToken, onAccepted },
+          context.client,
+          {
+            end: (signedIn) => endTheLink(once.action, once.number, signedIn),
+            fail: (failure) =>
+              failTheLink(once.action, once.number, asToldHere(context.client, failure)),
+          },
+        );
       } catch (caught) {
         const error = asToldHere(context.client, caught);
         // A refusal is the user's who sent it: after a change it is not shown to the user there is now.

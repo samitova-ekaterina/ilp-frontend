@@ -15,7 +15,9 @@ import {
   ofTheLink,
   useResultOfTheLink,
   isActionTakenBack,
+  isOnItsWay,
   takeBack,
+  useSentAlready,
 } from './actions';
 import {
   hasLeft,
@@ -1647,6 +1649,88 @@ it('asks who is signed in again before a second try after the token was refused,
   expect(error).toBeInstanceOf(modules.request.AnswerOfAnEarlierSession);
   expect(whoAmI).toBe(2);
   expect(tries).toBe(1);
+});
+
+// The server refuses the token of the first try, and the new token comes only when the test lets it.
+describe('an action whose token the server has refused', () => {
+  function theFirstTokenIsRefused() {
+    const answer = anAnswerHeldBack();
+    const token = anAnswerHeldBack();
+    let tries = 0;
+    server.use(
+      http.patch(PATH, async () => {
+        tries += 1;
+        if (tries > 1) {
+          return new HttpResponse(null, { status: 204 });
+        }
+        await answer.held();
+        return HttpResponse.json(problem(403, 'auth.csrf'), { status: 403 });
+      }),
+      http.get('/api/v1/languages', async () => {
+        await token.held();
+        document.cookie = 'XSRF-TOKEN=a-new-token; Path=/';
+        return HttpResponse.json([]);
+      }),
+    );
+    document.cookie = 'XSRF-TOKEN=refused; Path=/';
+    return { answer, token, tries: () => tries };
+  }
+
+  async function sentAndNotAnswered(refused: ReturnType<typeof theFirstTokenIsRefused>) {
+    const requests = newRequests();
+    const page = aPageWithAnAction(requests);
+    act(() => page.result.current.mutate());
+    await waitFor(() => expect(refused.answer.asked()).toBe(1));
+    return {
+      ...page,
+      ends: () =>
+        waitFor(() =>
+          expect(requests.getMutationCache().getAll()[0]?.state.status).not.toBe('pending'),
+        ),
+      error: () => requests.getMutationCache().getAll()[0]?.state.error,
+    };
+  }
+
+  it('waits again until it goes with the new one', async () => {
+    const refused = theFirstTokenIsRefused();
+    const { ends, error } = await sentAndNotAnswered(refused);
+    const { result } = renderHook(() => useSentAlready('sign-in'));
+    expect(result.current).toBe(true);
+
+    act(refused.answer.letItGo);
+    await waitFor(() => expect(refused.token.asked()).toBe(1));
+    expect(result.current).toBe(false);
+    expect(isOnItsWay('sign-in')).toBe(true);
+    refused.token.letItGo();
+
+    await ends();
+    expect(error()).toBeNull();
+    expect(refused.tries()).toBe(2);
+  });
+
+  it.each(['before the refusal', 'while the new token is asked for'])(
+    'is not sent again when its page was left %s',
+    async (when) => {
+      const refused = theFirstTokenIsRefused();
+      const { unmount, ends, error } = await sentAndNotAnswered(refused);
+
+      if (when === 'before the refusal') {
+        unmount();
+        refused.answer.letItGo();
+        await waitFor(() => expect(refused.token.asked()).toBe(1));
+      } else {
+        act(refused.answer.letItGo);
+        await waitFor(() => expect(refused.token.asked()).toBe(1));
+        unmount();
+      }
+      expect(isOnItsWay('sign-in')).toBe(false);
+      refused.token.letItGo();
+
+      await ends();
+      expect(error()).toBeInstanceOf(ActionTakenBack);
+      expect(refused.tries()).toBe(1);
+    },
+  );
 });
 
 it('keeps the pause of the action when the action fails without an answer of the server', async () => {

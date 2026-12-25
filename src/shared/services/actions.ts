@@ -38,6 +38,8 @@ type Action = {
   number: symbol;
   // Waiting for the network or the token; sent, and from then on not taken back; done or refused, kept for a link only.
   step: 'waiting' | 'sent' | 'done' | 'failed';
+  // Cancelled or left after it was sent: should the server refuse its token, it is not sent a second time.
+  givenUp: boolean;
   // What was chosen, shown by every place of the choice until the answer comes.
   value: unknown;
   // The refusal of a link, told also on its page opened anew without the value.
@@ -110,6 +112,7 @@ function put(key: ActionKey, value: unknown): symbol {
     session: currentSession(),
     number,
     step: 'waiting',
+    givenUp: false,
     value,
     failure: null,
     signedIn: null,
@@ -153,13 +156,23 @@ export function goingOut(key: ActionKey, number: symbol): void {
   change(key, { step: 'sent' });
 }
 
+// The server has refused the token of the request and carried nothing out: the action waits again, for a new token.
+export function backToWaiting(key: ActionKey, number: symbol): void {
+  if (actions.getState()[key]?.givenUp) {
+    holdBack(key, number);
+  } else {
+    changeTheSame(key, number, { step: 'waiting' });
+  }
+}
+
 // Cancel or leaving the page: an action not sent yet is taken back, one sent already waits for its answer.
 export function takeBack(key: ActionKey): boolean {
   const action = actions.getState()[key];
-  const waits = onItsWay(key, action) && action.step === 'waiting';
-  if (waits) {
-    actions.setState({ [key]: undefined });
+  if (!onItsWay(key, action)) {
+    return false;
   }
+  const waits = action.step === 'waiting';
+  actions.setState({ [key]: waits ? undefined : { ...action, givenUp: true } });
   return waits;
 }
 

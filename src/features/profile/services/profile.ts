@@ -182,9 +182,20 @@ async function expectingTheAddress(
     tellTheCorrection({ address, state });
   };
   let told = false;
+  const tellThatItIsNotOnItsWay = () => {
+    if (told) {
+      tell('failed');
+      told = false;
+    }
+  };
   try {
     await send({
       ...asked,
+      // Taken back while it waits for a new token, it must not end later over the same address sent anew.
+      onRefusedToken: () => {
+        tellThatItIsNotOnItsWay();
+        asked.onRefusedToken();
+      },
       beforeSending: async () => {
         await asked.beforeSending();
         if (canHearTheOtherTabs()) {
@@ -196,9 +207,7 @@ async function expectingTheAddress(
   } catch (error) {
     // Also when no answer tells whether it was accepted: that the address is still the own one is not certain.
     // A correction taken back before it was sent says nothing of the same address sent after it.
-    if (told) {
-      tell('failed');
-    }
+    tellThatItIsNotOnItsWay();
     throw error;
   }
   tell('accepted');

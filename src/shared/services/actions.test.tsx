@@ -9,6 +9,7 @@ import {
   ActionTakenBack,
   answered,
   askOnce,
+  backToWaiting,
   carryIntoTheNewSession,
   endTheLink,
   failTheLink,
@@ -16,6 +17,7 @@ import {
   goingOut,
   holdBack,
   isActionTakenBack,
+  isAskedFor,
   isOnItsWay,
   isTakenBack,
   linkOnItsWay,
@@ -481,4 +483,37 @@ it('is held back only as it was asked: the same action asked anew meanwhile goes
 
   holdBack('sign-out', numberOf('sign-out'));
   expect(isOnItsWay('sign-out')).toBe(false);
+});
+
+it('waits again after a refused token, and only the one asked last', () => {
+  askOnce('name');
+  const earlier = numberOf('name');
+  takeBack('name');
+  askOnce('name');
+  const number = numberOf('name');
+  goingOut('name', number);
+
+  backToWaiting('name', earlier);
+  expect(takeBack('name')).toBe(false);
+  expect(isOnItsWay('name')).toBe(true);
+
+  askOnce('time-zone');
+  goingOut('time-zone', numberOf('time-zone'));
+  backToWaiting('time-zone', numberOf('time-zone'));
+  expect(takeBack('time-zone')).toBe(true);
+});
+
+it('is over with a refused token when it was given up after it had gone', () => {
+  askOnce('name');
+  const number = numberOf('name');
+  goingOut('name', number);
+  takeBack('name');
+
+  backToWaiting('name', number);
+
+  expect(isOnItsWay('name')).toBe(false);
+  expect(isTakenBack('name', number)).toBe(true);
+  // An action never asked for has nothing to wait again.
+  backToWaiting('time-zone', number);
+  expect(isAskedFor('time-zone')).toBe(false);
 });

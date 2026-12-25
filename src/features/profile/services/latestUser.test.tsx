@@ -758,3 +758,53 @@ describe('a change left without an answer', () => {
     expect(page.state.sent).toEqual(['{"displayName":"Nina"}']);
   });
 });
+
+it.each([
+  [
+    'a name',
+    ({ name }, value) => name.mutateAsync({ displayName: value }),
+    'displayName',
+    'First',
+    'Draft',
+  ],
+  [
+    'a time zone',
+    ({ timeZone }, value) => timeZone.mutateAsync({ timeZone: value }),
+    'timeZone',
+    'Europe/Paris',
+    'Europe/London',
+  ],
+  [
+    'a language',
+    ({ language }, value) => language.mutateAsync({ interfaceLanguage: value }),
+    'interfaceLanguage',
+    'en',
+    'lt',
+  ],
+] satisfies [
+  string,
+  (
+    actions: Parameters<Parameters<ReturnType<typeof thePage>['press']>[0]>[0],
+    value: string,
+  ) => Promise<unknown>,
+  keyof MeResponse,
+  string,
+  string,
+][])(
+  '%s refused with its token is not taken for a saved one, though no new token comes',
+  async (_, change, field, refused, next) => {
+    silenceTheErrorLog();
+    const page = thePage(false);
+    page.state.refusals = [HttpResponse.json(problem(403, 'auth.csrf'), { status: 403 })];
+    server.use(
+      http.get('/api/v1/languages', () => new HttpResponse(null, { status: 503 }), { once: true }),
+    );
+    await act(() => page.press((actions) => change(actions, refused)));
+    page.state.saved = { ...unanswered, [field]: refused };
+
+    await act(() => page.press((actions) => change(actions, next)));
+
+    expect(page.state.sent).toEqual([JSON.stringify({ [field]: refused })]);
+    expect(page.shown()).toMatchObject({ [field]: refused });
+  },
+);

@@ -173,12 +173,11 @@ export const PAGES = [
 ] as const;
 
 // The real server gives the anti-forgery token with any answer; a changing request of a test needs it in the browser.
-export async function withTheToken(page: Page): Promise<void> {
-  await page
-    .context()
-    .addCookies([
-      { name: 'XSRF-TOKEN', value: 'token-of-the-prepared-server', url: 'http://localhost:4173' },
-    ]);
+export async function withTheToken(
+  page: Page,
+  value = 'token-of-the-prepared-server',
+): Promise<void> {
+  await page.context().addCookies([{ name: 'XSRF-TOKEN', value, url: 'http://localhost:4173' }]);
 }
 
 export async function comesBackToTheTab(page: Page): Promise<void> {

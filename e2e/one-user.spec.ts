@@ -1060,14 +1060,30 @@ for (const window of WINDOWS) {
   test.describe(`${window.name}, closed without the network`, () => {
     test.use({ user: window.user });
 
-    async function asksAndConfirms(page: Page, offline: boolean) {
+    async function asksAndConfirms(page: Page, offline: boolean, refusesTheToken = false) {
       await withTheToken(page);
       const answer = heldBack();
+      const token = heldBack();
       let sent = 0;
+      let refused = false;
+      let tokensAsked = 0;
       await page.route(window.api, async (route) => {
         sent += 1;
         await answer.done;
+        if (refusesTheToken && sent === 1) {
+          refused = true;
+          return route.fulfill({ status: 403, json: { code: 'auth.csrf', requestId: 'prepared' } });
+        }
         return route.fulfill({ status: 204 });
+      });
+      // The new token is asked for here, and so is the list of the languages, by the page under the question.
+      await page.route('**/api/v1/languages', async (route) => {
+        if (refused) {
+          tokensAsked += 1;
+          await token.done;
+          await withTheToken(page, 'a new token');
+        }
+        return route.fulfill({ json: [{ code: 'en', name: 'English' }] });
       });
       const links: LearningLinkResponse[] = [aLink(window.user)];
       await page.route('**/api/v1/learning-links', (route) => route.fulfill({ json: links }));
@@ -1083,7 +1099,12 @@ for (const window of WINDOWS) {
         await page.evaluate(() => globalThis.dispatchEvent(new Event('offline')));
       }
       await question.getByRole('button', { name: window.confirm, exact: true }).click();
-      return { question, answer, sent: () => sent };
+      return {
+        question,
+        answer,
+        sent: () => sent,
+        token: { letGo: token.letGo, asked: () => tokensAsked },
+      };
     }
 
     for (const how of ['Cancel', 'Esc'] as const) {
@@ -1103,6 +1124,20 @@ for (const window of WINDOWS) {
 
         await everythingHasGone(page);
         expect(sent()).toBe(0);
+      });
+
+      test(`is not asked for again with ${how} once its token is refused`, async ({ page }) => {
+        const { question, answer, sent, token } = await asksAndConfirms(page, false, true);
+        await expect.poll(sent).toBe(1);
+        answer.letGo();
+        await expect.poll(token.asked).toBeGreaterThan(0);
+
+        await close(page);
+        await expect(question).toBeHidden();
+        await untilUsed(page, '/api/v1/languages', token.letGo);
+
+        await everythingHasGone(page);
+        expect(sent()).toBe(1);
       });
 
       test(`is told with ${how} after it is sent`, async ({ page }) => {

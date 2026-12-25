@@ -426,6 +426,10 @@ class TheServer {
   heldToken: Held | null = null;
   heldProfile: Held | null = null;
   profileFails = 0;
+  // The first request is refused with its token, and the new one comes once it is let go.
+  newToken: Held | null = null;
+  tokenRefused = false;
+  askedAfterTheRefusal = 0;
   answer: Answer = { status: 204 };
 
   row: Row;
@@ -445,6 +449,11 @@ class TheServer {
       if (this.heldToken !== null) {
         await this.heldToken.done;
         await withTheToken(page);
+      }
+      if (this.tokenRefused) {
+        this.askedAfterTheRefusal += 1;
+        await this.newToken?.done;
+        await withTheToken(page, 'a new token');
       }
       return route.fulfill({
         json: [
@@ -482,6 +491,10 @@ class TheServer {
       }
       this.sent += 1;
       await this.held?.done;
+      if (this.newToken !== null && this.sent === 1) {
+        this.tokenRefused = true;
+        return route.fulfill({ status: 403, json: problem('auth.csrf') });
+      }
       this.groupLeft ||=
         this.answer.status < 300 && this.row.method === 'DELETE' && /groups/.test(this.row.api);
       if (this.answer.status < 300 && this.apply) {
@@ -652,6 +665,37 @@ for (const { name, row } of rows) {
         await everythingHasGone(page);
 
         await expect.poll(() => server.sent).toBe(row.notSentYet === 'goes' ? 1 : 0);
+      });
+    }
+
+    const goesAgain = row.notSentYet === 'goes' ? 'goes again' : 'does not go again';
+    for (const moment of [
+      'before its token is refused',
+      'while a new token is asked for',
+    ] as const) {
+      test(`left ${moment}: ${goesAgain}`, async ({ page }) => {
+        const refusal = heldBack();
+        server.held = refusal;
+        server.newToken = heldBack();
+        await start(page, server);
+        await expect.poll(() => server.sent).toBe(1);
+        // The page opened next may ask for the languages too, from where the token comes.
+        const theTokenIsRefused = async () => {
+          refusal.letGo();
+          await expect.poll(() => server.askedAfterTheRefusal).toBeGreaterThan(0);
+        };
+
+        if (moment === 'before its token is refused') {
+          await left(page, row);
+          await theTokenIsRefused();
+        } else {
+          await theTokenIsRefused();
+          await left(page, row);
+        }
+        await untilUsed(page, '/api/v1/languages', server.newToken.letGo);
+        await everythingHasGone(page);
+
+        await expect.poll(() => server.sent).toBe(row.notSentYet === 'goes' ? 2 : 1);
       });
     }
 

@@ -729,6 +729,53 @@ describe('the own address corrected here', () => {
     other.close();
   });
 
+  it('taken back after a refused token takes nothing back from the same address sent anew', async () => {
+    const token = anAnswerHeldBack();
+    const answer = anAnswerHeldBack();
+    let tries = 0;
+    document.cookie = 'XSRF-TOKEN=refused; Path=/';
+    server.use(
+      http.get('/api/v1/languages', async () => {
+        await token.held();
+        document.cookie = 'XSRF-TOKEN=a-token; Path=/';
+        return HttpResponse.json([]);
+      }),
+      http.put('/api/v1/users/me/email', async () => {
+        tries += 1;
+        if (tries === 1) {
+          return HttpResponse.json(problem(403, 'auth.csrf'), { status: 403 });
+        }
+        await answer.held();
+        return new HttpResponse(null, { status: 204 });
+      }),
+      http.get(ME_PATH, () => HttpResponse.json(corrected)),
+    );
+    const { other, start, session, requests } = theCorrection();
+    const first = start();
+    await waitFor(() => expect(token.asked()).toBe(1));
+    act(() => takeBack('email'));
+    const second = start();
+    await waitFor(() => expect(answer.asked()).toBe(1));
+
+    token.letItGo();
+    await act(() => first);
+    await act(() => askWhoAmIAnew(requests));
+
+    expect(currentSession()).toBe(session);
+    answer.letItGo();
+    await act(() => second);
+    await waitFor(() =>
+      expect(other.heard).toEqual([
+        { address: NEW, state: 'sent' },
+        { address: NEW, state: 'failed' },
+        { address: NEW, state: 'sent' },
+        { done: 'email', pressedAt: expect.any(Number) as number },
+        { address: NEW, state: 'accepted' },
+      ]),
+    );
+    other.close();
+  });
+
   it('is expected only once accepted in a tab that cannot hear the other tabs', async () => {
     const hearing = vi.spyOn(otherTabs, 'canHearTheOtherTabs').mockReturnValue(false);
     silenceTheErrorLog();
