@@ -162,8 +162,9 @@ function aQuestionOfAChange(): number {
 // away: after it a pause is of the new address, or of a still newer one the screen shows already.
 export function forgetThePauseOfTheAddressBefore(client: QueryClient, corrected: string): void {
   const inTheOrderSent = [...expected.keys()];
-  const shown = client.getQueryData<MeResponse | null>(ME_KEY)?.email ?? '';
-  if (inTheOrderSent.indexOf(shown) < inTheOrderSent.indexOf(asKept(corrected))) {
+  const placeOf = (address?: string) => inTheOrderSent.findIndex((sent) => sent === address);
+  const shown = client.getQueryData<MeResponse | null>(ME_KEY)?.email;
+  if (placeOf(shown) < placeOf(asKept(corrected))) {
     forgetThePauseOf('confirmation-letter');
   }
 }
@@ -286,61 +287,36 @@ export function showAndTellTheChange(client: QueryClient): Promise<MeResponse | 
   return showTheChange(client);
 }
 
-// Whether a reading was asked after every change known of: one told and not asked about yet counts too.
-function isOfTheLastChange(number: number): boolean {
-  return number >= askedOfAChange && (missed === null || number > missed.after);
+// Whether nothing newer is known than this reading tells: no later one has been shown, and no change has been asked
+// about or told since it was asked.
+function isTheLatest(number: number): boolean {
+  return (
+    number >= answered && number >= askedOfAChange && (missed === null || number > missed.after)
+  );
 }
 
-// The user as read for a comparison, with the number of the question that has told it.
-export type Reading = { user: MeResponse | null | undefined; number: number };
-
-// The user known without a question.
-export function theUserShown(client: QueryClient): Reading {
-  return { user: client.getQueryData<MeResponse | null>(ME_KEY), number: answered };
-}
-
-// The user as the server has them now, read only to be compared. What a later question has told counts more, also when
-// this one has failed. A change made since, whose answer is still on its way, is not outrun by what was read before it:
-// the user is read once more.
-export async function theUserRightNow(client: QueryClient): Promise<Reading> {
+// The user as the server has them now, read right before a change is sent and shown as any other answer; one still on
+// its way was asked before it and is not waited for. What is read or fails while something newer has become known is
+// not used: the user is read once more. Another user is not shown here: the change is not theirs.
+export async function theUserRightNow(client: QueryClient, known: MeResponse): Promise<MeResponse> {
   for (;;) {
     asked += 1;
     const mine = asked;
-    const read = await request<MeResponse>('/api/v1/users/me').then(
-      (user) => ({ user }),
-      (error: unknown) => ({ error }),
-    );
-    if ('error' in read && isAnswerOfAnEarlierSession(read.error)) {
-      throw read.error;
-    }
-    if (answered > mine && isOfTheLastChange(answered)) {
-      return theUserShown(client);
-    }
-    if (isOfTheLastChange(mine)) {
-      if ('error' in read) {
-        throw read.error;
+    try {
+      const user = await request<MeResponse>('/api/v1/users/me');
+      if (isTheLatest(mine)) {
+        if (isTheSameUser(known, user)) {
+          void client.cancelQueries({ queryKey: ME_KEY });
+          takeTheLastAnswer(client, user, mine);
+          client.setQueryData(ME_KEY, user);
+        }
+        return user;
       }
-      return { ...read, number: mine };
+    } catch (error) {
+      if (isAnswerOfAnEarlierSession(error) || isTheLatest(mine)) {
+        throw error;
+      }
     }
-  }
-}
-
-// What a check has read is shown only when it is the latest there is: an answer still on its way was asked before it
-// then, and is not waited for.
-export function showWhatTheCheckHasFound(client: QueryClient, { user, number }: Reading): void {
-  if (!user || number <= answered || !isOfTheLastChange(number)) {
-    return;
-  }
-  void client.cancelQueries({ queryKey: ME_KEY });
-  takeTheLastAnswer(client, user, number);
-  client.setQueryData(ME_KEY, user);
-}
-
-// The screen is left as it is by a check that finds nothing against its action, unless a question has no answer yet or
-// has failed: the check has the newer one, and the late answer, or one that names nobody, does not count any more.
-export function answerTheQuestionLeftOpen(client: QueryClient, read: Reading): void {
-  if (answered < askedOfAChange) {
-    showWhatTheCheckHasFound(client, read);
   }
 }
 
@@ -356,7 +332,8 @@ async function askQuietly(
   const session = currentSession();
   try {
     const me = await request<MeResponse>('/api/v1/users/me');
-    // A later answer, asked after a change made meanwhile, is newer: this one only tells the result of the link.
+    // A later answer, asked after a change made meanwhile, is newer, also while it is on its way or when it has failed:
+    // this one only tells the result of the link. An own change is on the screen before its question is answered.
     if (askedOfAChange === mine && answered < mine) {
       takeTheLastAnswer(client, me, mine);
       client.setQueryData(ME_KEY, me);

@@ -7,15 +7,11 @@ import { useEffect, useEffectEvent } from 'react';
 import type { createBrowserRouter } from 'react-router';
 import type { MeResponse } from '../models/api';
 import {
-  answerTheQuestionLeftOpen,
   hasMissedAChange,
   isTheEndOfTheSession,
   isTheSameUser,
   ME_KEY,
-  showWhatTheCheckHasFound,
-  type Reading,
   theUserRightNow,
-  theUserShown,
 } from './me';
 import {
   type ActionKey,
@@ -83,12 +79,13 @@ function doneSince(before: readonly number[], names: readonly OnceAtATime[]): nu
   return names.flatMap((name, place) => (done.get(name) ?? []).slice(before[place]));
 }
 
-// The tries of an action left without an answer in a session, until one is accepted: the server may have saved each.
+// What the user may have been left with by the tries of an action without an answer in a session, until one is
+// accepted: the data as they were, and what the server would have made of each try.
 const leftUnanswered = new Map<string, { session: symbol; changes: Partial<MeResponse>[] }>();
 
 function changesLeftUnanswered(name: string, session: symbol): Partial<MeResponse>[] {
   const left = leftUnanswered.get(name);
-  return left?.session === session ? left.changes : [];
+  return left?.session === session ? left.changes : [{}];
 }
 
 function mayBeSavedAlready(error: unknown): boolean {
@@ -180,17 +177,19 @@ function asToldHere(client: QueryClient, error: unknown): unknown {
 }
 
 // A tab that cannot hear of a change asks who is signed in before each change it sends for the user it knows.
-async function sameUserAsBefore(client: QueryClient, asksAnyway: boolean): Promise<Reading> {
-  const shown = theUserShown(client);
-  if ((canHearTheOtherTabs() && !asksAnyway) || !shown.user) {
-    return shown;
+async function sameUserAsBefore(
+  client: QueryClient,
+  asksAnyway: boolean,
+): Promise<MeResponse | null | undefined> {
+  const known = knownUser(client);
+  if ((canHearTheOtherTabs() && !asksAnyway) || !known) {
+    return known;
   }
-  const now = await theUserRightNow(client);
-  if (now.user && !isTheSameUser(shown.user, now.user)) {
+  const now = await theUserRightNow(client, known);
+  if (!isTheSameUser(known, now)) {
     actOnAChangeOfTheUser();
     throw new AnswerOfAnEarlierSession();
   }
-  answerTheQuestionLeftOpen(client, now);
   return now;
 }
 
@@ -217,10 +216,10 @@ export function owned<TData, TVariables = void>(
       const key = typeof action === 'function' ? action(variables) : action;
       const known = knownUser(context.client);
       if (saved && known) {
-        const tries = changesLeftUnanswered(nameOf(key), currentSession());
+        const changes = changesLeftUnanswered(nameOf(key), currentSession());
         ownAtThePress.set(
           context,
-          [{}, ...tries].map((change) => saved({ ...known, ...change })),
+          changes.map((change) => saved({ ...known, ...change })),
         );
       }
       numbers.set(context, { action: key, number: numberOf(key) });
@@ -259,10 +258,9 @@ export function owned<TData, TVariables = void>(
           !isTheLastPress &&
           !takesBack?.(variables) &&
           saved &&
-          now.user &&
-          ownAtThePress.get(context)?.includes(saved(now.user)) === false
+          now &&
+          ownAtThePress.get(context)?.includes(saved(now)) === false
         ) {
-          showWhatTheCheckHasFound(context.client, now);
           throw outdated();
         }
         if (!isTheLastPress && doneMeanwhile.length > 0) {

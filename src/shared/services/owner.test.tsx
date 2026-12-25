@@ -1256,6 +1256,29 @@ it('leaves alone what waits for the network and is no action of a user', async (
   await waitFor(() => expect(other.result.current.data).toBe('sent'));
 });
 
+it('sends what was pressed before anything was known of the user', async () => {
+  const changes = theServerCountsTheChanges();
+  const requests = newRequests();
+  const { result } = renderHook(
+    () =>
+      useMutation(
+        owned((_: void, asked) => request<void>(PATH, { method: 'PATCH' }, asked), {
+          action: 'name',
+          saved: ({ displayName }) => displayName,
+        }),
+      ),
+    { wrapper: ({ children }) => withRequests(children, requests) },
+  );
+  onlineManager.setOnline(false);
+  act(() => result.current.mutate());
+  requests.setQueryData(ME_KEY, teacher);
+
+  act(() => onlineManager.setOnline(true));
+
+  await waitFor(() => expect(result.current.isSuccess).toBe(true));
+  expect(changes.count).toBe(1);
+});
+
 it('passes on the refusal with its pause as the server gave it', async () => {
   theServerCountsTheChanges();
   server.use(

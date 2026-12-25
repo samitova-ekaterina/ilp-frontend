@@ -13,6 +13,7 @@ import {
   takeTheChangeOfAnotherTab,
 } from '../../../shared/services/me';
 import * as otherTabs from '../../../shared/services/otherTabs';
+import { startAnotherSession } from '../../../shared/services/request';
 import { useGiveStatisticsConsent } from '../../../shared/services/statisticsConsent';
 import { newRequests, withRequests } from '../../../shared/testing/render';
 import { learner, ME_PATH, problem, server } from '../../../shared/testing/server';
@@ -37,6 +38,9 @@ function theServer() {
     sent: [] as string[],
     refusals: [] as HttpResponse<null>[],
     token: Promise.resolve(),
+    // The choice about the statistics is saved only after this, and "who am I" asked while `fails` is refused.
+    saving: Promise.resolve(),
+    fails: false,
   };
   function save(what: string, change: Partial<MeResponse>) {
     state.sent.push(what);
@@ -49,9 +53,12 @@ function theServer() {
   }
   server.use(
     http.get(ME_PATH, async () => {
-      const { saved } = state;
+      const { saved, fails } = state;
       if (state.holds) {
         await new Promise<void>((letItGo) => state.held.push(letItGo));
+      }
+      if (fails) {
+        return new HttpResponse(null, { status: 503 });
       }
       return saved
         ? HttpResponse.json(saved)
@@ -68,6 +75,7 @@ function theServer() {
     }),
     http.put('/api/v1/users/me/statistics-consent', async ({ request }) => {
       const { given } = (await request.json()) as { given: boolean };
+      await state.saving;
       return save(given ? 'yes' : 'no', {
         statisticsConsent: given,
         statisticsConsentQuestionPending: false,
@@ -79,11 +87,16 @@ function theServer() {
   return state;
 }
 
+function requestsWith(user: MeResponse) {
+  const requests = newRequests();
+  requests.setQueryData(ME_KEY, user);
+  return requests;
+}
+
 function thePage(channel: boolean) {
   vi.spyOn(otherTabs, 'canHearTheOtherTabs').mockReturnValue(channel);
   const state = theServer();
-  const requests = newRequests();
-  requests.setQueryData(ME_KEY, unanswered);
+  const requests = requestsWith(unanswered);
   const { result } = renderHook(
     () => ({
       letter: useSendConfirmationLetter(),
@@ -117,6 +130,18 @@ function thePage(channel: boolean) {
       await act(() => end);
     },
   };
+}
+
+// "Yes" to the statistics pressed, and not saved until it is accepted; the answers "who am I" are held from now on.
+async function yesOnItsWay({ state, press }: ReturnType<typeof thePage>) {
+  let accepted = () => {};
+  state.saving = new Promise((resolve) => {
+    accepted = resolve;
+  });
+  const yes = press(({ consent }) => consent.mutateAsync(true));
+  state.holds = true;
+  await act(() => new Promise((sent) => setTimeout(sent, 20)));
+  return { yes, accepted: () => accepted() };
 }
 
 beforeEach(() => {
@@ -207,10 +232,88 @@ describe('the check right before the sending', () => {
     await waitForHeld(2);
 
     await letGo(1, timeZone);
+    // What was read before is not used: the user is read once more.
+    state.holds = false;
     await letGo(0, name);
 
     expect(state.sent).toEqual([]);
     expect(shown()).toMatchObject({ displayName: 'Latest', timeZone: 'Europe/Riga' });
+  });
+
+  it('does not put its answer over an own change accepted after it was asked', async () => {
+    const page = thePage(true);
+    const { state, requests, shown, press, waitForHeld, letGo } = page;
+    const { yes, accepted } = await yesOnItsWay(page);
+    noteAChangeNotReadYet();
+    const timeZone = press((actions) => actions.timeZone.mutateAsync({ timeZone: 'Europe/Riga' }));
+    await waitForHeld(1);
+    accepted();
+    // The answer after the own change is still on its way.
+    await waitForHeld(2);
+    state.holds = false;
+    const seen = new Set<boolean | undefined>();
+    const stop = requests
+      .getQueryCache()
+      .subscribe(() => seen.add(shown()?.statisticsConsentQuestionPending));
+
+    await letGo(0, timeZone);
+    await letGo(1, yes);
+    stop();
+
+    expect([...seen]).toEqual([false]);
+    expect(state.sent).toEqual(['yes', '{"timeZone":"Europe/Riga"}']);
+    expect(shown()).toMatchObject({ statisticsConsent: true, timeZone: 'Europe/Riga' });
+  });
+
+  it('keeps the change back and tells the failure when the user cannot be read', async () => {
+    const { state, shown } = thePage(false);
+    server.use(http.get(ME_PATH, () => new HttpResponse(null, { status: 503 })));
+    const { result } = renderHook(() => useChangeProfile('name'), {
+      wrapper: ({ children }) => withRequests(children, requestsWith(unanswered)),
+    });
+
+    const failure = await act(() =>
+      result.current.mutateAsync({ displayName: 'Draft' }).catch((error: unknown) => error),
+    );
+
+    expect(failure).toMatchObject({ status: 503 });
+    expect(state.sent).toEqual([]);
+    expect(shown()).toEqual(unanswered);
+  });
+
+  it('is shown also when it finds nothing against the action', async () => {
+    const { state, shown, press } = thePage(false);
+    state.saved = { ...unanswered, displayName: 'Elsewhere' };
+    // Refused, so the user is not read anew after the action.
+    state.refusals.push(new HttpResponse(null, { status: 429 }));
+
+    await act(() => press((actions) => actions.timeZone.mutateAsync({ timeZone: 'Europe/Riga' })));
+
+    expect(state.sent).toEqual(['{"timeZone":"Europe/Riga"}']);
+    expect(shown()).toMatchObject({ displayName: 'Elsewhere', timeZone: unanswered.timeZone });
+  });
+
+  it('keeps the change back when it finds another user', async () => {
+    const { state, shown, press } = thePage(false);
+    state.saved = { ...unanswered, email: 'bob@example.com' };
+
+    await act(() => press((actions) => actions.name.mutateAsync({ displayName: 'Draft' })));
+
+    expect(state.sent).toEqual([]);
+    expect(shown()).toEqual(unanswered);
+  });
+
+  it('asks nothing more once another user has signed in', async () => {
+    const { state, press, waitForHeld, letGo } = thePage(false);
+    state.holds = true;
+    const name = press((actions) => actions.name.mutateAsync({ displayName: 'Draft' }));
+    await waitForHeld(1);
+    startAnotherSession();
+
+    await letGo(0, name);
+
+    expect(state.held).toHaveLength(1);
+    expect(state.sent).toEqual([]);
   });
 
   it('goes by the later answer when its own names nobody', async () => {
@@ -324,6 +427,32 @@ describe('a question asked beside the screen after a change told by another tab'
     expect(shown()).toMatchObject({ displayName: 'C' });
   });
 
+  it.each([
+    ['is still on its way', false],
+    ['has failed', true],
+  ])('does not go over an own change whose answer %s', async (_, fails) => {
+    const page = thePage(true);
+    const { state, shown, requests, waitForHeld, letGo } = page;
+    const { yes, accepted } = await yesOnItsWay(page);
+    const question = takeTheChangeOfAnotherTab(requests);
+    await waitForHeld(1);
+    state.fails = fails;
+    accepted();
+    await waitForHeld(2);
+    if (fails) {
+      await letGo(1, yes);
+    }
+
+    await letGo(0, question);
+
+    expect(shown()).toMatchObject({
+      statisticsConsent: true,
+      statisticsConsentQuestionPending: false,
+    });
+    expect(requests.getQueryState(ME_KEY)?.status).toBe(fails ? 'error' : 'success');
+    await letGo(1, yes);
+  });
+
   it('is shown also when a check has been asked after it', async () => {
     const { state, shown, letGo, question, action } = await aQuestionAndACheck(
       { ...unanswered, displayName: 'B' },
@@ -346,6 +475,16 @@ it('withdraws a question of the store still on its way when a later check is sho
   state.saved = { ...unanswered, displayName: 'B' };
   const question = askWhoAmIAnew(requests);
   await waitForHeld(1);
+  let another: AbortSignal | undefined;
+  void requests
+    .fetchQuery({
+      queryKey: ['another'],
+      queryFn: ({ signal }) => {
+        another = signal;
+        return new Promise(() => {});
+      },
+    })
+    .catch(() => {});
   state.saved = { ...unanswered, displayName: 'C' };
   const name = press((actions) => actions.name.mutateAsync({ displayName: 'Draft' }));
   await waitForHeld(2);
@@ -355,6 +494,7 @@ it('withdraws a question of the store still on its way when a later check is sho
 
   await expect(question).resolves.toMatchObject({ displayName: 'C' });
   expect(shown()).toMatchObject({ displayName: 'C' });
+  expect(another?.aborted).toBe(false);
 });
 
 it('reads the user once more for a change told while the check was on its way and not asked about', async () => {
