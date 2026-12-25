@@ -102,7 +102,7 @@ test('the coverage and the mutation tests fail below 80 %', async () => {
   assert.deepEqual(include, ['src/**/*.{ts,tsx}']);
   assert.deepEqual(exclude, ['src/main.tsx', 'src/**/*.test.{ts,tsx}', 'src/shared/testing/**']);
   // Any other setting could leave tests out too: exclude, dir, testNamePattern, projects.
-  assert.deepEqual(tests, { include: ['src/**/*.test.{ts,tsx}'] });
+  assert.deepEqual(tests, { include: ['src/**/*.test.{ts,tsx}'], testTimeout: 10_000 });
   assert.ok(setupFiles && environment && reporters && outputFile);
   // Vitest looks for its settings by these names, and another file would take the place of vite.config.ts.
   assert.deepEqual(

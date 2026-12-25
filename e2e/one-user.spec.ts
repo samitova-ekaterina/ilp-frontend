@@ -1,7 +1,15 @@
 import type { Page } from '@playwright/test';
 import type { LearningLinkResponse, MeResponse } from '../src/shared/models/api/index.ts';
 import { countTheMessages, everythingHasGone, untilUsed } from './answers.ts';
-import { expect, GUEST, learner, teacherAndLearner, test, withTheToken } from './app.ts';
+import {
+  comesBackToTheTab,
+  expect,
+  GUEST,
+  learner,
+  teacherAndLearner,
+  test,
+  withTheToken,
+} from './app.ts';
 import { aLink, anna, bob, heldBack, Server, signIn } from './twoUsers.ts';
 
 const QUESTION = 'Count how you use ILP?';
@@ -57,18 +65,6 @@ async function anotherTab(page: Page, server: OneUser): Promise<Page> {
   const other = await page.context().newPage();
   await server.serve(other);
   return other;
-}
-
-async function comesBackToTheTab(page: Page): Promise<void> {
-  for (const state of ['hidden', 'visible']) {
-    await page.evaluate((visibility) => {
-      Object.defineProperty(document, 'visibilityState', {
-        configurable: true,
-        get: () => visibility,
-      });
-      document.dispatchEvent(new Event('visibilitychange'));
-    }, state);
-  }
 }
 
 const WAYS = ['the channel', 'the storage of the browser'] as const;

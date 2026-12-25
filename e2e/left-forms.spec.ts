@@ -1,7 +1,15 @@
 import type { Page } from '@playwright/test';
 import type { MeResponse } from '../src/shared/models/api/index.ts';
 import { everythingHasGone } from './answers.ts';
-import { expect, GUEST, learner, openWithHistory, test, withTheToken } from './app.ts';
+import {
+  comesBackToTheTab,
+  expect,
+  GUEST,
+  learner,
+  openWithHistory,
+  test,
+  withTheToken,
+} from './app.ts';
 import { aLink, anna, heldBack, Server, signIn } from './twoUsers.ts';
 
 const PASSWORD = 'a password of the test';
@@ -502,6 +510,74 @@ test.describe('a page left before its own answer', () => {
     profile.letGo();
 
     await expect(heading(page, 'Profile')).toBeVisible();
+  });
+
+  for (const when of ['before the page was opened', 'while its form was open']) {
+    test(`the form of an e-mail confirmed ${when} is not seen on the way to another page`, async ({
+      page,
+    }) => {
+      const server = new Server();
+      const formWasOpen = when === 'while its form was open';
+      server.signedIn = formWasOpen ? unconfirmed : anna;
+      await server.serve(page);
+      const profile = await heldPage(page, 'ProfilePage');
+      const today = await heldPage(page, 'DailyQueuePage');
+      await page.goto('/profile/email');
+      if (formWasOpen) {
+        await expect(page.getByLabel('New e-mail')).toBeVisible();
+        server.signedIn = anna;
+        await comesBackToTheTab(page);
+      }
+      await expect.poll(profile.asked).toBe(true);
+      await expect(page.getByLabel('New e-mail')).toHaveCount(0);
+      // The form came a moment after the press, so every drawing until the next page is watched, not one moment.
+      await page.evaluate(() => {
+        Object.assign(window, { formSeen: false });
+        new MutationObserver(() => {
+          if (document.querySelector('main input[type=email]') !== null) {
+            Object.assign(window, { formSeen: true });
+          }
+        }).observe(document.body, { subtree: true, childList: true });
+      });
+
+      await inTheMenu(page, 'Today').click();
+      await expect.poll(today.asked).toBe(true);
+      await page.evaluate(
+        () =>
+          new Promise((drawn) =>
+            requestAnimationFrame(() => requestAnimationFrame(() => setTimeout(drawn, 100))),
+          ),
+      );
+      today.letGo();
+
+      await expect(heading(page, 'Today')).toBeVisible();
+      expect(await page.evaluate(() => (window as unknown as { formSeen: boolean }).formSeen)).toBe(
+        false,
+      );
+      profile.letGo();
+    });
+  }
+
+  test('the form of an e-mail confirmed on the way to another page stays until that page opens', async ({
+    page,
+  }) => {
+    const server = new Server();
+    server.signedIn = unconfirmed;
+    await server.serve(page);
+    const today = await heldPage(page, 'DailyQueuePage');
+    await page.goto('/profile/email');
+    await page.getByLabel('New e-mail').fill('new@example.com');
+    await inTheMenu(page, 'Today').click();
+    await expect.poll(today.asked).toBe(true);
+
+    server.signedIn = anna;
+    await comesBackToTheTab(page);
+
+    await expect(page.getByRole('button', { name: 'Send again' })).toHaveCount(0);
+    await everythingHasGone(page, /DailyQueuePage/);
+    await expect(page.getByLabel('New e-mail')).toHaveValue('new@example.com');
+    today.letGo();
+    await expect(heading(page, 'Today')).toBeVisible();
   });
 
   for (const way of ['Back and Forward', 'Back twice', 'Skip to content']) {

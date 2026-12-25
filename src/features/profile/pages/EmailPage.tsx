@@ -1,5 +1,5 @@
 import { zodResolver } from '@hookform/resolvers/zod';
-import { useId } from 'react';
+import { useId, useState } from 'react';
 import { useForm } from 'react-hook-form';
 import { useTranslation } from 'react-i18next';
 import { useLocation, useNavigation } from 'react-router';
@@ -136,9 +136,15 @@ export default function EmailPage() {
   const next = chosenAddress() ?? pathname;
   // The way back to the profile is the one this page takes itself.
   const leaving = !isTheSameAddress(next, pathname) && !isThePage(next, PROFILE_PATH);
-  return me.data?.emailConfirmed === true && !leaving ? (
-    <LeadTo to={PROFILE_PATH} />
-  ) : (
-    <EmailForm />
-  );
+  const confirmed = me.data?.emailConfirmed === true;
+  // A form already open stays until the chosen page opens; one that is not on the screen does not come for that moment.
+  const [formOpen, setFormOpen] = useState(false);
+  const formStays = !confirmed || (leaving && formOpen);
+  if (formOpen !== formStays) {
+    setFormOpen(formStays);
+  }
+  if (formStays) {
+    return <EmailForm />;
+  }
+  return leaving ? null : <LeadTo to={PROFILE_PATH} />;
 }
