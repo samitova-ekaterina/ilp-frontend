@@ -932,7 +932,8 @@ describe('a try left without an answer', () => {
         useMutation(
           owned((body: string, asked) => request<void>(PATH, { method: 'PATCH', body }, asked), {
             action: 'name',
-            saved: ({ displayName }) => String(displayName),
+            saved: ({ displayName }) => displayName,
+            makes: (displayName) => ({ displayName }),
           }),
         ),
       { wrapper: ({ children }) => withRequests(children, requests) },
@@ -943,7 +944,7 @@ describe('a try left without an answer', () => {
     const saveElsewhere = (name: string) => {
       saved = name;
     };
-    return { sent, again, saveElsewhere };
+    return { sent, again, saveElsewhere, requests };
   }
 
   beforeEach(() => {
@@ -959,6 +960,30 @@ describe('a try left without an answer', () => {
     await again('Third');
 
     expect(sent).toEqual(['Second', 'Third']);
+  });
+
+  it.each([
+    ['lost', () => HttpResponse.error()],
+    ['a failure of the server', () => new HttpResponse(null, { status: 503 })],
+  ])('(%s): a later choice of another tab is still seen', async (_, answer) => {
+    const { sent, again, saveElsewhere, requests } = await pressedAgainAfter(answer);
+    saveElsewhere('Later');
+
+    expect(await again('Third')).toBeInstanceOf(ActionTakenBack);
+
+    expect(sent).toEqual(['Second']);
+    expect(requests.getQueryData(ME_KEY)).toMatchObject({ displayName: 'Later' });
+  });
+
+  it('is one of several: the server may have saved any of them, and nothing else', async () => {
+    const { sent, again, saveElsewhere } = await pressedAgainAfter(
+      () => HttpResponse.error(),
+      () => HttpResponse.error(),
+    );
+    await again('Third');
+    saveElsewhere('Second');
+    await again('Fourth');
+    expect(sent).toEqual(['Second', 'Third', 'Fourth']);
   });
 
   it('is forgotten with the next answer: a change of another tab is seen again', async () => {

@@ -983,3 +983,47 @@ it.each([
 
   expect(result.current.letter.waiting).toBe(waiting);
 });
+
+// The answer to the first try is lost, and the tab hears nothing of the others: only the data tell whose choice they are.
+describe.each([
+  ['name', { displayName: '  Nina ' }, { displayName: 'Nina' }, { displayName: 'Later' }],
+  ['name', { displayName: 'Draft' }, { displayName: 'Draft' }, { displayName: 'null' }],
+  ['time-zone', { timeZone: 'Europe/Riga' }, { timeZone: 'Europe/Riga' }, { timeZone: 'UTC' }],
+  [
+    'language',
+    { interfaceLanguage: 'ru' },
+    { interfaceLanguage: 'ru' },
+    { interfaceLanguage: 'lt' },
+  ],
+] as const)('a change of the %s to %o whose answer was lost', (action, change, own, others) => {
+  async function pressedAgainWhen(saved: Partial<MeResponse>) {
+    vi.spyOn(otherTabs, 'canHearTheOtherTabs').mockReturnValue(false);
+    let sent = 0;
+    server.use(
+      http.get(ME_PATH, () => HttpResponse.json({ ...learner, ...(sent > 0 && saved) })),
+      http.patch(ME_PATH, () => {
+        sent += 1;
+        return sent === 1 ? HttpResponse.error() : new HttpResponse(null, { status: 204 });
+      }),
+    );
+    const requests = newRequests();
+    requests.setQueryData(['me'], learner);
+    const { result } = renderHook(() => useChangeProfile(action), {
+      wrapper: ({ children }) => withRequests(children, requests),
+    });
+    await act(() => result.current.mutateAsync(change).catch(() => undefined));
+    const again = await act(() => result.current.mutateAsync(change).catch((e: unknown) => e));
+    return { sent, again };
+  }
+
+  it('goes again when the server has kept it', async () => {
+    expect(await pressedAgainWhen(own)).toEqual({ sent: 2, again: undefined });
+  });
+
+  it('does not go over a later choice of another tab', async () => {
+    const { sent, again } = await pressedAgainWhen(others);
+
+    expect(again).toBeInstanceOf(ChangedElsewhere);
+    expect(sent).toBe(1);
+  });
+});

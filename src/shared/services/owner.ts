@@ -6,7 +6,17 @@ import {
 import { useEffect, useEffectEvent } from 'react';
 import type { createBrowserRouter } from 'react-router';
 import type { MeResponse } from '../models/api';
-import { hasMissedAChange, isTheEndOfTheSession, isTheSameUser, ME_KEY } from './me';
+import {
+  answerTheQuestionLeftOpen,
+  hasMissedAChange,
+  isTheEndOfTheSession,
+  isTheSameUser,
+  ME_KEY,
+  showWhatTheCheckHasFound,
+  type Reading,
+  theUserRightNow,
+  theUserShown,
+} from './me';
 import {
   type ActionKey,
   ActionTakenBack,
@@ -29,7 +39,6 @@ import {
   currentSession,
   isApiError,
   NETWORK_FAILURE,
-  request,
   SERVER_ERROR,
 } from './request';
 import { openAddress, rememberTheAddresses } from './openAddress';
@@ -50,8 +59,9 @@ const owners = new WeakMap<MutationFunctionContext, symbol>();
 // An action asked for once at a time and its number, which its request checks right before it goes.
 const numbers = new WeakMap<MutationFunctionContext, { action: ActionKey; number: symbol }>();
 
-// What was saved when the user made the choice: a later choice saved in another tab is not undone by this one.
-const savedAtThePress = new WeakMap<MutationFunctionContext, unknown>();
+// What may be saved without any other tab: the data shown when the user made the choice, and what the own tries left
+// without an answer would have made of them. Anything else is a later choice of another tab, and is not undone.
+const ownAtThePress = new WeakMap<MutationFunctionContext, unknown[]>();
 
 // Each time an action has been done, here and in the other tabs: the moments its button was pressed. The saved data
 // alone do not tell of a value saved again unchanged or changed twice.
@@ -71,9 +81,13 @@ function doneSince(before: readonly number[], names: readonly OnceAtATime[]): nu
   return names.flatMap((name, place) => (done.get(name) ?? []).slice(before[place]));
 }
 
-// The session in which a try of an action was left without an answer, until one is accepted: the server may have saved
-// it, so the data that differ from the ones shown at the next press may be the user's own.
-const leftUnanswered = new Map<string, symbol>();
+// The tries of an action left without an answer in a session, until one is accepted: the server may have saved each.
+const leftUnanswered = new Map<string, { session: symbol; changes: Partial<MeResponse>[] }>();
+
+function changesLeftUnanswered(name: string, session: symbol): Partial<MeResponse>[] {
+  const left = leftUnanswered.get(name);
+  return left?.session === session ? left.changes : [];
+}
 
 function mayBeSavedAlready(error: unknown): boolean {
   return isApiError(error) && (error.status === NETWORK_FAILURE || error.status >= SERVER_ERROR);
@@ -138,7 +152,9 @@ type Settings<TVariables> = {
   // A result of the link or of a new session is shown also when the user has changed meanwhile.
   resultKeptAfterAChange?: boolean;
   // The saved data the action changes: when another tab has changed them since the press, the action is not sent.
-  saved?: (user: MeResponse) => string;
+  saved?: (user: MeResponse) => string | null;
+  // What the server makes of the user with this choice. Not named for a role or a letter: nothing is chosen in them.
+  makes?: (variables: TVariables) => Partial<MeResponse>;
   // The actions which, done in another tab since the press, make this one out of date also with the same data saved.
   outdatedBy?: readonly OnceAtATime[];
   // One choice made in two tabs: the press made last is the one that counts, whichever answer comes first.
@@ -162,19 +178,17 @@ function asToldHere(client: QueryClient, error: unknown): unknown {
 }
 
 // A tab that cannot hear of a change asks who is signed in before each change it sends for the user it knows.
-async function sameUserAsBefore(
-  client: QueryClient,
-  asksAnyway: boolean,
-): Promise<MeResponse | null | undefined> {
-  const known = knownUser(client);
-  if ((canHearTheOtherTabs() && !asksAnyway) || !known) {
-    return known;
+async function sameUserAsBefore(client: QueryClient, asksAnyway: boolean): Promise<Reading> {
+  const shown = theUserShown(client);
+  if ((canHearTheOtherTabs() && !asksAnyway) || !shown.user) {
+    return shown;
   }
-  const now = await request<MeResponse>('/api/v1/users/me');
-  if (!isTheSameUser(known, now)) {
+  const now = await theUserRightNow(client);
+  if (now.user && !isTheSameUser(shown.user, now.user)) {
     actOnAChangeOfTheUser();
     throw new AnswerOfAnEarlierSession();
   }
+  answerTheQuestionLeftOpen(client, now);
   return now;
 }
 
@@ -185,6 +199,7 @@ export function owned<TData, TVariables = void>(
     resultKeptAfterAChange = false,
     action,
     saved,
+    makes,
     outdatedBy = [],
     lastPressWins = false,
     takesBack,
@@ -199,11 +214,12 @@ export function owned<TData, TVariables = void>(
       pressedAt.set(context, Date.now());
       const key = typeof action === 'function' ? action(variables) : action;
       const known = knownUser(context.client);
-      // A role or a letter is sent with nothing chosen in it: its own lost try leaves nothing to take for another's.
-      const unsure =
-        variables !== undefined && leftUnanswered.get(nameOf(key)) === currentSession();
-      if (saved && known && !unsure) {
-        savedAtThePress.set(context, saved(known));
+      if (saved && known) {
+        const tries = changesLeftUnanswered(nameOf(key), currentSession());
+        ownAtThePress.set(
+          context,
+          [{}, ...tries].map((change) => saved({ ...known, ...change })),
+        );
       }
       numbers.set(context, { action: key, number: numberOf(key) });
       // Asked anew: what was told of the last asking is no news any more.
@@ -225,6 +241,8 @@ export function owned<TData, TVariables = void>(
       let liftedAtTheSending = timesLifted(once.action);
       const outdated = () => (toldWhenOutdated ? new ChangedElsewhere() : new ActionTakenBack());
       const beforeSending = async () => {
+        // Asked for a second time only when the server has refused the first request itself.
+        sent = false;
         const now = await sameUserAsBefore(
           context.client,
           saved !== undefined && hasMissedAChange(),
@@ -239,11 +257,10 @@ export function owned<TData, TVariables = void>(
           !isTheLastPress &&
           !takesBack?.(variables) &&
           saved &&
-          now &&
-          savedAtThePress.has(context) &&
-          savedAtThePress.get(context) !== saved(now)
+          now.user &&
+          ownAtThePress.get(context)?.includes(saved(now.user)) === false
         ) {
-          context.client.setQueryData(ME_KEY, now);
+          showWhatTheCheckHasFound(context.client, now);
           throw outdated();
         }
         if (!isTheLastPress && doneMeanwhile.length > 0) {
@@ -274,8 +291,12 @@ export function owned<TData, TVariables = void>(
         if (theUserHasChanged()) {
           throw new AnswerOfAnEarlierSession();
         }
-        if (sent && mayBeSavedAlready(error)) {
-          leftUnanswered.set(nameOf(once.action), owner);
+        // Of a choice that takes something back nothing is noted: found saved, it may be a later one of another tab,
+        // and the other choice goes over it only when the user has seen it.
+        if (sent && makes && !takesBack?.(variables) && mayBeSavedAlready(error)) {
+          const name = nameOf(once.action);
+          const changes = [...changesLeftUnanswered(name, owner), makes(variables)];
+          leftUnanswered.set(name, { session: owner, changes });
         }
         // Taken back while the token was asked for: a failure of the token is no news for a user who has left.
         if (!sent && isTakenBack(once.action, once.number)) {

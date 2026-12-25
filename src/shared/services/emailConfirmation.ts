@@ -1,5 +1,5 @@
 import { useMutation, useQueryClient } from '@tanstack/react-query';
-import { showAndTellTheChange } from './me';
+import { noteAChangeNotReadYet, showAndTellTheChange } from './me';
 import { owned } from './owner';
 import { askOnce, ofTheLink, useOnItsWay } from './actions';
 import { isApiError, request } from './request';
@@ -35,6 +35,7 @@ export function useConfirmEmail() {
           throw error;
         }
         record.end();
+        noteAChangeNotReadYet();
         await showAndTellTheChange(client);
       },
       { resultKeptAfterAChange: true, action: keyOf },

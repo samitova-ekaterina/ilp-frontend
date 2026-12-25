@@ -1191,29 +1191,52 @@ describe('the answer after a new password set by a link', () => {
     });
   });
 
-  it('tells that nobody is signed in when a later answer is on its way, and leaves the user to it', async () => {
-    const late = anAnswerHeldBack();
-    let asked = 0;
-    server.use(
-      http.get(ME_PATH, async () => {
-        asked += 1;
-        if (asked === 1) {
-          await late.held();
-          return HttpResponse.json(problem(401, 'auth.unauthenticated'), { status: 401 });
-        }
-        return HttpResponse.json(learner);
-      }),
-    );
-    const requests = newRequests();
-    requests.setQueryData(ME_KEY, learner);
-    const checked = askWhetherStillSignedIn(requests);
-    await waitFor(() => expect(late.asked()).toBe(1));
-    await askWhoAmIAnew(requests);
+  describe('naming nobody after a later question', () => {
+    async function anEarlierAnswerNamingNobody() {
+      const late = anAnswerHeldBack();
+      const later = anAnswerHeldBack();
+      let asked = 0;
+      server.use(
+        http.get(ME_PATH, async () => {
+          asked += 1;
+          if (asked === 1) {
+            await late.held();
+            return HttpResponse.json(problem(401, 'auth.unauthenticated'), { status: 401 });
+          }
+          await later.held();
+          return HttpResponse.json(learner);
+        }),
+      );
+      const requests = newRequests();
+      requests.setQueryData(ME_KEY, learner);
+      const checked = askWhetherStillSignedIn(requests);
+      await waitFor(() => expect(late.asked()).toBe(1));
+      const askedLater = askWhoAmIAnew(requests);
+      await waitFor(() => expect(later.asked()).toBe(1));
+      return { late, later, checked, askedLater, requests };
+    }
 
-    late.letItGo();
+    it('gives way to the user the later answer has named', async () => {
+      const { late, later, checked, askedLater, requests } = await anEarlierAnswerNamingNobody();
+      later.letItGo();
+      await askedLater;
 
-    await expect(checked).resolves.toBeNull();
-    expect(requests.getQueryData(ME_KEY)).toEqual(learner);
+      late.letItGo();
+
+      await expect(checked).resolves.toEqual(learner);
+      expect(requests.getQueryData(ME_KEY)).toEqual(learner);
+    });
+
+    it('knows nothing while the later answer is on its way', async () => {
+      const { late, later, checked, askedLater, requests } = await anEarlierAnswerNamingNobody();
+
+      late.letItGo();
+
+      await expect(checked).resolves.toBeUndefined();
+      later.letItGo();
+      await askedLater;
+      expect(requests.getQueryData(ME_KEY)).toEqual(learner);
+    });
   });
 
   it('does not take its own answer after a later check, also when a question was asked between the two', async () => {

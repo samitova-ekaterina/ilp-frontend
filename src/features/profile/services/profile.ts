@@ -29,6 +29,7 @@ import {
 import { forgetThePauseOf } from '../../../shared/services/shownRefusal';
 import { windowOf } from '../../../shared/services/toastHost';
 import { useToasts } from '../../../shared/services/toasts';
+import { displayNameAsKept } from './displayName';
 
 const NOT_FOUND = 404;
 const NOT_FOUND_CODE = 'common.not-found';
@@ -144,7 +145,12 @@ export function useChangeProfile(action: keyof typeof ROW_OF) {
       },
       {
         action,
-        saved: (user) => String(user[FIELD_OF[action]]),
+        // A user without a name yet is not one named "null".
+        saved: (user) => user[FIELD_OF[action]] ?? null,
+        makes: ({ displayName, ...change }) =>
+          displayName === undefined
+            ? change
+            : { ...change, displayName: displayNameAsKept(displayName) },
         outdatedBy: [action],
         toldWhenOutdated: true,
       },

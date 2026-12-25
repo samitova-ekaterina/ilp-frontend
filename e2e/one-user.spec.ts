@@ -10,62 +10,10 @@ import {
   test,
   withTheToken,
 } from './app.ts';
-import { aLink, anna, bob, heldBack, Server, signIn } from './twoUsers.ts';
+import { aLink, anna, anotherTab, bob, heldBack, OneUser, signIn } from './twoUsers.ts';
 
 const QUESTION = 'Count how you use ILP?';
 const CONFIRMED = 'Your e-mail is confirmed.';
-
-// The changes of the own data beside those of the common server: what each of them leaves in the answer "who am I".
-class OneUser extends Server {
-  readonly sent: string[] = [];
-
-  constructor(user: MeResponse) {
-    super();
-    this.signedIn = user;
-  }
-
-  change(changed: Partial<MeResponse>): void {
-    this.signedIn = this.signedIn && { ...this.signedIn, ...changed };
-  }
-
-  override async serve(page: Page): Promise<void> {
-    await super.serve(page);
-    page.on('request', (request) => {
-      if (request.method() !== 'GET') {
-        this.sent.push(`${request.method()} ${new URL(request.url()).pathname}`);
-      }
-    });
-    await page.route('**/api/v1/users/me', (route) => {
-      if (route.request().method() !== 'PATCH') {
-        return route.fallback();
-      }
-      this.change(route.request().postDataJSON() as Partial<MeResponse>);
-      return route.fulfill({ status: 204 });
-    });
-    for (const [kind, role] of [
-      ['teaching', 'teacher'],
-      ['learning', 'learner'],
-    ] as const) {
-      await page.route(`**/api/v1/users/me/${kind}`, (route) => {
-        this.change({ roles: [...new Set([...(this.signedIn?.roles ?? []), role])] });
-        return route.fulfill({ status: 204 });
-      });
-    }
-    await page.route('**/api/v1/email-confirmations', (route) => {
-      const { value } = route.request().postDataJSON() as { value: string };
-      if (value === 'own') {
-        this.change({ emailConfirmed: true });
-      }
-      return route.fulfill({ status: 204 });
-    });
-  }
-}
-
-async function anotherTab(page: Page, server: OneUser): Promise<Page> {
-  const other = await page.context().newPage();
-  await server.serve(other);
-  return other;
-}
 
 const WAYS = ['the channel', 'the storage of the browser'] as const;
 

@@ -3,6 +3,12 @@ import { showAndTellTheChange, showAtOnce } from './me';
 import { owned } from './owner';
 import { request } from './request';
 
+// Any answer closes the question after 18.
+const answered = (given: boolean) => ({
+  statisticsConsent: given,
+  statisticsConsentQuestionPending: false,
+});
+
 // The answer "who am I" is asked again, so the switch of the profile and the question after 18 show the saved choice.
 export function useGiveStatisticsConsent() {
   return useMutation(
@@ -18,7 +24,7 @@ export function useGiveStatisticsConsent() {
           asked,
         );
         // The question after 18 is answered: it goes at once, also when "who am I" then fails.
-        showAtOnce(client, { statisticsConsent: given, statisticsConsentQuestionPending: false });
+        showAtOnce(client, answered(given));
         await showAndTellTheChange(client);
       },
       // The switch of the profile and the question after 18 are one choice: one answer is waited for by both.
@@ -30,6 +36,7 @@ export function useGiveStatisticsConsent() {
         takesBack: (given: boolean) => !given,
         saved: ({ statisticsConsent, statisticsConsentQuestionPending }) =>
           `${statisticsConsent} ${statisticsConsentQuestionPending}`,
+        makes: answered,
       },
     ),
   );

@@ -136,11 +136,21 @@ export function forgetTheUser(
   client.setQueryData(ME_KEY, null);
 }
 
-// Every answer "who am I" counts in the order it was asked: an answer asked earlier does not replace a later one.
+// Every reading of the user has a number, in the order it was asked, also one read only to be compared: what a later
+// one has told is newer, whichever answer comes first.
 let asked = 0;
 
-// The last question answered with a user: an earlier question of the same session that fails after it knows the answer.
+// The last question asked because the user may have changed: only its answer tells what there is after that change.
+let askedOfAChange = 0;
+
+// The question whose answer is on the screen.
 let answered = 0;
+
+function aQuestionOfAChange(): number {
+  asked += 1;
+  askedOfAChange = asked;
+  return asked;
+}
 
 // The answer names another user than the one shown: the tab forgets the user before, then shows the new one.
 function takeTheUser(client: QueryClient, me: MeResponse): void {
@@ -156,6 +166,17 @@ function takeTheUser(client: QueryClient, me: MeResponse): void {
   takeWhatTheDeviceRemembers();
 }
 
+// Someone has signed in: neither the end of the earlier session nor a result still unknown is news any more.
+function takeTheLastAnswer(client: QueryClient, me: MeResponse, mine: number): void {
+  mayHaveEnded = null;
+  if (missed !== null && mine > missed.after) {
+    missed = null;
+  }
+  takeTheUser(client, me);
+  answered = mine;
+  sayThatTheUserIsStillSignedIn();
+}
+
 type Question = Pick<QueryFunctionContext, 'client' | 'signal'>;
 
 // The session whose end is no news: a new password may have ended it, and the check after the password has failed.
@@ -168,18 +189,22 @@ function tellTheEndLeftOpen(): void {
   }
 }
 
-// The session in which another tab has changed the own data and no answer asked after that has come here yet.
-let missed: symbol | null = null;
+// The session in which the own data have changed, here or in another tab, and no answer asked after that has come yet.
+let missed: { session: symbol; after: number } | null = null;
 
 export function hasMissedAChange(): boolean {
-  return missed === currentSession();
+  return missed?.session === currentSession();
+}
+
+// A link of a letter may have confirmed the address of the user here, or of another account: the next answer tells.
+export function noteAChangeNotReadYet(): void {
+  missed = { session: currentSession(), after: asked };
 }
 
 // The answer "nobody has signed in" is a state of the application, not a failure of the request.
 // An answer no longer waited for, as one asked before a change, does nothing at all.
 export async function fetchMe({ client, signal }: Question): Promise<MeResponse | null> {
-  asked += 1;
-  const mine = asked;
+  const mine = aQuestionOfAChange();
   let me: MeResponse;
   try {
     me = await request<MeResponse>('/api/v1/users/me');
@@ -201,12 +226,7 @@ export async function fetchMe({ client, signal }: Question): Promise<MeResponse 
   if (signal.aborted) {
     return me;
   }
-  // Someone has signed in: neither the end of the earlier session nor a result still unknown is news any more.
-  mayHaveEnded = null;
-  missed = null;
-  takeTheUser(client, me);
-  answered = mine;
-  sayThatTheUserIsStillSignedIn();
+  takeTheLastAnswer(client, me, mine);
   forgetTheEndOfTheSession();
   rememberTheAcceptedAction(null);
   return me;
@@ -251,6 +271,64 @@ export function showAndTellTheChange(client: QueryClient): Promise<MeResponse | 
   return showTheChange(client);
 }
 
+// Whether a reading was asked after every change known of: one told and not asked about yet counts too.
+function isOfTheLastChange(number: number): boolean {
+  return number >= askedOfAChange && (missed === null || number > missed.after);
+}
+
+// The user as read for a comparison, with the number of the question that has told it.
+export type Reading = { user: MeResponse | null | undefined; number: number };
+
+// The user known without a question.
+export function theUserShown(client: QueryClient): Reading {
+  return { user: client.getQueryData<MeResponse | null>(ME_KEY), number: answered };
+}
+
+// The user as the server has them now, read only to be compared. What a later question has told counts more, also when
+// this one has failed. A change made since, whose answer is still on its way, is not outrun by what was read before it:
+// the user is read once more.
+export async function theUserRightNow(client: QueryClient): Promise<Reading> {
+  for (;;) {
+    asked += 1;
+    const mine = asked;
+    const read = await request<MeResponse>('/api/v1/users/me').then(
+      (user) => ({ user }),
+      (error: unknown) => ({ error }),
+    );
+    if ('error' in read && isAnswerOfAnEarlierSession(read.error)) {
+      throw read.error;
+    }
+    if (answered > mine && isOfTheLastChange(answered)) {
+      return theUserShown(client);
+    }
+    if (isOfTheLastChange(mine)) {
+      if ('error' in read) {
+        throw read.error;
+      }
+      return { ...read, number: mine };
+    }
+  }
+}
+
+// What a check has read is shown only when it is the latest there is: an answer still on its way was asked before it
+// then, and is not waited for.
+export function showWhatTheCheckHasFound(client: QueryClient, { user, number }: Reading): void {
+  if (!user || number <= answered || !isOfTheLastChange(number)) {
+    return;
+  }
+  void client.cancelQueries({ queryKey: ME_KEY });
+  takeTheLastAnswer(client, user, number);
+  client.setQueryData(ME_KEY, user);
+}
+
+// The screen is left as it is by a check that finds nothing against its action, unless a question has no answer yet or
+// has failed: the check has the newer one, and the late answer, or one that names nobody, does not count any more.
+export function answerTheQuestionLeftOpen(client: QueryClient, read: Reading): void {
+  if (answered < askedOfAChange) {
+    showWhatTheCheckHasFound(client, read);
+  }
+}
+
 type Quietly = { tellTheEnd: boolean; onFailure: () => void };
 
 // Asked beside what is on the screen: a failure leaves the user as known and does not take the place of the page.
@@ -259,35 +337,33 @@ async function askQuietly(
   { tellTheEnd, onFailure }: Quietly,
 ): Promise<MeResponse | null | undefined> {
   await client.cancelQueries({ queryKey: ME_KEY });
-  asked += 1;
-  const mine = asked;
+  const mine = aQuestionOfAChange();
   const session = currentSession();
   try {
     const me = await request<MeResponse>('/api/v1/users/me');
     // A later answer, asked after a change made meanwhile, is newer: this one only tells the result of the link.
-    if (asked === mine) {
-      mayHaveEnded = null;
-      missed = null;
-      takeTheUser(client, me);
-      answered = mine;
-      sayThatTheUserIsStillSignedIn();
+    if (askedOfAChange === mine && answered < mine) {
+      takeTheLastAnswer(client, me, mine);
       client.setQueryData(ME_KEY, me);
     }
     return me;
   } catch (error) {
+    // A later answer knows better, whatever the earlier question has come to: a failure, or nobody signed in.
+    if (answered > mine && session === currentSession()) {
+      return client.getQueryData<MeResponse>(ME_KEY);
+    }
+    // Asked before another question that is still on its way: only that one tells who is signed in.
+    if (askedOfAChange !== mine) {
+      return undefined;
+    }
     if (!isApiError(error) || error.status !== UNAUTHORIZED) {
-      if (asked === mine) {
-        onFailure();
-      }
-      const answeredSince = answered > mine && session === currentSession();
-      return answeredSince ? client.getQueryData<MeResponse>(ME_KEY) : undefined;
+      onFailure();
+      return undefined;
     }
-    if (asked === mine) {
-      tellTheEndLeftOpen();
-      forgetTheUser(client, {
-        tellThatTheSessionEnded: tellTheEnd && mayHaveEnded !== currentSession(),
-      });
-    }
+    tellTheEndLeftOpen();
+    forgetTheUser(client, {
+      tellThatTheSessionEnded: tellTheEnd && mayHaveEnded !== currentSession(),
+    });
     return null;
   }
 }
@@ -314,7 +390,7 @@ export async function takeTheChangeOfAnotherTab(client: QueryClient): Promise<vo
   if (known?.data === null) {
     return;
   }
-  missed = currentSession();
+  noteAChangeNotReadYet();
   if (waitsForItsOwn) {
     return;
   }
