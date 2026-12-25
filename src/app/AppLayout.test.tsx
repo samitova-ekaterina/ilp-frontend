@@ -8,6 +8,8 @@ import { expect, it, vi } from 'vitest';
 import { PageHeading } from '../shared/components/PageHeading';
 import type { MeResponse } from '../shared/models/api';
 import EmailConfirmationPage from '../features/auth/pages/EmailConfirmationPage';
+import { LETTER_PAGES } from '../features/auth/paths';
+import { takeTheLinksOfTheLetters } from '../shared/services/linkValue';
 import { askWhoAmIAnew, useMe } from '../shared/services/me';
 import { useChangeProfile } from '../features/profile/services/profile';
 import { ChangedElsewhere } from '../shared/services/refusals';
@@ -497,6 +499,7 @@ it('shows the result of a used link again after Try again, when "who am I" faile
   );
   // The result of a link is kept for the entry of the history of the browser it was opened in.
   window.history.replaceState(null, '', '/email-confirmation#a-value-from-the-letter');
+  takeTheLinksOfTheLetters(LETTER_PAGES);
   const router = createBrowserRouter([
     {
       path: '/',

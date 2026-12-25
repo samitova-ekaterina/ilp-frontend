@@ -1,89 +1,219 @@
-import { act, render, screen, waitFor } from '@testing-library/react';
-import { createMemoryRouter, RouterProvider } from 'react-router';
-import { describe, expect, it } from 'vitest';
-import { leadsToAnotherLink, useLetterLink } from './linkValue';
+import { act, cleanup, render, screen, waitFor } from '@testing-library/react';
+import { StrictMode, useLayoutEffect } from 'react';
+import { createBrowserRouter, RouterProvider } from 'react-router';
+import { afterEach, describe, expect, it } from 'vitest';
+import { openAnotherLetter } from '../testing/letter';
+import { askOnce, ofTheLink } from './actions';
+import { leadsToAnotherLink, takeTheLinksOfTheLetters, useLetterLink } from './linkValue';
 
 function ShowTheValue() {
   const { id, value } = useLetterLink();
   return (
-    <>
+    <main id="content">
       <p>{value ?? 'no value'}</p>
       <output>{id ?? 'no name'}</output>
-    </>
+    </main>
   );
 }
 
 const nameOfTheLink = () => screen.getByRole('status').textContent;
 
-function openAt(address: string) {
-  const router = createMemoryRouter([{ path: '/password-reset', Component: ShowTheValue }], {
-    initialEntries: [address],
-  });
-  render(<RouterProvider router={router} />);
+const theEntry = () => ({
+  address: window.location.pathname + window.location.search + window.location.hash,
+  state: (window.history.state as { usr?: unknown }).usr,
+});
+
+const routers: { dispose: () => void }[] = [];
+
+afterEach(() => {
+  cleanup();
+  routers.splice(0).forEach((router) => router.dispose());
+});
+
+// The tab as it starts at the address: the links are taken first, then the router is made.
+function theTabStartsAt(address: string, state: unknown = null) {
+  window.history.pushState(state, '', address);
+  takeTheLinksOfTheLetters([['password-reset', '/password-reset']]);
+  const router = createBrowserRouter([
+    { path: '/password-reset', Component: ShowTheValue },
+    { path: '/sign-in', Component: () => <h1>Sign in</h1> },
+  ]);
+  routers.push(router);
   return router;
 }
 
-it('reads the value of a link and takes it out of the address at once, keeping the rest', async () => {
-  const router = openAt('/password-reset?lang=en#value-from-a-letter');
+function openAt(address: string, state?: unknown) {
+  const router = theTabStartsAt(address, state);
+  render(
+    <StrictMode>
+      <RouterProvider router={router} />
+    </StrictMode>,
+  );
+  return router;
+}
 
-  expect(await screen.findByText('value-from-a-letter')).toBeVisible();
+// The browser goes through its history later than it is asked to.
+async function goes(steps: number, then: () => void) {
+  act(() => window.history.go(steps));
+  await waitFor(then);
+}
+
+it('takes the value out of the address before the page is drawn, and keeps the rest of the address', async () => {
+  const router = theTabStartsAt('/password-reset?lang=en#value-from-a-letter');
+
+  expect(theEntry().address).toBe('/password-reset?lang=en');
   expect(router.state.location.hash).toBe('');
-  expect(router.state.location.search).toBe('?lang=en');
-  expect(router.state.historyAction).toBe('REPLACE');
+  render(<RouterProvider router={router} />);
+  expect(await screen.findByText('value-from-a-letter')).toBeVisible();
+});
+
+it('takes it out also of an address the router reads as the one of the page', () => {
+  theTabStartsAt('/%70assword-Reset/#value-from-a-letter');
+
+  expect(theEntry().address).toBe('/%70assword-Reset/');
 });
 
 it('writes into the entry of the history only a name of the link', async () => {
-  const router = openAt('/password-reset#value-from-a-letter');
+  openAt('/password-reset#value-from-a-letter');
   await screen.findByText('value-from-a-letter');
 
-  await waitFor(() => expect(router.state.location.hash).toBe(''));
-
   expect(nameOfTheLink()).toMatch(/^[0-9a-z]+(-[0-9a-z]+){3}$/);
-  expect(router.state.location.state).toEqual({ letterLink: nameOfTheLink() });
-  // Written once: the entry with its name is not written again.
-  const { key } = router.state.location;
-  await act(() => new Promise((resolve) => setTimeout(resolve, 0)));
-  expect(router.state.location.key).toBe(key);
+  expect(theEntry().state).toEqual({ letterLink: nameOfTheLink() });
+  expect(JSON.stringify(window.history.state)).not.toContain('value-from-a-letter');
+});
+
+it('leaves the address of another page as it is', () => {
+  theTabStartsAt('/sign-in#something');
+
+  expect(theEntry()).toEqual({ address: '/sign-in#something', state: undefined });
 });
 
 it('goes back to an earlier link by its name, without its value, and forward to the later one', async () => {
-  const router = openAt('/password-reset#first');
+  openAt('/password-reset#first');
   await screen.findByText('first');
-  await waitFor(() => expect(router.state.location.hash).toBe(''));
   const first = nameOfTheLink();
-  await act(() => router.navigate('/password-reset#second'));
+  act(() => openAnotherLetter('/password-reset#second'));
   await screen.findByText('second');
-  await waitFor(() => expect(router.state.location.hash).toBe(''));
   const second = nameOfTheLink();
   expect(second).not.toBe(first);
 
-  await act(() => router.navigate(-1));
+  await goes(-1, () => expect(nameOfTheLink()).toBe(first));
+  expect(screen.getByText('no value')).toBeVisible();
 
-  expect(await screen.findByText('no value')).toBeVisible();
-  expect(nameOfTheLink()).toBe(first);
-  await act(() => router.navigate(1));
-  await waitFor(() => expect(nameOfTheLink()).toBe(second));
+  await goes(1, () => expect(nameOfTheLink()).toBe(second));
   expect(screen.getByText('no value')).toBeVisible();
 });
 
 it('takes the same link opened once more for the link already open', async () => {
-  const router = openAt('/password-reset#first');
+  openAt('/password-reset#first');
   await screen.findByText('first');
-  await waitFor(() => expect(router.state.location.hash).toBe(''));
   const name = nameOfTheLink();
 
-  await act(() => router.navigate('/password-reset#first'));
-  await waitFor(() => expect(router.state.location.hash).toBe(''));
+  act(() => openAnotherLetter('/password-reset#first'));
 
+  expect(theEntry()).toEqual({ address: '/password-reset', state: { letterLink: name } });
   expect(screen.getByText('first')).toBeVisible();
   expect(nameOfTheLink()).toBe(name);
-  expect(router.state.location.state).toEqual({ letterLink: name });
+});
+
+it('gives the same letter a new name once its page has been left', async () => {
+  const router = openAt('/password-reset#first');
+  await screen.findByText('first');
+  const name = nameOfTheLink();
+  await act(() => router.navigate('/sign-in'));
+
+  act(() => openAnotherLetter('/password-reset#first'));
+
+  expect(await screen.findByText('first')).toBeVisible();
+  expect(nameOfTheLink()).not.toBe(name);
+});
+
+it('brings the value back to the page of a link whose action is on its way when its letter is opened again', async () => {
+  const router = openAt('/password-reset#first');
+  await screen.findByText('first');
+  const name = nameOfTheLink();
+  askOnce(ofTheLink('password-reset', name), 'first');
+  await act(() => router.navigate('/sign-in'));
+  await goes(-1, () => expect(nameOfTheLink()).toBe(name));
+  expect(screen.getByText('no value')).toBeVisible();
+
+  act(() => openAnotherLetter('/password-reset#first'));
+
+  expect(await screen.findByText('first')).toBeVisible();
+  expect(nameOfTheLink()).toBe(name);
+});
+
+it('keeps the value until a page takes it, and gives it to one page only', async () => {
+  const router = theTabStartsAt('/password-reset#first');
+  // The page could not be shown: its texts, its code or the user were not loaded.
+  const { unmount } = render(<p>This page failed to open</p>);
+  expect(theEntry().address).toBe('/password-reset');
+  unmount();
+
+  const page = render(<RouterProvider router={router} />);
+  expect(await screen.findByText('first')).toBeVisible();
+  page.unmount();
+
+  render(<RouterProvider router={router} />);
+  expect(await screen.findByText('no value')).toBeVisible();
+});
+
+it('keeps one name for the same letter opened again before a page has taken it', async () => {
+  const router = theTabStartsAt('/password-reset#first');
+  const { state } = theEntry();
+
+  openAnotherLetter('/password-reset#first');
+
+  expect(theEntry()).toEqual({ address: '/password-reset', state });
+  render(<RouterProvider router={router} />);
+  expect(await screen.findByText('first')).toBeVisible();
+});
+
+it('gives the value to the page also when a place on it was chosen before it was drawn', async () => {
+  const router = theTabStartsAt('/password-reset#first');
+  const { state } = theEntry();
+  act(() => openAnotherLetter('/password-reset#content'));
+
+  render(<RouterProvider router={router} />);
+
+  expect(await screen.findByText('first')).toBeVisible();
+  await waitFor(() => expect(theEntry()).toEqual({ address: '/password-reset#content', state }));
+});
+
+it('does not give the value that waits for its page to an entry without a link', async () => {
+  const router = theTabStartsAt('/password-reset#first');
+  await act(() => router.navigate('/password-reset'));
+
+  render(<RouterProvider router={router} />);
+
+  expect(await screen.findByText('no value')).toBeVisible();
+  expect(nameOfTheLink()).toBe('no name');
+});
+
+it('takes a letter opened in the very moment the page of another one is drawn', async () => {
+  let opened = false;
+  // Drawn, and the page has not taken its own value over yet.
+  function InThisMoment() {
+    useLayoutEffect(() => {
+      if (!opened) {
+        opened = true;
+        openAnotherLetter('/password-reset#second');
+      }
+    }, []);
+    return <ShowTheValue />;
+  }
+  theTabStartsAt('/password-reset#first').dispose();
+  const router = createBrowserRouter([{ path: '/password-reset', Component: InThisMoment }]);
+  routers.push(router);
+
+  render(<RouterProvider router={router} />);
+
+  expect(await screen.findByText('second')).toBeVisible();
 });
 
 it('has neither value nor name in an entry opened without a link after one with it', async () => {
   const router = openAt('/password-reset#first');
   await screen.findByText('first');
-  await waitFor(() => expect(router.state.location.hash).toBe(''));
 
   await act(() => router.navigate('/password-reset'));
 
@@ -93,81 +223,51 @@ it('has neither value nor name in an entry opened without a link after one with 
 
 it.each([['a word'], [{ letterLink: 42 }], [null]])(
   'reads no name from another state of the entry: %j',
-  async (state) => {
-    const router = createMemoryRouter([{ path: '/password-reset', Component: ShowTheValue }], {
-      initialEntries: [{ pathname: '/password-reset', state }],
-    });
-    render(<RouterProvider router={router} />);
+  async (usr) => {
+    openAt('/password-reset', { usr });
 
     expect(await screen.findByText('no name')).toBeVisible();
-    await act(() => new Promise((resolve) => setTimeout(resolve, 0)));
-    expect(router.state.historyAction).toBe('POP');
+    expect(theEntry()).toEqual({ address: '/password-reset', state: usr });
   },
 );
-
-it('has no value and changes no address when the address has no #', async () => {
-  const router = openAt('/password-reset');
-
-  expect(await screen.findByText('no value')).toBeVisible();
-  await act(() => new Promise((resolve) => setTimeout(resolve, 0)));
-  expect(router.state.historyAction).toBe('POP');
-});
 
 it('has no value when nothing stands after #', async () => {
   openAt('/password-reset#');
 
   expect(await screen.findByText('no value')).toBeVisible();
-});
-
-it('takes the value of a second link opened in the same tab and takes it out of the address too', async () => {
-  const router = openAt('/password-reset#first');
-  await screen.findByText('first');
-
-  await router.navigate('/password-reset#second');
-
-  expect(await screen.findByText('second')).toBeVisible();
-  await waitFor(() => expect(router.state.location.hash).toBe(''));
+  expect(nameOfTheLink()).toBe('no name');
 });
 
 it('takes no value from a place on the page, as the link "Skip to content", and leaves it in the address', async () => {
-  const router = createMemoryRouter(
-    [
-      {
-        path: '/password-reset',
-        Component: () => (
-          <main id="content">
-            <ShowTheValue />
-          </main>
-        ),
-      },
-    ],
-    { initialEntries: ['/password-reset#kept'] },
-  );
-  render(<RouterProvider router={router} />);
+  const router = openAt('/password-reset#kept');
   await screen.findByText('kept');
-  await waitFor(() => expect(router.state.location.hash).toBe(''));
   const name = nameOfTheLink();
 
-  await act(() => router.navigate('/password-reset#content'));
+  act(() => openAnotherLetter('/password-reset#content'));
 
-  expect(screen.getByText('kept')).toBeVisible();
+  await waitFor(() =>
+    expect(theEntry()).toEqual({ address: '/password-reset#content', state: { letterLink: name } }),
+  );
   expect(router.state.location.hash).toBe('#content');
-  expect(router.state.location.state).toEqual({ letterLink: name });
+  // The same entry has got the name: Back leads to the page as it was before the press.
+  expect(router.state.historyAction).toBe('REPLACE');
+  expect(screen.getByText('kept')).toBeVisible();
   // The place belongs to its link: from a later link the way back to it does not take the later one along.
-  await act(() => router.navigate('/password-reset#second'));
+  act(() => openAnotherLetter('/password-reset#second'));
   await screen.findByText('second');
-  await waitFor(() => expect(router.state.location.hash).toBe(''));
-  await act(() => router.navigate(-1));
-  await waitFor(() => expect(nameOfTheLink()).toBe(name));
+  await goes(-1, () => expect(nameOfTheLink()).toBe(name));
   expect(screen.getByText('no value')).toBeVisible();
 });
 
-describe('the way from a link of a letter', () => {
-  const link = { id: 'the-link', value: 'its-value' };
+it('takes no value from a place on the page also when the tab starts at it', async () => {
+  openAt('/password-reset#content');
 
+  expect(await screen.findByText('no value')).toBeVisible();
+  expect(theEntry().address).toBe('/password-reset#content');
+});
+
+describe('the way from a link of a letter', () => {
   it.each([
-    ['another letter', { hash: '#another-value', state: null }, true],
-    ['the same letter opened once more', { hash: '#its-value', state: null }, false],
     ['the entry of the same link', { hash: '', state: { letterLink: 'the-link' } }, false],
     ['the entry of another link', { hash: '', state: { letterLink: 'another' } }, true],
     ['an entry without a link', { hash: '', state: null }, true],
@@ -178,10 +278,6 @@ describe('the way from a link of a letter', () => {
       true,
     ],
   ])('to %s', (_, to, leads) => {
-    render(<main id="content" />);
-
-    const found = leadsToAnotherLink(to, link);
-
-    expect(found).toBe(leads);
+    expect(leadsToAnotherLink(to, 'the-link')).toBe(leads);
   });
 });

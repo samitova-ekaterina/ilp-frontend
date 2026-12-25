@@ -19,7 +19,6 @@ import {
 } from '../../../shared/services/formRefusals';
 import {
   askOnce,
-  linkOnItsWay,
   ofTheLink,
   useOnItsWay,
   useResultOfTheLink,
@@ -68,9 +67,6 @@ function errorOf(error: unknown, field: 'value' | 'password'): string | null {
   }
   return error.problem?.errors?.find((pair) => pair.field === field)?.code ?? null;
 }
-
-// The same letter opened again while its password is on its way: the password goes once, for both entries.
-const sameLetterOnItsWay = (value: string) => linkOnItsWay('password-reset', value);
 
 type Reason = { about: 'link' | 'password'; text: string };
 
@@ -229,7 +225,7 @@ function PasswordResetForm({ link, value }: { link: string; value: string }) {
       fields.openWithoutAnAnswer();
     },
     // Another letter opens at the same address: the password typed for this one does not go after it is chosen.
-    (to) => leadsToAnotherLink(to, { id: link, value }),
+    (to) => leadsToAnotherLink(to, link),
   );
 
   const send = handleSubmit(({ password }) => {
@@ -293,7 +289,7 @@ function PasswordResetForm({ link, value }: { link: string; value: string }) {
 }
 
 export default function PasswordResetPage() {
-  const { id, value } = useLetterLink(sameLetterOnItsWay);
+  const { id, value } = useLetterLink();
   // The result belongs to the link: it is shown also when the page opens anew in the same entry of the history.
   const last = useResultOfTheLink('password-reset', id);
   if (id !== null && last?.step === 'done') {

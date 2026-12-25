@@ -10,7 +10,6 @@ import { useConfirmEmail, useLetterAgain } from '../../../shared/services/emailC
 import { isShownByTheForm } from '../../../shared/services/formRefusals';
 import {
   askOnce,
-  linkOnItsWay,
   ofTheLink,
   type ResultOfALink,
   useResultOfTheLink,
@@ -32,8 +31,6 @@ import styles from './AuthForm.module.css';
 const ALREADY_CONFIRMED = 'user.email-already-confirmed';
 const LINK_USED = 'auth.link-used';
 const BAD_REQUEST = 400;
-
-const sameLetterOnItsWay = (value: string) => linkOnItsWay('email-confirmation', value);
 
 // Again: the refusal names nothing wrong with the link, so the same link may be tried once more.
 type Reason = { text: string; done: boolean; again?: boolean };
@@ -169,7 +166,7 @@ function Result({ last, pause, onAgain }: Shown) {
 
 export default function EmailConfirmationPage() {
   const { t } = useTranslation('auth');
-  const { id, value } = useLetterLink(sameLetterOnItsWay);
+  const { id, value } = useLetterLink();
   // The result belongs to the link: it is shown also when the page opens anew in the same entry of the history.
   const last = useResultOfTheLink('email-confirmation', id);
   const { mutate } = useConfirmEmail();

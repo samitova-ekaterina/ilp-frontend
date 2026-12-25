@@ -4,8 +4,10 @@ import { http, HttpResponse } from 'msw';
 import { createBrowserRouter, RouterProvider } from 'react-router';
 import { afterEach, describe, expect, it } from 'vitest';
 import type { Problem } from '../../../shared/models/api';
+import { takeTheLinksOfTheLetters } from '../../../shared/services/linkValue';
 import { startAnotherSession } from '../../../shared/services/request';
 import { enter } from '../../../shared/testing/enter';
+import { openAnotherLetter } from '../../../shared/testing/letter';
 import { silenceTheErrorLog } from '../../../shared/testing/log';
 import { anAnswerHeldBack } from '../../../shared/testing/heldAnswer';
 import { newRequests, withRequests } from '../../../shared/testing/render';
@@ -18,6 +20,7 @@ import {
   signedInAs,
   teacher,
 } from '../../../shared/testing/server';
+import { LETTER_PAGES } from '../paths';
 import PasswordResetPage from './PasswordResetPage';
 
 const RESETS_PATH = '/api/v1/password-resets';
@@ -50,6 +53,7 @@ function openAt(address: string, requests = newRequests()) {
   // The page keeps the result of a link for the entry of the history of the browser, as in the application:
   // a page drawn anew without the link stands in the same entry.
   window.history.replaceState(window.history.state, '', address);
+  takeTheLinksOfTheLetters(LETTER_PAGES);
   const router = createBrowserRouter([
     { path: '/password-reset', Component: PasswordResetPage },
     { path: '/sign-in', Component: () => <h1>Sign in</h1> },
@@ -222,7 +226,7 @@ it('sends the value of a second link opened in the same tab, with nothing typed 
   await user.type(await screen.findByLabelText('New password'), 'typed for the first link');
   await waitFor(() => expect(router.state.location.hash).toBe(''));
 
-  await router.navigate('/password-reset#second');
+  act(() => openAnotherLetter('/password-reset#second'));
 
   await waitFor(() => expect(screen.getByLabelText('New password')).toHaveValue(''));
   await save(user, GOOD_PASSWORD);
@@ -237,11 +241,11 @@ it('offers the form again for a second link after the first one was refused', as
       errors: [{ field: 'value', code: 'expired' }],
     }),
   );
-  const { router, user } = openAt('/password-reset#first');
+  const { user } = openAt('/password-reset#first');
   await save(user, GOOD_PASSWORD);
   await screen.findByRole('link', { name: 'Request a new link' });
 
-  await router.navigate('/password-reset#second');
+  act(() => openAnotherLetter('/password-reset#second'));
 
   expect(await screen.findByLabelText('New password')).toHaveValue('');
   expect(screen.queryByRole('link', { name: 'Request a new link' })).not.toBeInTheDocument();
@@ -495,12 +499,12 @@ describe('the same letter opened again while its password is on its way', () => 
         return answer();
       }),
     );
-    const { router, user } = openAt('/password-reset#first');
+    const { user } = openAt('/password-reset#first');
     await save(user, GOOD_PASSWORD);
     await waitFor(() => expect(held.asked()).toBe(1));
-    await act(() => router.navigate('/password-reset#second'));
+    act(() => openAnotherLetter('/password-reset#second'));
     await screen.findByLabelText('New password');
-    await act(() => router.navigate('/password-reset#first'));
+    act(() => openAnotherLetter('/password-reset#first'));
     return { held };
   }
 

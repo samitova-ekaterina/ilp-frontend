@@ -39,9 +39,7 @@ import { MainMenu } from './MainMenu';
 import { StatisticsQuestion } from './StatisticsQuestion';
 import { useOpenedRoute } from './openedRoute';
 import { StartPlaceholder } from './StartPlaceholder';
-import { isThePage } from '../shared/services/thePage';
-
-const CONTENT_ID = 'content';
+import { CONTENT_ID, isThePage } from '../shared/services/thePage';
 
 export function AppLayout() {
   const { t } = useTranslation();

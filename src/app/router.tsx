@@ -1,5 +1,7 @@
 import type { ComponentType } from 'react';
 import { createBrowserRouter, redirect, type RouteObject } from 'react-router';
+import { LETTER_PAGES } from '../features/auth/paths';
+import { takeTheLinksOfTheLetters } from '../shared/services/linkValue';
 import { hearOfEveryLeaving } from '../shared/services/owner';
 import { SIGN_IN_PATH } from './access';
 import { AppLayout } from './AppLayout';
@@ -34,6 +36,8 @@ function withRoles(routes: RouteObject[]): RouteObject[] {
     return role === null ? route : { ...route, handle: { role } satisfies RouteHandle };
   });
 }
+
+takeTheLinksOfTheLetters(LETTER_PAGES);
 
 export const router = createBrowserRouter([
   {

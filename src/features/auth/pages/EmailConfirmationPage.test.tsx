@@ -6,11 +6,13 @@ import { StrictMode } from 'react';
 import { createBrowserRouter, RouterProvider } from 'react-router';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { MeResponse } from '../../../shared/models/api';
+import { takeTheLinksOfTheLetters } from '../../../shared/services/linkValue';
 import { forgetTheUser } from '../../../shared/services/me';
 import { startAnotherSession } from '../../../shared/services/request';
 import { aNewUserHasSignedIn } from '../../../shared/services/session';
 import { shownMessages } from '../../../shared/testing/messages';
 import { anAnswerHeldBack } from '../../../shared/testing/heldAnswer';
+import { openAnotherLetter } from '../../../shared/testing/letter';
 import { silenceTheErrorLog } from '../../../shared/testing/log';
 import { newRequests, withRequests } from '../../../shared/testing/render';
 import {
@@ -21,6 +23,7 @@ import {
   server,
   signedInAs,
 } from '../../../shared/testing/server';
+import { LETTER_PAGES } from '../paths';
 import EmailConfirmationPage from './EmailConfirmationPage';
 
 const CONFIRMATIONS_PATH = '/api/v1/email-confirmations';
@@ -56,6 +59,7 @@ function openAt(address: string, requests = newRequests(), { anotherEntry = fals
   } else {
     window.history.replaceState(window.history.state, '', address);
   }
+  takeTheLinksOfTheLetters(LETTER_PAGES);
   const router = createBrowserRouter([
     { path: '/email-confirmation', Component: EmailConfirmationPage },
     { path: '/sign-in', Component: () => <h1>Sign in</h1> },
@@ -269,11 +273,11 @@ it('confirms a second link opened on the same page once, without the reason of t
   server.use(nobodySignedIn);
   let answer = linkRefused('auth.link-used');
   theServerAnswers(() => answer());
-  const { router } = openAt('/email-confirmation#first');
+  openAt('/email-confirmation#first');
   await screen.findByRole('link', { name: 'Sign in' });
   answer = () => new HttpResponse(null, { status: 204 });
 
-  await router.navigate('/email-confirmation#second');
+  act(() => openAnotherLetter('/email-confirmation#second'));
 
   expect(await screen.findByText('Your e-mail is confirmed.')).toBeVisible();
   expect(sent).toEqual([{ value: 'first' }, { value: 'second' }]);
@@ -405,7 +409,7 @@ it('checks the same letter once when it is opened again while its first check wa
   const { router } = openAt('/email-confirmation#a-value');
   expect(await screen.findByText('Checking the link…')).toBeVisible();
   await act(() => router.navigate('/sign-in'));
-  await act(() => router.navigate('/email-confirmation#a-value'));
+  act(() => openAnotherLetter('/email-confirmation#a-value'));
   expect(await screen.findByText('Checking the link…')).toBeVisible();
 
   act(() => onlineManager.setOnline(true));
@@ -424,7 +428,7 @@ it('checks the same letter once when it is opened again before the answer, and b
   const { router } = openAt('/email-confirmation#a-value');
   await waitFor(() => expect(sent).toHaveLength(1));
   await act(() => router.navigate('/sign-in'));
-  await act(() => router.navigate('/email-confirmation#a-value'));
+  act(() => openAnotherLetter('/email-confirmation#a-value'));
   expect(await screen.findByText('Checking the link…')).toBeVisible();
 
   answer.letItGo();
@@ -474,7 +478,7 @@ describe('a link opened during the pause of another one', () => {
     const { router } = openAt('/email-confirmation#one');
     const first = await screen.findByRole('alert');
     expect(first).toHaveTextContent('Too many attempts. Try again in 5 minutes.');
-    await act(() => router.navigate('/email-confirmation#two'));
+    act(() => openAnotherLetter('/email-confirmation#two'));
     return { router, first };
   }
 
@@ -498,10 +502,10 @@ describe('a link opened during the pause of another one', () => {
   });
 
   it('gives way to the next link opened, which is told anew', async () => {
-    const { router } = await openTwoLinks(() => new HttpResponse(null, { status: 204 }));
+    await openTwoLinks(() => new HttpResponse(null, { status: 204 }));
     const second = screen.getByRole('alert');
 
-    await act(() => router.navigate('/email-confirmation#three'));
+    act(() => openAnotherLetter('/email-confirmation#three'));
 
     expect(screen.getByRole('alert')).not.toBe(second);
     await act(() => vi.advanceTimersByTimeAsync(301_000));
