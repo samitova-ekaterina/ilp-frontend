@@ -1,5 +1,6 @@
 import type { Page } from '@playwright/test';
 import { expect, GUEST, learner, test, withTheToken } from './app.ts';
+import { anna, anotherTab, OneUser } from './twoUsers.ts';
 
 // A user of the keyboard or of a screen reader goes on from the heading of what has opened: the pressed button has gone.
 
@@ -26,6 +27,22 @@ test.describe('of a guest', () => {
     await page.keyboard.press('Enter');
     await expect(page.getByText('1/2')).toBeVisible();
     await theFocusIsOn(page, 'Create account');
+  });
+
+  test('finds the second screen of the registration at its beginning on a low screen', async ({
+    page,
+  }) => {
+    await page.setViewportSize({ width: 740, height: 320 });
+    await page.goto('/create-account');
+    await page.getByLabel('E-mail').fill('anna@example.com');
+    await page.getByLabel('Password', { exact: true }).fill('a password long enough');
+    await page.getByLabel('Country').selectOption('LT');
+    await page.getByRole('button', { name: 'Next' }).focus();
+    await page.keyboard.press('Enter');
+
+    await theFocusIsOn(page, 'Create account');
+    await expect(page.getByRole('link', { name: 'Back' })).toBeInViewport({ ratio: 1 });
+    await expect(page.getByLabel('Age', { exact: true })).toBeInViewport({ ratio: 1 });
   });
 
   test('is not taken by the page that opens first', async ({ page }) => {
@@ -117,4 +134,31 @@ test.describe('of a learner', () => {
     await expect(page.getByRole('dialog')).toHaveCount(0);
     await theFocusIsOn(page, 'Today');
   });
+
+  // On these pages the heading is not drawn again with the user: nothing but the question itself gives the focus back.
+  for (const { path, heading } of [
+    { path: '/today/tasks/4', heading: 'Task and answer result' },
+    { path: '/level', heading: 'Level' },
+    { path: '/email-confirmation', heading: 'E-mail confirmation' },
+  ]) {
+    for (const where of ['here', 'in another tab'] as const) {
+      test(`goes to the heading of ${path} from a question answered ${where}`, async ({ page }) => {
+        const server = new OneUser({ ...anna, statisticsConsentQuestionPending: true });
+        await server.serve(page);
+        await page.goto(path);
+        const save = page.getByRole('dialog').getByRole('button', { name: 'Save' });
+        await save.focus();
+        if (where === 'here') {
+          await page.keyboard.press('Enter');
+        } else {
+          const other = await anotherTab(page, server);
+          await other.goto('/profile');
+          await other.getByRole('dialog').getByRole('button', { name: 'Save' }).click();
+        }
+
+        await expect(page.getByRole('dialog')).toHaveCount(0);
+        await theFocusIsOn(page, heading);
+      });
+    }
+  }
 });

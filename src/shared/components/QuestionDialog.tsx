@@ -21,6 +21,12 @@ type QuestionDialogProps = {
   onCancel: () => void;
 };
 
+// Another question may still be open: behind it nothing can take the focus.
+function whatIsUnderTheWindow(): HTMLElement | null {
+  const windows = [...document.querySelectorAll('dialog[open]')];
+  return windows.at(-1)?.querySelector('button') ?? document.querySelector('h1');
+}
+
 export function QuestionDialog({
   open,
   question,
@@ -47,13 +53,16 @@ export function QuestionDialog({
     } else if (!open && element?.open) {
       element.close();
       // The button that opened the window may have gone with what the window asked about.
-      takeTheLostFocus(document.querySelector('h1'));
+      takeTheLostFocus(whatIsUnderTheWindow());
     }
     if (open && element) {
       const opening = openTheWindow(element);
       return () => closeTheWindow(opening);
     }
   }, [open]);
+
+  // Answered here or in another tab, the question may go from the page as a whole, without closing first.
+  useEffect(() => () => takeTheLostFocus(whatIsUnderTheWindow()), []);
 
   return (
     <dialog

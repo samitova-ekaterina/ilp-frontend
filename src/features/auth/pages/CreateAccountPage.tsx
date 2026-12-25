@@ -200,6 +200,14 @@ export default function CreateAccountPage() {
     }
   }, [second, setFocus, returns]);
 
+  // The second screen is shown from its beginning: on a low screen the scroll of the first one leaves it out of sight.
+  const beginning = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (second) {
+      beginning.current?.scrollIntoView({ block: 'nearest' });
+    }
+  }, [second]);
+
   const [countryCode, ageGroup, agreed] = useWatch({
     control,
     name: ['countryCode', 'ageGroup', 'agreed'],
@@ -478,7 +486,7 @@ export default function CreateAccountPage() {
 
   return (
     <>
-      <div className={own.back}>
+      <div ref={beginning} className={own.back}>
         <BackLink to={{ search: firstSearch.toString() }} />
       </div>
       {heading(2)}

@@ -190,6 +190,35 @@ it('gives the focus to the heading of the page when a window that opened by itse
   expect(screen.getByRole('heading', { level: 1 })).toHaveFocus();
 });
 
+it.each([
+  ['the heading of the page', false, () => screen.getByRole('heading', { level: 1 })],
+  ['a question still open under it', true, () => screen.getByRole('button', { name: 'Cancel' })],
+])('gives the focus to %s when it goes without closing', (_, underIt, place) => {
+  const theQuestion = (question: string) => (
+    <QuestionDialog
+      key={question}
+      open
+      question={question}
+      action="Save"
+      onConfirm={() => {}}
+      onCancel={() => {}}
+    />
+  );
+  const page = (gone: boolean) => (
+    <>
+      <h1 tabIndex={-1}>Today</h1>
+      {underIt ? theQuestion('Start teaching?') : null}
+      {gone ? null : theQuestion('Count how you use ILP?')}
+    </>
+  );
+  const { rerender } = render(page(false));
+  screen.getAllByRole('button', { name: 'Save' }).at(-1)?.focus();
+
+  rerender(page(true));
+
+  expect(place()).toHaveFocus();
+});
+
 it('leaves the focus on the button the window was opened from', () => {
   const page = (open: boolean) => (
     <>
