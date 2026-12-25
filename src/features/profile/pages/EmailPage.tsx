@@ -26,8 +26,7 @@ import { useRefusalLine } from '../services/refusalLine';
 import { useBackToTheProfile } from '../services/saved';
 
 const FIELDS = ['email', 'currentPassword'] as const;
-// The address belongs to another account or was corrected in another tab: said under the field of the address,
-// not under the last field.
+// These refusals are about the address, so they are said under its field and not under the last one.
 const ABOUT_THE_ADDRESS = ['user.email-taken', CHANGED_ELSEWHERE];
 
 function isAboutTheAddress(reason: string | undefined): reason is string {

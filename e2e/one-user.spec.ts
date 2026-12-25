@@ -756,8 +756,7 @@ test.describe('what another tab has made out of date', () => {
     }
   }
 
-  // What was typed here waits for the network while the other tab saves the same row: the later one stays there,
-  // and the one typed here is not lost.
+  // The other tab saves the same row while this one waits: the later one stays there, and what was typed here is not lost.
   async function typedAndWaiting(page: Page): Promise<{ server: OneUser; other: Page }> {
     const server = new OneUser(anna);
     await server.serve(page);

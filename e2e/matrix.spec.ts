@@ -29,8 +29,7 @@ type Row = {
   apply?: (user: MeResponse | null) => MeResponse | null;
   // An action not sent yet: taken back when the user leaves, or sent once the network is back.
   notSentYet: 'taken back' | 'goes';
-  // The same action done in another tab of the user while this one waits: it is not sent over the later one, or the
-  // server has nothing to lose by it. A guest's action has no data that another tab could change.
+  // The same action done in another tab while this one waits; a guest has no data that another tab could change.
   doneInAnotherTab: 'not sent' | 'goes' | 'no data';
   done: (page: Page) => Locator;
   // The message at the top of the screen in Russian, or nothing for a result shown by the page itself.

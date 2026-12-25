@@ -3,8 +3,7 @@ import type { BrowserContext, Page } from '@playwright/test';
 // Answered: the application has received the answer. Over: there is nothing more to wait for, also after a failure.
 type Kept = { path: string; answered: boolean; over: boolean; reading: number };
 
-// Playwright sees an answer when it reaches the browser, before the application has done anything with it.
-// This keeps each request of the page: whether the application has received its answer and finished reading it.
+// Playwright sees an answer before the application has used it, so each request is kept until it is read to the end.
 export async function keepTheAnswers(context: BrowserContext): Promise<void> {
   await context.addInitScript(() => {
     const kept: Kept[] = [];
@@ -58,9 +57,7 @@ export async function untilUsed(page: Page, path: string, letGo: () => unknown):
   }
 }
 
-// Waits until the application has used every answer it was waiting for and has asked for nothing more, however late
-// an answer is: only then a test may say what was not sent. An answer the test itself still holds back is named.
-// What waits for a timer, as a repeated request, or for a message of another tab is not known here.
+// Only once every answer is used and nothing more is asked may a test say what was not sent; timers are not known here.
 export async function everythingHasGone(page: Page, held?: RegExp): Promise<void> {
   const isWaiting = () =>
     page.evaluate(async (ofTheTest) => {

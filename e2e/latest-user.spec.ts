@@ -3,8 +3,7 @@ import { everythingHasGone, untilUsed } from './answers.ts';
 import { expect, GUEST, test, withTheToken } from './app.ts';
 import { anna, anotherTab, deafToTheOtherTabs, heldBack, OneUser } from './twoUsers.ts';
 
-// Several questions "who am I" may be on their way at once, and an own try may have ended without an answer.
-// What counts is always the answer asked last, and a choice of another tab is told from the own one.
+// Of several questions "who am I" on their way at once only the answer to the one asked last counts.
 test.use({ user: GUEST });
 
 const ME = '/api/v1/users/me';

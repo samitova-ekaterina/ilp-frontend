@@ -38,8 +38,7 @@ function nameTheEntry(id: string, hash: string): void {
   );
 }
 
-// The value is taken out of the address before the router reads it, and before any text or code is asked for: it does
-// not stay there when the page cannot be shown. The entry of the history gets only the name of its link.
+// Taken out before anything is loaded, so that it does not stay in the address of a page that cannot be shown.
 function takeTheValueOut(): void {
   const { pathname, hash } = window.location;
   const letter = pages.find(([, path]) => isThePage(pathname, path));
@@ -55,9 +54,7 @@ function takeTheValueOut(): void {
     return;
   }
   const known = [open, arrived].find((link) => link?.value === value);
-  // The name stays in the browser longer than the page: after a reload a new link must not get the name of an earlier
-  // one, so it is not a number of a counter. The same letter opened again while its page is open or its action is on
-  // its way keeps the name: the action goes once, for both entries.
+  // The name outlives a reload, so it is not a number of a counter; the same letter keeps it, and its action goes once.
   const id = known?.id ?? linkOnItsWay(letter[0], value) ?? uniqueName();
   if (known === undefined) {
     arrived = { id, value };
@@ -87,8 +84,7 @@ export function leadsToAnotherLink({ state }: { state: unknown }, link: string):
   return idIn(state) !== link;
 }
 
-// The open page takes the value over and is the only one to keep it: in another entry of the history, and on the page
-// opened anew, the value and all that was typed for it are gone, its result stays.
+// Only the open page keeps the value: in another entry of the history and on a page opened anew it is gone.
 export function useLetterLink(): LetterLink {
   const named = idIn(useLocation().state);
   const [shown, setShown] = useState<LetterLink | null>(null);

@@ -37,8 +37,7 @@ function languageOnly(code: string): string {
   return code.split('-')[0];
 }
 
-// A text missing in the language of the screen is read in English, and one missing in English in another language the
-// user can read: the names of the texts, which are no words at all, are never shown for that.
+// A missing text is read in another language the user can read, because the name of a text is no words at all.
 function readInstead(): string[] {
   return [FALLBACK_LANGUAGE, ...(englishIsMissing ? known : [])];
 }

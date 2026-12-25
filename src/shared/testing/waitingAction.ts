@@ -49,8 +49,7 @@ type Waiting = {
   requests?: QueryClient;
 };
 
-// An action is pressed without the network, something happens, the network comes back: what reaches the server
-// and what the action ends with.
+// Pressed without the network, so that something can happen before the action reaches the server.
 export async function afterWaiting(
   { useAction, variables, method, path, requests = newRequests() }: Waiting,
   meanwhile: () => void,

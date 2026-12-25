@@ -26,8 +26,7 @@ function read(key: string): string | null {
   }
 }
 
-// The device is compared, not the copy of this tab: the other tabs write there too.
-// Not kept, in a full storage for example, the choice still works until the page is closed.
+// The device is compared, not the copy of this tab, because the other tabs write there too.
 function write(key: string, value: string): boolean {
   if (read(key) === value) {
     return true;
@@ -67,9 +66,7 @@ export const useCurrentRole = create<CurrentRoleState>()((set) => ({
 
 let readFor: symbol | null = null;
 
-// The other tabs write to the device after this one has read it, so it is read again once for each session: when it
-// opens, before the other tabs hear of it, go back to their own pages and write there.
-// Where the browser has kept nothing, or not the last choice, the tab goes on with its own memory.
+// Read again once for each session, because the other tabs write to the device after this one has read it.
 export function takeWhatTheDeviceRemembers(): void {
   if (readFor === currentSession()) {
     return;

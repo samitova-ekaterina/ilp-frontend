@@ -1,5 +1,4 @@
-// What has had the focus last. A pressed button or a field that goes from the page takes the focus with it, and
-// a user of the keyboard or of a screen reader would go on from the beginning of the page.
+// A pressed button that goes takes the focus with it, and a keyboard user would start from the beginning of the page.
 let last: Element | null = null;
 
 document.addEventListener('focusin', ({ target }) => {

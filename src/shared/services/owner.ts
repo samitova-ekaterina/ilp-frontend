@@ -57,12 +57,10 @@ const owners = new WeakMap<MutationFunctionContext, symbol>();
 // An action asked for once at a time and its number, which its request checks right before it goes.
 const numbers = new WeakMap<MutationFunctionContext, { action: ActionKey; number: symbol }>();
 
-// What may be saved without any other tab: the data shown when the user made the choice, and what the own tries left
-// without an answer would have made of them. Anything else is a later choice of another tab, and is not undone.
+// Anything else saved than the data at the choice and what the own lost tries left is a later choice of another tab.
 const ownAtThePress = new WeakMap<MutationFunctionContext, unknown[]>();
 
-// Each time an action has been done, here and in the other tabs: the moments its button was pressed. The saved data
-// alone do not tell of a value saved again unchanged or changed twice.
+// The saved data alone do not tell of a value saved again unchanged or changed twice, so the presses are kept.
 const done = new Map<string, number[]>();
 const doneAtThePress = new WeakMap<MutationFunctionContext, number[]>();
 const pressedAt = new WeakMap<MutationFunctionContext, number>();
@@ -79,8 +77,7 @@ function doneSince(before: readonly number[], names: readonly OnceAtATime[]): nu
   return names.flatMap((name, place) => (done.get(name) ?? []).slice(before[place]));
 }
 
-// What the user may have been left with by the tries of an action without an answer in a session, until one is
-// accepted: the data as they were, and what the server would have made of each try.
+// A try without an answer may have been carried out or not, so both outcomes count as the own until one is accepted.
 const leftUnanswered = new Map<string, { session: symbol; changes: Partial<MeResponse>[] }>();
 
 function changesLeftUnanswered(name: string, session: symbol): Partial<MeResponse>[] {
@@ -145,8 +142,7 @@ type LinkRecord = {
 type Pressed = { action: ActionKey };
 
 type Settings<TVariables> = {
-  // An action asked for once at a time in the whole tab, which Cancel or leaving its page takes back until it goes.
-  // An action by a link of a letter is known only with the link it is sent for. Without a name no action is written.
+  // Without a name no action is written, and an action by a link of a letter is known only with its link.
   action: ActionKey | ((variables: TVariables) => ActionKey);
   // A result of the link or of a new session is shown also when the user has changed meanwhile.
   resultKeptAfterAChange?: boolean;
@@ -158,8 +154,7 @@ type Settings<TVariables> = {
   outdatedBy?: readonly OnceAtATime[];
   // One choice made in two tabs: the press made last is the one that counts, whichever answer comes first.
   lastPressWins?: boolean;
-  // A choice that takes something back, as a consent: only a later press heard of holds it back, not the data alone.
-  // They may show an earlier press of another tab, and to lose this choice is worse than to ask for the other again.
+  // To lose the choice that takes a consent back is worse than to ask again, so only a later press heard of holds it.
   takesBack?: (variables: TVariables) => boolean;
   // What was typed is worth another try: the user is told why it is not saved. Otherwise the screen shows it all.
   toldWhenOutdated?: boolean;
@@ -295,8 +290,7 @@ export function owned<TData, TVariables = void>(
         if (theUserHasChanged()) {
           throw new AnswerOfAnEarlierSession();
         }
-        // Of a choice that takes something back nothing is noted: found saved, it may be a later one of another tab,
-        // and the other choice goes over it only when the user has seen it.
+        // A choice that takes something back, found saved, may be a later one of another tab, so nothing is noted of it.
         if (sent && makes && !takesBack?.(variables) && mayBeSavedAlready(error)) {
           const name = nameOf(once.action);
           const changes = [...changesLeftUnanswered(name, owner), makes(variables)];
@@ -306,8 +300,7 @@ export function owned<TData, TVariables = void>(
         if (!sent && isTakenBack(once.action, once.number)) {
           throw new ActionTakenBack();
         }
-        // Refused before the pause was lifted: with a form of the action on the screen the refusal is told without its
-        // time, and the next try asks the server itself. Elsewhere a message would only speak of what is over.
+        // The pause is over, so its time is told no more; away from the form a message would only speak of what is past.
         if (
           isApiError(error) &&
           error.retryAfterSeconds !== null &&

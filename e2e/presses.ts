@@ -37,8 +37,7 @@ async function hasReachedThePage(page: Page, before: Seen | null): Promise<boole
 
 const TRIES = 3;
 
-// Presses again only when the page has not received the press at all. A press the page has received and the
-// application has not answered is never repeated: it is what the tests look for.
+// A press the page has received and not answered is never repeated: it is what the tests look for.
 export async function pressUntilReceived(
   page: Page,
   press: () => Promise<void>,

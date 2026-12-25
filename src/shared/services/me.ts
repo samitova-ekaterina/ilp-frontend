@@ -141,8 +141,7 @@ export function forgetTheUser(
   client.setQueryData(ME_KEY, null);
 }
 
-// Every reading of the user has a number, in the order it was asked, also one read only to be compared: what a later
-// one has told is newer, whichever answer comes first.
+// Every reading of the user has a number: what a later one has told is newer, whichever answer comes first.
 let asked = 0;
 
 // The last question asked because the user may have changed: only its answer tells what there is after that change.
@@ -157,9 +156,7 @@ function aQuestionOfAChange(): number {
   return asked;
 }
 
-// The server counts the letters of each address by itself, so the pause goes with the address given up. Two things tell
-// of the new one, in any order: the profile and the answer to the correction. Only the first of them takes the pause
-// away: after it a pause is of the new address, or of a still newer one the screen shows already.
+// Two answers tell of a new address, and only the first of them lifts the pause: a later pause is already of that address.
 export function forgetThePauseOfTheAddressBefore(client: QueryClient, corrected: string): void {
   const inTheOrderSent = [...expected.keys()];
   const placeOf = (address?: string) => inTheOrderSent.findIndex((sent) => sent === address);
@@ -287,17 +284,14 @@ export function showAndTellTheChange(client: QueryClient): Promise<MeResponse | 
   return showTheChange(client);
 }
 
-// Whether nothing newer is known than this reading tells: no later one has been shown, and no change has been asked
-// about or told since it was asked.
+// Newer is a later reading, or a change asked about or told since this one was asked.
 function isTheLatest(number: number): boolean {
   return (
     number >= answered && number >= askedOfAChange && (missed === null || number > missed.after)
   );
 }
 
-// The user as the server has them now, read right before a change is sent and shown as any other answer; one still on
-// its way was asked before it and is not waited for. What is read or fails while something newer has become known is
-// not used: the user is read once more. Another user is not shown here: the change is not theirs.
+// Read once more while something newer has become known; another user is not shown here, the change is not theirs.
 export async function theUserRightNow(client: QueryClient, known: MeResponse): Promise<MeResponse> {
   for (;;) {
     asked += 1;
@@ -332,8 +326,7 @@ async function askQuietly(
   const session = currentSession();
   try {
     const me = await request<MeResponse>('/api/v1/users/me');
-    // A later answer, asked after a change made meanwhile, is newer, also while it is on its way or when it has failed:
-    // this one only tells the result of the link. An own change is on the screen before its question is answered.
+    // An own change is on the screen before its question is answered, so an answer asked before it is not shown.
     if (askedOfAChange === mine && answered < mine) {
       takeTheLastAnswer(client, me, mine);
       client.setQueryData(ME_KEY, me);
