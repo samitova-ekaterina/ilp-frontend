@@ -20,12 +20,12 @@ import {
 import {
   hasLeft,
   hearOfEveryLeaving,
-  noteAnActionDone,
   owned,
   useCancelNotSent,
   useNotSentAfterLeaving,
 } from './owner';
 import { isShownByTheForm } from './formRefusals';
+import { noteAnActionDone } from './laterChoices';
 import { ChangedElsewhere, RefusedToAGuest } from './refusals';
 import { anotherTab, aTurnForTheMessages } from '../testing/otherTab';
 import { AnswerOfAnEarlierSession, ApiError, request, startAnotherSession } from './request';
@@ -469,7 +469,6 @@ describe('a choice saved in another tab after the press here', () => {
 describe('the same action done in another tab', () => {
   type Settings = {
     toldWhenOutdated?: boolean;
-    lastPressWins?: boolean;
     outdatedBy?: ('name' | 'email' | 'time-zone')[];
   };
 
@@ -547,19 +546,16 @@ describe('the same action done in another tab', () => {
     tab.close();
   });
 
-  it.each([
-    ['gives way to the press made last where the action says so', true, 1],
-    ['holds another one back also when it was pressed earlier', undefined, 0],
-  ])('%s', async (_, lastPressWins, sent) => {
+  it('holds another one back also when it was pressed earlier', async () => {
     const changes = theServerCountsTheChanges();
-    const { result, press } = aName({ lastPressWins, outdatedBy: ['time-zone'] });
+    const { result, press } = aName({ outdatedBy: ['time-zone'] });
     await press();
 
     noteAnActionDone('time-zone', 1);
     act(() => onlineManager.setOnline(true));
 
     await waitFor(() => expect(result.current.isPending).toBe(false));
-    expect(changes.count).toBe(sent);
+    expect(changes.count).toBe(0);
   });
 
   it('is told with the moment of its press, not of the answer', async () => {

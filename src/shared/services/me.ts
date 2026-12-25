@@ -12,6 +12,7 @@ import { rememberTheAcceptedAction } from './acceptedAction';
 import { isOnItsWay, sayThatTheUserIsStillSignedIn } from './actions';
 import { takeWhatTheDeviceRemembers } from './currentRole';
 import { LANGUAGES_KEY } from './languages';
+import { noteAReading, settleTheLostTries } from './laterChoices';
 import { canHearTheOtherTabs, type Correction, tellTheChangeOfTheProfile } from './otherTabs';
 import {
   type ApiError,
@@ -144,6 +145,13 @@ export function forgetTheUser(
 // Every reading of the user has a number: what a later one has told is newer, whichever answer comes first.
 let asked = 0;
 
+// Every answer is a state the server was in: a waiting action learns of it also when a later one is shown.
+async function readTheUser(number: number): Promise<MeResponse> {
+  const user = await request<MeResponse>('/api/v1/users/me');
+  noteAReading(user, number);
+  return user;
+}
+
 // The last question asked because the user may have changed: only its answer tells what there is after that change.
 let askedOfAChange = 0;
 
@@ -187,6 +195,7 @@ function takeTheLastAnswer(client: QueryClient, me: MeResponse, mine: number): v
   }
   takeTheUser(client, me);
   answered = mine;
+  settleTheLostTries(mine);
   sayThatTheUserIsStillSignedIn();
 }
 
@@ -220,7 +229,7 @@ export async function fetchMe({ client, signal }: Question): Promise<MeResponse 
   const mine = aQuestionOfAChange();
   let me: MeResponse;
   try {
-    me = await request<MeResponse>('/api/v1/users/me');
+    me = await readTheUser(mine);
   } catch (error) {
     if (signal.aborted) {
       throw error;
@@ -284,11 +293,14 @@ export function showAndTellTheChange(client: QueryClient): Promise<MeResponse | 
   return showTheChange(client);
 }
 
+// The last question asked, the one whose answer is shown, and the first one whose answer would tell more than that.
+export function theQuestions(): { asked: number; answered: number; newsFrom: number } {
+  return { asked, answered, newsFrom: Math.max(answered, askedOfAChange) };
+}
+
 // Newer is a later reading, or a change asked about or told since this one was asked.
 function isTheLatest(number: number): boolean {
-  return (
-    number >= answered && number >= askedOfAChange && (missed === null || number > missed.after)
-  );
+  return number >= theQuestions().newsFrom && (missed === null || number > missed.after);
 }
 
 // Read once more while something newer has become known; another user is not shown here, the change is not theirs.
@@ -297,7 +309,7 @@ export async function theUserRightNow(client: QueryClient, known: MeResponse): P
     asked += 1;
     const mine = asked;
     try {
-      const user = await request<MeResponse>('/api/v1/users/me');
+      const user = await readTheUser(mine);
       if (isTheLatest(mine)) {
         if (isTheSameUser(known, user)) {
           void client.cancelQueries({ queryKey: ME_KEY });
@@ -325,7 +337,7 @@ async function askQuietly(
   const mine = aQuestionOfAChange();
   const session = currentSession();
   try {
-    const me = await request<MeResponse>('/api/v1/users/me');
+    const me = await readTheUser(mine);
     // An own change is on the screen before its question is answered, so an answer asked before it is not shown.
     if (askedOfAChange === mine && answered < mine) {
       takeTheLastAnswer(client, me, mine);

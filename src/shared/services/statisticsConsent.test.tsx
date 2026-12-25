@@ -8,7 +8,7 @@ import { afterWaiting, noteEveryActionDoneBut, sentForTheNextUser } from '../tes
 import { learner, ME_PATH, problem, server } from '../testing/server';
 import { isActionTakenBack } from './actions';
 import { askWhoAmIAnew } from './me';
-import { noteAnActionDone } from './owner';
+import { noteAnActionDone } from './laterChoices';
 import { useGiveStatisticsConsent } from './statisticsConsent';
 
 const CONSENT_PATH = '/api/v1/users/me/statistics-consent';

@@ -42,8 +42,16 @@ export function isApiError(error: unknown): error is ApiError {
 // The session of this tab: a new mark each time a user signs in or out and when the session ends.
 let session = Symbol('session');
 
+const atItsStart = new Set<() => void>();
+
+// What is kept of the user before is forgotten here, so no way to change the user can leave it.
+export function atEachNewSession(forget: () => void): void {
+  atItsStart.add(forget);
+}
+
 export function startAnotherSession(): void {
   session = Symbol('session');
+  atItsStart.forEach((forget) => forget());
 }
 
 export function currentSession(): symbol {

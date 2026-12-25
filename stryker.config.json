@@ -11,6 +11,7 @@
     "src/shared/services/session.ts",
     "src/shared/services/otherTabs.ts",
     "src/shared/services/owner.ts",
+    "src/shared/services/laterChoices.ts",
     "src/shared/services/lostFocus.ts",
     "src/shared/services/openAddress.ts",
     "src/shared/services/acceptedAction.ts",

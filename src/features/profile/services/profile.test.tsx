@@ -22,7 +22,7 @@ import {
   teacher,
 } from '../../../shared/testing/server';
 import { isActionTakenBack, type OnceAtATime, takeBack } from '../../../shared/services/actions';
-import { noteAnActionDone } from '../../../shared/services/owner';
+import { noteAnActionDone } from '../../../shared/services/laterChoices';
 import { ChangedElsewhere } from '../../../shared/services/refusals';
 import { askWhoAmIAnew } from '../../../shared/services/me';
 import { useLearningLinks } from '../../../shared/services/learningLinks';

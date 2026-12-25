@@ -1,9 +1,11 @@
+import { onlineManager } from '@tanstack/react-query';
 import { act, renderHook, waitFor } from '@testing-library/react';
 import { http, HttpResponse } from 'msw';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { MeResponse } from '../../../shared/models/api';
 import { forgetTheActions } from '../../../shared/services/actions';
 import { useSendConfirmationLetter } from '../../../shared/services/emailConfirmation';
+import { noteAnActionDone } from '../../../shared/services/laterChoices';
 import {
   askWhetherStillSignedIn,
   askWhoAmIAnew,
@@ -13,8 +15,11 @@ import {
   takeTheChangeOfAnotherTab,
 } from '../../../shared/services/me';
 import * as otherTabs from '../../../shared/services/otherTabs';
+import { PROFILE_CHANGED } from '../../../shared/services/otherTabs';
 import { startAnotherSession } from '../../../shared/services/request';
 import { useGiveStatisticsConsent } from '../../../shared/services/statisticsConsent';
+import { silenceTheErrorLog } from '../../../shared/testing/log';
+import { anotherTab, aTurnForTheMessages } from '../../../shared/testing/otherTab';
 import { newRequests, withRequests } from '../../../shared/testing/render';
 import { learner, ME_PATH, problem, server } from '../../../shared/testing/server';
 import { useChangeProfile, useStartRole } from './profile';
@@ -36,7 +41,7 @@ function theServer() {
     holds: false,
     held: [] as (() => void)[],
     sent: [] as string[],
-    refusals: [] as HttpResponse<null>[],
+    refusals: [] as Response[],
     token: Promise.resolve(),
     // The choice about the statistics is saved only after this, and "who am I" asked while `fails` is refused.
     saving: Promise.resolve(),
@@ -102,6 +107,7 @@ function thePage(channel: boolean) {
       letter: useSendConfirmationLetter(),
       name: useChangeProfile('name'),
       timeZone: useChangeProfile('time-zone'),
+      language: useChangeProfile('language'),
       consent: useGiveStatisticsConsent(),
       teaching: useStartRole('teaching'),
     }),
@@ -538,4 +544,217 @@ it('takes a change for read only with an answer asked after it was told', async 
   state.holds = false;
   await act(() => askWhoAmIAnew(requests));
   expect(hasMissedAChange()).toBe(false);
+});
+
+// The network is away while an action waits, and what another tab saves meanwhile is read here in the order of the test.
+describe('a change made there and back while an action waits', () => {
+  async function pressedWithoutTheNetwork(
+    page: ReturnType<typeof thePage>,
+    start: Parameters<ReturnType<typeof thePage>['press']>[0],
+    meanwhile: () => Promise<void>,
+  ) {
+    onlineManager.setOnline(false);
+    const end = page.press(start);
+    await act(meanwhile);
+    act(() => onlineManager.setOnline(true));
+    await act(() => end);
+    return page.state.sent;
+  }
+  const on = { statisticsConsent: true, statisticsConsentQuestionPending: false };
+  const off = { statisticsConsent: false, statisticsConsentQuestionPending: false };
+
+  it.each([
+    [
+      '"yes" to the statistics',
+      ({ consent }) => consent.mutateAsync(true),
+      { statisticsConsent: true },
+      { statisticsConsent: false },
+    ],
+    [
+      'a name',
+      ({ name }) => name.mutateAsync({ displayName: 'Draft' }),
+      { displayName: 'Kate' },
+      { displayName: 'Anna' },
+    ],
+    [
+      'a time zone',
+      ({ timeZone }) => timeZone.mutateAsync({ timeZone: 'Europe/London' }),
+      { timeZone: 'Europe/Berlin' },
+      { timeZone: unanswered.timeZone },
+    ],
+    [
+      'a language',
+      ({ language }) => language.mutateAsync({ interfaceLanguage: 'en' }),
+      { interfaceLanguage: 'lt' },
+      { interfaceLanguage: unanswered.interfaceLanguage },
+    ],
+  ] satisfies [
+    string,
+    Parameters<ReturnType<typeof thePage>['press']>[0],
+    Partial<MeResponse>,
+    Partial<MeResponse>,
+  ][])('holds %s back: both readings count', async (_, start, there, back) => {
+    const page = thePage(false);
+
+    const sent = await pressedWithoutTheNetwork(page, start, async () => {
+      await page.changedElsewhere(there);
+      await page.changedElsewhere(back);
+    });
+
+    expect(sent).toEqual([]);
+    expect(page.shown()).toMatchObject(back);
+  });
+
+  it.each([
+    ['"yes" to the statistics', ({ consent }) => consent.mutateAsync(true), on, off],
+    [
+      'a name',
+      ({ name }) => name.mutateAsync({ displayName: 'Draft' }),
+      { displayName: 'Kate' },
+      { displayName: 'Anna' },
+    ],
+  ] satisfies [
+    string,
+    Parameters<ReturnType<typeof thePage>['press']>[0],
+    Partial<MeResponse>,
+    Partial<MeResponse>,
+  ][])(
+    'holds %s back also when the first answer is overtaken by the second question',
+    async (_, start, there, back) => {
+      const page = thePage(false);
+      page.state.saved = { ...unanswered, ...back };
+      page.requests.setQueryData(ME_KEY, page.state.saved);
+
+      const sent = await pressedWithoutTheNetwork(page, start, async () => {
+        page.state.holds = true;
+        const first = page.changedElsewhere(there);
+        await page.waitForHeld(1);
+        const second = page.changedElsewhere(back);
+        await page.waitForHeld(2);
+        page.state.holds = false;
+        page.state.held.forEach((letItGo) => letItGo());
+        await Promise.all([first, second]);
+      });
+
+      expect(sent).toEqual([]);
+    },
+  );
+
+  // The earlier press explains no more than itself: what is saved after it is a later word of the user.
+  it.each([
+    ['"yes", then "no" without an answer', [on, off]],
+    ['"yes", then "no", both read at once', [off]],
+    ['"no"', [off]],
+    ['"yes"', [on]],
+  ])('"yes" pressed after %s of another tab is not sent', async (_, changes) => {
+    const page = thePage(true);
+    vi.spyOn(Date, 'now').mockReturnValue(1000);
+
+    const sent = await pressedWithoutTheNetwork(
+      page,
+      ({ consent }) => consent.mutateAsync(true),
+      async () => {
+        noteAnActionDone('statistics-consent', 1);
+        for (const change of changes) {
+          await page.changedElsewhere(change);
+        }
+      },
+    );
+
+    expect(sent).toEqual([]);
+    expect(page.shown()).toMatchObject(changes[changes.length - 1]);
+  });
+
+  it('"no" goes whatever was read: a consent taken back is not lost', async () => {
+    const page = thePage(false);
+
+    const sent = await pressedWithoutTheNetwork(
+      page,
+      ({ consent }) => consent.mutateAsync(false),
+      async () => {
+        await page.changedElsewhere(on);
+        await page.changedElsewhere(off);
+      },
+    );
+
+    expect(sent).toEqual(['no']);
+  });
+});
+
+describe('a change left without an answer', () => {
+  const lost = () => HttpResponse.error();
+  const refused = () => new HttpResponse(null, { status: 400 });
+
+  it.each([
+    ['a name', ({ name }) => name.mutateAsync({ displayName: 'Kate' }), lost, [PROFILE_CHANGED]],
+    [
+      '"yes" to the statistics',
+      ({ consent }) => consent.mutateAsync(true),
+      lost,
+      [PROFILE_CHANGED],
+    ],
+    // The earliest moment: it holds back "yes" there and never "no".
+    [
+      '"no" to the statistics',
+      ({ consent }) => consent.mutateAsync(false),
+      lost,
+      [PROFILE_CHANGED, { done: 'statistics-consent', pressedAt: 0 }],
+    ],
+    ['a name refused', ({ name }) => name.mutateAsync({ displayName: 'Kate' }), refused, []],
+    ['a role', ({ teaching }) => teaching.mutateAsync(), lost, []],
+  ] satisfies [
+    string,
+    Parameters<ReturnType<typeof thePage>['press']>[0],
+    () => Response,
+    unknown[],
+  ][])('(%s) is told to the other tabs or not', async (_, start, answer, told) => {
+    silenceTheErrorLog();
+    const page = thePage(true);
+    const tab = anotherTab();
+    page.state.refusals = [answer()];
+
+    await act(() => page.press(start));
+    await aTurnForTheMessages();
+
+    expect(tab.heard).toEqual(told);
+    tab.close();
+  });
+
+  it('is still the own one after an answer to a question asked before it was lost', async () => {
+    silenceTheErrorLog();
+    const page = thePage(true);
+    const first = await yesOnItsWay(page);
+    const quiet = page.changedElsewhere({});
+    await page.waitForHeld(1);
+    page.state.refusals = [lost()];
+    first.accepted();
+    await act(() => first.yes);
+    page.state.saved = {
+      ...unanswered,
+      statisticsConsent: true,
+      statisticsConsentQuestionPending: false,
+    };
+    page.state.holds = false;
+    await page.letGo(0, quiet);
+    // From now on the tab asks what is saved before each sending.
+    vi.spyOn(otherTabs, 'canHearTheOtherTabs').mockReturnValue(false);
+
+    await act(() => page.press(({ consent }) => consent.mutateAsync(true)));
+
+    expect(page.state.sent).toEqual(['yes', 'yes']);
+  });
+
+  it('is of another tab once this one has read what was saved after it', async () => {
+    silenceTheErrorLog();
+    const page = thePage(false);
+    page.state.refusals = [lost()];
+    await act(() => page.press(({ name }) => name.mutateAsync({ displayName: 'Nina' })));
+    await act(() => page.changedElsewhere({ displayName: 'Nina' }));
+    await act(() => page.changedElsewhere({ displayName: 'Kate' }));
+    page.state.saved = { ...unanswered, displayName: 'Nina' };
+
+    await act(() => page.press(({ name }) => name.mutateAsync({ displayName: 'Draft' })));
+
+    expect(page.state.sent).toEqual(['{"displayName":"Nina"}']);
+  });
 });

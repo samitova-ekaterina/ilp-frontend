@@ -3,7 +3,7 @@ import userEvent from '@testing-library/user-event';
 import { http, HttpResponse } from 'msw';
 import { onlineManager } from '@tanstack/react-query';
 import { afterEach, expect, it } from 'vitest';
-import { noteAnActionDone } from '../../../shared/services/owner';
+import { noteAnActionDone } from '../../../shared/services/laterChoices';
 import { shownMessages } from '../../../shared/testing/messages';
 import { anAnswerHeldBack } from '../../../shared/testing/heldAnswer';
 import { enter } from '../../../shared/testing/enter';

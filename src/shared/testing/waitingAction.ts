@@ -3,7 +3,7 @@ import { act, renderHook, waitFor } from '@testing-library/react';
 import { http, HttpResponse } from 'msw';
 import { expect } from 'vitest';
 import type { OnceAtATime } from '../services/actions';
-import { noteAnActionDone } from '../services/owner';
+import { noteAnActionDone } from '../services/laterChoices';
 import { startAnotherSession } from '../services/request';
 import { newRequests, withRequests } from './render';
 import { server } from './server';

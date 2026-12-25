@@ -1,6 +1,7 @@
 import type { Page } from '@playwright/test';
 import { everythingHasGone, untilUsed } from './answers.ts';
-import { expect, GUEST, test, withTheToken } from './app.ts';
+import type { MeResponse } from '../src/shared/models/api/index.ts';
+import { comesBackToTheTab, expect, GUEST, test, withTheToken } from './app.ts';
 import { anna, anotherTab, deafToTheOtherTabs, heldBack, OneUser } from './twoUsers.ts';
 
 // Of several questions "who am I" on their way at once only the answer to the one asked last counts.
@@ -103,6 +104,149 @@ for (const [failure, prepare] of Object.entries(FAILURES)) {
     await expect(page.getByRole('switch', { name: 'Statistics' })).not.toBeChecked();
   });
 }
+
+// Three presses: "yes" in the other tab, "yes" waiting here, and "no" in the other tab, whose answer is lost.
+for (const way of ['the channel', 'the storage of the browser'] as const) {
+  test(`"yes" to the statistics waiting here does not replace a later "no" without an answer, through ${way}`, async ({
+    page,
+    context,
+  }) => {
+    if (way !== 'the channel') {
+      await context.addInitScript(() => Reflect.deleteProperty(window, 'BroadcastChannel'));
+    }
+    const server = new OneUser({ ...anna, statisticsConsentQuestionPending: true });
+    await server.serve(page);
+    await page.goto('/profile');
+    const here = page.getByRole('dialog', { name: QUESTION });
+    await here.getByRole('switch', { name: 'Statistics' }).click();
+    const other = await anotherTab(page, server);
+    await other.goto('/profile');
+    const there = other.getByRole('dialog', { name: QUESTION });
+    await there.getByRole('switch', { name: 'Statistics' }).click();
+    server.heldConsent = heldBack();
+    await there.getByRole('button', { name: 'Save' }).click();
+    await expect.poll(() => server.consents).toEqual([true]);
+
+    await network(page, 'offline');
+    await here.getByRole('button', { name: 'Save' }).click();
+    server.heldConsent.letGo();
+    await expect(there).toBeHidden();
+    const choice = other.getByRole('switch', { name: 'Statistics', disabled: false });
+    await expect(choice).toBeChecked();
+    await other.route(
+      CONSENT,
+      (route) => {
+        server.change({ statisticsConsent: false });
+        return route.abort();
+      },
+      { times: 1 },
+    );
+    await choice.click();
+    await expect.poll(() => server.signedIn?.statisticsConsent).toBe(false);
+    await everythingHasGone(other);
+    await network(page, 'online');
+
+    await expect(here).toBeHidden();
+    await everythingHasGone(page);
+    expect(server.consents).toEqual([true]);
+    await expect(
+      page.getByRole('switch', { name: 'Statistics', disabled: false }),
+    ).not.toBeChecked();
+  });
+}
+
+// The tab shows what was there before "yes" of the other tab, because its question about it has failed.
+test('"yes" to the statistics pressed over what is out of date does not replace a later "no" without an answer', async ({
+  page,
+}) => {
+  const server = new OneUser(anna);
+  await server.serve(page);
+  await page.goto('/profile');
+  const here = page.getByRole('switch', { name: 'Statistics' });
+  await expect(here).not.toBeChecked();
+  const other = await anotherTab(page, server);
+  await other.goto('/profile');
+  const there = other.getByRole('switch', { name: 'Statistics', disabled: false });
+  let failed = 0;
+  await page.route(`**${ME}`, (route) => {
+    failed += 1;
+    return route.abort();
+  });
+  await there.click();
+  await expect(there).toBeChecked();
+  await expect.poll(() => failed).toBe(1);
+
+  await network(page, 'offline');
+  await here.click();
+  await other.route(
+    CONSENT,
+    (route) => {
+      server.change({ statisticsConsent: false });
+      return route.abort();
+    },
+    { times: 1 },
+  );
+  await there.click();
+  await expect.poll(() => failed).toBe(2);
+  await everythingHasGone(other);
+  await page.unroute(`**${ME}`);
+  await server.serve(page);
+  await network(page, 'online');
+
+  await expect(page.getByRole('switch', { name: 'Statistics', disabled: false })).not.toBeChecked();
+  await everythingHasGone(page);
+  expect(server.consents).toEqual([true]);
+});
+
+test.describe('a change made there and back in another tab and read here both times', () => {
+  // An address not confirmed yet: the tab asks who is signed in each time the user comes back to it.
+  async function readsTwice(page: Page, server: OneUser, changes: Partial<MeResponse>[]) {
+    for (const change of changes) {
+      server.change(change);
+      const read = page.waitForResponse(`**${ME}`);
+      await comesBackToTheTab(page);
+      await read;
+      await everythingHasGone(page);
+    }
+  }
+
+  test('holds back "yes" to the statistics', async ({ page }) => {
+    const server = new OneUser({ ...anna, emailConfirmed: false });
+    await deafToTheOtherTabs(page);
+    await server.serve(page);
+    await page.goto('/profile');
+    const choice = page.getByRole('switch', { name: 'Statistics' });
+    await expect(choice).not.toBeChecked();
+    await network(page, 'offline');
+    await choice.click();
+
+    await readsTwice(page, server, [{ statisticsConsent: true }, { statisticsConsent: false }]);
+    await network(page, 'online');
+
+    await everythingHasGone(page);
+    await expect(
+      page.getByRole('switch', { name: 'Statistics', disabled: false }),
+    ).not.toBeChecked();
+    expect(server.consents).toEqual([]);
+  });
+
+  test('holds back a name, and the form says so', async ({ page }) => {
+    const server = new OneUser({ ...anna, emailConfirmed: false });
+    await deafToTheOtherTabs(page);
+    await server.serve(page);
+    await page.goto('/profile/name');
+    await page.getByRole('textbox', { name: 'Name' }).fill('Draft');
+    await network(page, 'offline');
+    await page.getByRole('button', { name: 'Save' }).click();
+
+    await readsTwice(page, server, [{ displayName: 'Kate' }, { displayName: anna.displayName }]);
+    await network(page, 'online');
+
+    await expect(page.getByText('Changed in another window.')).toBeVisible();
+    await expect(page.getByRole('textbox', { name: 'Name' })).toHaveValue('Draft');
+    expect(server.sent).toEqual([]);
+  });
+});
 
 test('the check before a change does not bring back a name replaced since', async ({ page }) => {
   const server = new OneUser(anna);

@@ -8,7 +8,7 @@ import { afterWaiting, noteEveryActionDoneBut, sentForTheNextUser } from '../tes
 import { learner, ME_PATH, problem, server } from '../testing/server';
 import { useConfirmEmail, useLetterAgain, useSendConfirmationLetter } from './emailConfirmation';
 import { isActionTakenBack, useResultOfTheLink } from './actions';
-import { noteAnActionDone } from './owner';
+import { noteAnActionDone } from './laterChoices';
 import { startAnotherSession } from './request';
 import { useToasts } from './toasts';
 

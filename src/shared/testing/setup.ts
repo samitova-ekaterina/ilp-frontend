@@ -6,6 +6,7 @@ import { forgetTheMissingTexts, startI18n } from '../i18n/i18n';
 import { rememberTheAcceptedAction } from '../services/acceptedAction';
 import { forgetTheCorrections } from '../services/me';
 import { forgetTheActions } from '../services/actions';
+import { startAnotherSession } from '../services/request';
 import { forgetThePauses } from '../services/shownRefusal';
 import { useCurrentRole } from '../services/currentRole';
 import { useToasts } from '../services/toasts';
@@ -75,6 +76,7 @@ afterEach(async () => {
   useToasts.getState().clear();
   useCurrentRole.setState({ role: null, section: null });
   rememberTheAcceptedAction(null);
+  startAnotherSession();
   forgetTheActions();
   forgetThePauses();
   forgetTheCorrections();
