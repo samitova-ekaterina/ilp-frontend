@@ -55,8 +55,9 @@ export default defineConfig({
   projects,
   webServer: [
     {
-      // The tests open the built application, the same files the hosting platform serves.
-      command: `npm run build && npm run preview -- --port ${PORT} --strictPort`,
+      // The tests open the built application; the hosting platform builds it with the same command.
+      // In the pipeline it is built already: the job Build has saved it, and the image of the site is compared with the same files.
+      command: `${process.env.CI ? '' : 'npm run build && '}npm run preview -- --port ${PORT} --strictPort`,
       url: `http://localhost:${PORT}`,
       // A server that already runs on the port may be another copy of the project: the run stops instead of testing it.
       reuseExistingServer: false,

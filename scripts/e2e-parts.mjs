@@ -19,6 +19,28 @@ export function countEach(report) {
   return counts;
 }
 
+/** How the tests of a JSON report ended, in the words of the summary. */
+export function countOutcomes(report) {
+  const outcomes = {
+    expected: 'passed',
+    flaky: 'passed',
+    unexpected: 'failed',
+    skipped: 'skipped',
+  };
+  const counts = { passed: 0, failed: 0, skipped: 0 };
+  const visit = ({ specs = [], suites = [] }) => {
+    for (const { status } of specs.flatMap(({ tests }) => tests)) {
+      if (!outcomes[status]) {
+        throw new Error(`A test ended with an unknown word: ${status}.`);
+      }
+      counts[outcomes[status]]++;
+    }
+    suites.forEach(visit);
+  };
+  report.suites.forEach(visit);
+  return counts;
+}
+
 // One line for every test that was lost, repeated or not expected.
 export function unlike(listed, reported) {
   return [...new Set([...listed.keys(), ...reported.keys()])]

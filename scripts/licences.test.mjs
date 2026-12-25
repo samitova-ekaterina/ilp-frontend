@@ -1,5 +1,10 @@
 import assert from 'node:assert/strict';
+import { spawnSync } from 'node:child_process';
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { test } from 'node:test';
+import { fileURLToPath } from 'node:url';
 import { isAllowed } from './licences.mjs';
 
 const LIBRARY = 'some-library@1.0.0';
@@ -27,3 +32,18 @@ for (const [licence, library, allowed] of EXAMPLES) {
     assert.equal(isAllowed(licence, library), allowed);
   });
 }
+
+test('the project itself is not checked as a library, and its name is not taken from a file that tells it twice', (t) => {
+  const folder = mkdtempSync(join(tmpdir(), 'licences-'));
+  t.after(() => rmSync(folder, { recursive: true }));
+  const script = fileURLToPath(new URL('./check-licences.mjs', import.meta.url));
+  const run = (text) => {
+    writeFileSync(join(folder, 'package.json'), text);
+    return spawnSync(process.execPath, [script], { cwd: folder, encoding: 'utf8' });
+  };
+  const right = run('{"name":"a","version":"1.0.0","private":true}');
+  assert.equal(right.status, 0, right.stderr);
+  const twice = run('{"name":"b","name":"a","version":"1.0.0","private":true}');
+  assert.equal(twice.status, 1);
+  assert.match(twice.stderr, /named twice: name/);
+});
