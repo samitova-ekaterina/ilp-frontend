@@ -192,3 +192,17 @@ export async function comesBackToTheTab(page: Page): Promise<void> {
     }, state);
   }
 }
+
+// React puts off its work through this channel, so late messages stand for a browser that is busy with something else.
+export async function inABusyBrowser(page: Page): Promise<void> {
+  await page.addInitScript(() => {
+    const AsItIs = window.MessageChannel;
+    window.MessageChannel = class extends AsItIs {
+      constructor() {
+        super();
+        const post = this.port2.postMessage.bind(this.port2);
+        this.port2.postMessage = (message: unknown) => void setTimeout(() => post(message), 40);
+      }
+    };
+  });
+}

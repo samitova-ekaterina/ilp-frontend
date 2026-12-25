@@ -2,7 +2,7 @@ import { zodResolver } from '@hookform/resolvers/zod';
 import { useId, useState } from 'react';
 import { useForm } from 'react-hook-form';
 import { useTranslation } from 'react-i18next';
-import { useLocation, useNavigation } from 'react-router';
+import { useLocation } from 'react-router';
 import { z } from 'zod';
 import { FormRefusal } from '../../../shared/components/FormRefusal';
 import { LeadTo } from '../../../shared/components/LeadTo';
@@ -17,7 +17,7 @@ import { ChangeScreen } from '../components/ChangeScreen';
 import styles from '../components/ChangeScreen.module.css';
 import { PROFILE_PATH } from '../paths';
 import { useClosedWhileSending } from '../../../shared/services/closedWhileSending';
-import { chosenAddress } from '../../../shared/services/openAddress';
+import { useChosenAddress } from '../../../shared/services/openAddress';
 import { isTheSameAddress, isThePage } from '../../../shared/services/thePage';
 import { useNotSentAfterLeaving } from '../../../shared/services/owner';
 import { useCorrectEmail } from '../services/profile';
@@ -131,9 +131,8 @@ function EmailForm() {
 export default function EmailPage() {
   const me = useMe();
   const { pathname } = useLocation();
-  // The page is drawn anew when a way is given up; where the user goes is known a moment earlier, in the press.
-  useNavigation();
-  const next = chosenAddress() ?? pathname;
+  // Where the user goes is known in the press itself, and again when the way is given up.
+  const next = useChosenAddress() ?? pathname;
   // The way back to the profile is the one this page takes itself.
   const leaving = !isTheSameAddress(next, pathname) && !isThePage(next, PROFILE_PATH);
   const confirmed = me.data?.emailConfirmed === true;

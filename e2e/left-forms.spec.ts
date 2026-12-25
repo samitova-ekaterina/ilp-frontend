@@ -5,6 +5,7 @@ import {
   comesBackToTheTab,
   expect,
   GUEST,
+  inABusyBrowser,
   learner,
   openWithHistory,
   test,
@@ -302,41 +303,46 @@ test.describe('an answer that comes while the texts of the next page are loading
     today.letGo();
   });
 
-  test('of an e-mail confirmed meanwhile is told also when the user comes back', async ({
-    page,
-  }) => {
-    const server = new Server();
-    server.signedIn = unconfirmed;
-    await server.serve(page);
-    const held = heldBack();
-    let asked = false;
-    await page.route('**/api/v1/users/me/email', async (route) => {
-      asked = true;
-      await held.done;
-      server.signedIn = anna;
-      return route.fulfill({
-        status: 409,
-        json: { code: 'user.email-already-confirmed', requestId: 'prepared' },
+  for (const browser of ['quick', 'busy']) {
+    test(`of an e-mail confirmed meanwhile is told also when the user comes back, in a ${browser} browser`, async ({
+      page,
+    }) => {
+      if (browser === 'busy') {
+        await inABusyBrowser(page);
+      }
+      const server = new Server();
+      server.signedIn = unconfirmed;
+      await server.serve(page);
+      const held = heldBack();
+      let asked = false;
+      await page.route('**/api/v1/users/me/email', async (route) => {
+        asked = true;
+        await held.done;
+        server.signedIn = anna;
+        return route.fulfill({
+          status: 409,
+          json: { code: 'user.email-already-confirmed', requestId: 'prepared' },
+        });
       });
+      const today = await goesToToday(page);
+      await page.goto('/profile/email');
+      await page.getByLabel('New e-mail').fill('new@example.com');
+      await page.getByLabel('Current password', { exact: true }).fill(PASSWORD);
+      await submit(page).click();
+      await expect.poll(() => asked).toBe(true);
+      await today.go();
+      held.letGo();
+      const told = messages(page).getByText(/^E-mail: /);
+      await expect(told).toBeVisible();
+      await expect(page).toHaveURL(/\/today$/);
+
+      await page.goBack();
+
+      await expect(heading(page, 'Profile')).toBeVisible();
+      await expect(told).toBeVisible();
+      today.letGo();
     });
-    const today = await goesToToday(page);
-    await page.goto('/profile/email');
-    await page.getByLabel('New e-mail').fill('new@example.com');
-    await page.getByLabel('Current password', { exact: true }).fill(PASSWORD);
-    await submit(page).click();
-    await expect.poll(() => asked).toBe(true);
-    await today.go();
-    held.letGo();
-    const told = messages(page).getByText(/^E-mail: /);
-    await expect(told).toBeVisible();
-    await expect(page).toHaveURL(/\/today$/);
-
-    await page.goBack();
-
-    await expect(heading(page, 'Profile')).toBeVisible();
-    await expect(told).toBeVisible();
-    today.letGo();
-  });
+  }
 
   test('is not taken away by a form of the same action that has asked for nothing', async ({
     page,

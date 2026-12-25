@@ -30,7 +30,7 @@ import { ChangedElsewhere, RefusedToAGuest } from './refusals';
 import { anotherTab, aTurnForTheMessages } from '../testing/otherTab';
 import { AnswerOfAnEarlierSession, ApiError, request, startAnotherSession } from './request';
 import { forgetThePauseOf, formOf, rememberThePause, useShownRefusal } from './shownRefusal';
-import { chosenAddress, openAddress } from './openAddress';
+import { openAddress, useChosenAddress } from './openAddress';
 import { useToasts } from './toasts';
 
 const PATH = '/api/v1/things';
@@ -1802,17 +1802,20 @@ it('keeps the refusal while the user, not arrived yet, chooses one more page', (
 
 it('knows where the user goes before the page has come, and nothing once the router is not heard', async () => {
   const { router, goes, forget, close } = aRouter();
-  expect([openAddress(), chosenAddress()]).toEqual(['/sign-in', '/sign-in']);
+  const { result: chosen } = renderHook(() => useChosenAddress());
+  expect([openAddress(), chosen.current]).toEqual(['/sign-in', '/sign-in']);
 
-  goes('/lessons');
+  act(() => {
+    goes('/lessons');
+  });
 
-  expect([openAddress(), chosenAddress()]).toEqual(['/sign-in', '/lessons']);
-  forget();
-  expect([openAddress(), chosenAddress()]).toEqual([null, null]);
+  expect([openAddress(), chosen.current]).toEqual(['/sign-in', '/lessons']);
+  act(() => forget());
+  expect([openAddress(), chosen.current]).toEqual([null, null]);
   expect(hasLeft('/sign-in')).toBe(false);
   goes('/today');
   await waitFor(() => expect(router.state.location.pathname).toBe('/today'));
-  expect([openAddress(), chosenAddress()]).toEqual([null, null]);
+  expect([openAddress(), chosen.current]).toEqual([null, null]);
   close();
 });
 
