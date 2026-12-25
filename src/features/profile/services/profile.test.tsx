@@ -33,7 +33,7 @@ import {
   startAnotherSession,
 } from '../../../shared/services/request';
 import { rememberThePause, useShownRefusal } from '../../../shared/services/shownRefusal';
-import { languageOfTheTexts } from '../../../shared/i18n/i18n';
+import { chooseLanguage, languageOfTheTexts } from '../../../shared/i18n/i18n';
 import { askOnce, useOnItsWay } from '../../../shared/services/actions';
 import { anotherTab, aTurnForTheMessages } from '../../../shared/testing/otherTab';
 import * as otherTabs from '../../../shared/services/otherTabs';
@@ -817,6 +817,21 @@ describe('the language of the screen after a change', () => {
 
     expect(languageOfTheTexts()).toBe('en');
     expect(localStorage.getItem('ilp.language')).toBeNull();
+  });
+
+  it('is kept for the next visit when another row is saved while it is still being chosen', async () => {
+    let turn = () => {};
+    vi.spyOn(i18n, 'changeLanguage').mockImplementationOnce(
+      () => new Promise((resolve) => (turn = () => resolve(i18n.t))),
+    );
+    const result = changing(() => HttpResponse.json(learner), 'name');
+    const choice = chooseLanguage('ru');
+
+    await act(() => result.current.mutateAsync({ displayName: 'Nina' }));
+    turn();
+    await choice;
+
+    expect(localStorage.getItem('ilp.language')).toBe('ru');
   });
 
   it('is not turned for the next user', async () => {
