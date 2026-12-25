@@ -380,9 +380,13 @@ export async function checkImage({
   try {
     network = numbered('network', 'create', name);
     const { id, site } = startSite('site');
-    const held = docker('exec', id, 'find', SITE, '!', '-type', 'd').split('\n');
-    const more = held.map((file) => file.slice(SITE.length)).filter((path) => !(path in files));
+    const found = docker('exec', id, 'find', SITE, '!', '-type', 'd').split('\n');
+    const held = found.map((file) => file.slice(SITE.length));
+    const more = held.filter((path) => !(path in files));
     expect(more.length === 0, `The image holds more than the built site: ${more.join(', ')}.`);
+    // A lost page would be answered with the page of the site, so its answer may not tell of it.
+    const lost = Object.keys(files).filter((path) => !held.includes(path));
+    expect(lost.length === 0, `The image has lost files of the built site: ${lost.join(', ')}.`);
     await checkPages(site, files, await waitFor(`${site}/`, 200));
     await checkRefusal(site, page);
     log('Without the server the pages open and requests to /api/ are refused with 502.');

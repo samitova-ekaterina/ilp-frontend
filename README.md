@@ -291,7 +291,7 @@ After a successful build of the site the pipeline builds this image and starts i
 
 Whether the application works is shown by the end-to-end tests: in the pipeline they open the same saved site in the three browsers, and a script, a style file or a font that a page asks for and the site does not have fails the test. A file that no page asks for in these tests, such as a font for another alphabet, is only compared.
 
-At the end the check removes the containers and the network that it made; it fails when one of them stays. The image is not published anywhere. On a computer the same check is started with these commands, each after the one before it has passed:
+At the end the check removes the containers and the network that it made; it fails when one of them stays. The image is not published anywhere. Before a start on a computer make sure that the folder `public` holds only the files of the repository: a file that [`.dockerignore`](.dockerignore) leaves out, such as `.DS_Store`, gets into `dist` but not into the image, and the check fails. The same check is started there with these commands, each after the one before it has passed:
 
 ```
 npm ci
