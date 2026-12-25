@@ -44,12 +44,26 @@ async function savesThePassword(page: Page, password = PASSWORD): Promise<void> 
   await save(page).click();
 }
 
+// The address is clean before the page has drawn the link: React works by messages, so it is given its turns first.
+async function theLinkIsDrawn(page: Page): Promise<void> {
+  await expect(page).toHaveURL(/\/(password-reset|email-confirmation)$/);
+  await page.evaluate(async () => {
+    for (let turn = 0; turn < 20; turn += 1) {
+      await new Promise((done) => {
+        const { port1, port2 } = new MessageChannel();
+        port1.onmessage = done;
+        port2.postMessage(null);
+      });
+    }
+  });
+}
+
 // A link opened in the same tab, as from a letter read in it: the address changes only after #.
 async function opensTheLink(page: Page, value: string): Promise<void> {
   await page.evaluate((hash) => {
     window.location.hash = hash;
   }, value);
-  await expect(page).toHaveURL(/\/(password-reset|email-confirmation)$/);
+  await theLinkIsDrawn(page);
 }
 
 // The letter opened from another page of the same tab, whose code has been loaded already.
@@ -58,7 +72,7 @@ async function opensTheLetter(page: Page, value: string): Promise<void> {
     window.history.pushState({ idx: 101, key: hash, usr: null }, '', `/email-confirmation#${hash}`);
     window.dispatchEvent(new PopStateEvent('popstate', { state: window.history.state }));
   }, value);
-  await expect(page).toHaveURL(/\/email-confirmation$/);
+  await theLinkIsDrawn(page);
 }
 
 async function entryOfTheHistory(page: Page): Promise<string> {
