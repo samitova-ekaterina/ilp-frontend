@@ -25,6 +25,7 @@
     "src/shared/services/statisticsConsent.ts",
     "src/features/profile/services/profile.ts",
     "src/features/profile/services/displayName.ts",
+    "src/features/profile/services/savedAtThePress.ts",
     "src/features/profile/services/timeZones.ts",
     "src/features/profile/services/passwordLayout.ts",
     "src/features/profile/services/refusalLine.ts",

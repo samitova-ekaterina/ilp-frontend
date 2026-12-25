@@ -17,6 +17,7 @@ import { useChangeProfile } from '../services/profile';
 import { askOnce, useOnItsWay } from '../../../shared/services/actions';
 import { useRefusalLine } from '../services/refusalLine';
 import { useBackToTheProfile } from '../services/saved';
+import { useSavedUntilThePress } from '../services/savedAtThePress';
 
 type Values = { interfaceLanguage: string };
 
@@ -57,13 +58,16 @@ function LanguageForm({ languages }: { languages: Language[] }) {
   const change = useChangeProfile('language');
   const onItsWay = useOnItsWay('language');
   const back = useBackToTheProfile();
+  const shown = useSavedUntilThePress<Values>({
+    interfaceLanguage: me.data?.interfaceLanguage ?? '',
+  });
   const {
     register,
     handleSubmit,
     setError,
     formState: { errors },
   } = useForm<Values>({
-    values: { interfaceLanguage: me.data?.interfaceLanguage ?? '' },
+    values: shown.values,
     resetOptions: { keepDirtyValues: true },
   });
   const refusal = useRefusalLine(setError, ['interfaceLanguage'], 'language');
@@ -75,6 +79,7 @@ function LanguageForm({ languages }: { languages: Language[] }) {
     }
     refusal.clear();
     fields.close();
+    shown.keep();
     change.mutate(values, {
       onError: (error) => {
         fields.open();
