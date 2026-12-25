@@ -1256,7 +1256,7 @@ it('leaves alone what waits for the network and is no action of a user', async (
   await waitFor(() => expect(other.result.current.data).toBe('sent'));
 });
 
-it('passes on a refusal with a pause of an action without a name', async () => {
+it('passes on the refusal with its pause as the server gave it', async () => {
   theServerCountsTheChanges();
   server.use(
     http.patch(PATH, () =>
@@ -1270,7 +1270,9 @@ it('passes on a refusal with a pause of an action without a name', async () => {
 
   act(() => result.current.mutate('Anna'));
 
-  await waitFor(() => expect(result.current.error).toMatchObject({ status: 429 }));
+  await waitFor(() =>
+    expect(result.current.error).toMatchObject({ status: 429, retryAfterSeconds: 120 }),
+  );
 });
 
 it('takes no pause from a failure that is no answer of the server', async () => {
