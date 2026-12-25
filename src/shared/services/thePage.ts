@@ -1,5 +1,8 @@
 import { matchPath } from 'react-router';
 
+// The place "Skip to content" leads to.
+export const CONTENT_ID = 'content';
+
 // The router reads each part of the address decoded, so /%70assword opens /password: the same reading here.
 // A slash written as %2F stays inside its part, and a part that is not a valid code is read as it stands.
 function asTheRouterReads(pathname: string): string {

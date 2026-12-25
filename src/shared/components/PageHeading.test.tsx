@@ -48,3 +48,44 @@ it('puts a short text at the end of the line of the heading, under the row the l
   expect(row).toHaveTextContent('Create account1/2');
   expect(row.nextElementSibling).toHaveTextContent('Confirm your e-mail');
 });
+
+function Screens({ first }: { first: boolean }) {
+  return (
+    <>
+      <PageHeading note={first ? '1/2' : '2/2'}>Create account</PageHeading>
+      <p>
+        <a href="#menu">Menu</a>
+      </p>
+      {first ? <button type="button">Next</button> : <input aria-label="Age" />}
+    </>
+  );
+}
+
+it('takes the focus when what had it has gone with the last screen', () => {
+  const { rerender } = render(<Screens first />);
+  screen.getByRole('button', { name: 'Next' }).focus();
+
+  rerender(<Screens first={false} />);
+
+  expect(screen.getByRole('heading', { level: 1 })).toHaveFocus();
+});
+
+it('leaves the focus where it is, also when the page changes', () => {
+  const { rerender } = render(<Screens first />);
+  screen.getByRole('link', { name: 'Menu' }).focus();
+
+  rerender(<Screens first={false} />);
+
+  expect(screen.getByRole('link', { name: 'Menu' })).toHaveFocus();
+});
+
+it('does not take the focus of a user who has put it nowhere while the pressed button is still there', () => {
+  const { rerender } = render(<Screens first />);
+  const next = screen.getByRole('button', { name: 'Next' });
+  next.focus();
+  next.blur();
+
+  rerender(<Screens first />);
+
+  expect(document.body).toHaveFocus();
+});

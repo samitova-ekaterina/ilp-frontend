@@ -1,4 +1,10 @@
+import type { Page } from '@playwright/test';
 import { expect, learner, test } from './app.ts';
+
+// The device remembers the section a moment after its heading is on the screen.
+async function remembers(page: Page, section: string): Promise<void> {
+  await expect.poll(() => page.evaluate(() => localStorage.getItem('ilp.section'))).toBe(section);
+}
 
 test('a user with both roles changes the role by its icon and comes back to it on the device', async ({
   page,
@@ -24,6 +30,7 @@ test('a user with both roles changes the role by its icon and comes back to it o
     .getByRole('link', { name: 'Profile' })
     .click();
   await expect(page.getByRole('heading', { level: 1, name: 'Profile' })).toBeVisible();
+  await remembers(page, '/profile');
 
   await page.goto('/sign-in');
 
@@ -38,6 +45,7 @@ test('a user with both roles opens the lessons when the device remembers nothing
 }) => {
   await page.goto('/today');
   await expect(page.getByRole('heading', { level: 1, name: 'Today' })).toBeVisible();
+  await remembers(page, '/today');
 
   await page.evaluate(() => localStorage.clear());
   await page.goto('/sign-in');
@@ -90,12 +98,14 @@ for (const [mine, others] of [
     await other.route('**/api/v1/users/me', (route) => route.fulfill({ json: user }));
     await other.goto(`/${others.toLowerCase()}`);
     await expect(other.getByRole('heading', { level: 1, name: others })).toBeVisible();
+    await remembers(other, `/${others.toLowerCase()}`);
     await other.close();
 
     await sections.getByRole('link', { name: 'Profile' }).click();
     await expect(page.getByRole('heading', { level: 1, name: 'Profile' })).toBeVisible();
     await sections.getByRole('link', { name: mine }).click();
     await expect(page.getByRole('heading', { level: 1, name: mine })).toBeVisible();
+    await remembers(page, `/${mine.toLowerCase()}`);
 
     await page.goto('/');
     await expect(page.getByRole('heading', { level: 1, name: mine })).toBeVisible();
@@ -115,6 +125,7 @@ test('the section opened again from a page under it is the one opened last', asy
   await other.route('**/api/v1/users/me', (route) => route.fulfill({ json: user }));
   await other.goto('/today');
   await expect(other.getByRole('heading', { level: 1, name: 'Today' })).toBeVisible();
+  await remembers(other, '/today');
   await other.close();
 
   await page
@@ -122,6 +133,7 @@ test('the section opened again from a page under it is the one opened last', asy
     .getByRole('link', { name: 'Lessons' })
     .click();
   await expect(page.getByRole('heading', { level: 1, name: 'Lessons' })).toBeVisible();
+  await remembers(page, '/lessons');
 
   await page.goto('/');
   await expect(page.getByRole('heading', { level: 1, name: 'Lessons' })).toBeVisible();

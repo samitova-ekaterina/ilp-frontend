@@ -1,74 +1,19 @@
 import type { Page } from '@playwright/test';
 import type { LearningLinkResponse, MeResponse } from '../src/shared/models/api/index.ts';
-import { expect, GUEST, learner, teacherAndLearner, test, withTheToken } from './app.ts';
-import { aLink, anna, bob, heldBack, Server, signIn } from './twoUsers.ts';
+import { countTheMessages, everythingHasGone, untilUsed } from './answers.ts';
+import {
+  comesBackToTheTab,
+  expect,
+  GUEST,
+  learner,
+  teacherAndLearner,
+  test,
+  withTheToken,
+} from './app.ts';
+import { aLink, anna, anotherTab, bob, heldBack, OneUser, signIn } from './twoUsers.ts';
 
 const QUESTION = 'Count how you use ILP?';
 const CONFIRMED = 'Your e-mail is confirmed.';
-
-// The changes of the own data beside those of the common server: what each of them leaves in the answer "who am I".
-class OneUser extends Server {
-  readonly sent: string[] = [];
-
-  constructor(user: MeResponse) {
-    super();
-    this.signedIn = user;
-  }
-
-  change(changed: Partial<MeResponse>): void {
-    this.signedIn = this.signedIn && { ...this.signedIn, ...changed };
-  }
-
-  override async serve(page: Page): Promise<void> {
-    await super.serve(page);
-    page.on('request', (request) => {
-      if (request.method() !== 'GET') {
-        this.sent.push(`${request.method()} ${new URL(request.url()).pathname}`);
-      }
-    });
-    await page.route('**/api/v1/users/me', (route) => {
-      if (route.request().method() !== 'PATCH') {
-        return route.fallback();
-      }
-      this.change(route.request().postDataJSON() as Partial<MeResponse>);
-      return route.fulfill({ status: 204 });
-    });
-    for (const [kind, role] of [
-      ['teaching', 'teacher'],
-      ['learning', 'learner'],
-    ] as const) {
-      await page.route(`**/api/v1/users/me/${kind}`, (route) => {
-        this.change({ roles: [...new Set([...(this.signedIn?.roles ?? []), role])] });
-        return route.fulfill({ status: 204 });
-      });
-    }
-    await page.route('**/api/v1/email-confirmations', (route) => {
-      const { value } = route.request().postDataJSON() as { value: string };
-      if (value === 'own') {
-        this.change({ emailConfirmed: true });
-      }
-      return route.fulfill({ status: 204 });
-    });
-  }
-}
-
-async function anotherTab(page: Page, server: OneUser): Promise<Page> {
-  const other = await page.context().newPage();
-  await server.serve(other);
-  return other;
-}
-
-async function comesBackToTheTab(page: Page): Promise<void> {
-  for (const state of ['hidden', 'visible']) {
-    await page.evaluate((visibility) => {
-      Object.defineProperty(document, 'visibilityState', {
-        configurable: true,
-        get: () => visibility,
-      });
-      document.dispatchEvent(new Event('visibilitychange'));
-    }, state);
-  }
-}
 
 const WAYS = ['the channel', 'the storage of the browser'] as const;
 
@@ -321,7 +266,7 @@ test.describe('the letter opened on another device', () => {
     await expect(page.getByRole('textbox', { name: 'Name' })).toHaveValue('Anna, not saved yet');
     const next = server.holdTheNextRead();
     await comesBackToTheTab(page);
-    await page.evaluate(() => fetch('/api/v1/languages').then(() => undefined));
+    await everythingHasGone(page);
     expect(server.nextRead).toBe(next);
   });
 });
@@ -344,7 +289,7 @@ test.describe('back at the tab with the e-mail not confirmed', () => {
     await expect.poll(() => server.signedIn).toBe(null);
 
     await comesBackToTheTab(page);
-    await page.evaluate(() => fetch('/api/v1/languages').then(() => undefined));
+    await everythingHasGone(page, /\/sessions\/current$/);
     held.letGo();
 
     await expect(page.getByRole('heading', { level: 1, name: 'Sign in' })).toBeVisible();
@@ -395,7 +340,7 @@ test.describe('back at the tab with the e-mail not confirmed', () => {
     await expect.poll(() => sent).toBe(true);
 
     await comesBackToTheTab(page);
-    await page.evaluate(() => fetch('/api/v1/languages').then(() => undefined));
+    await everythingHasGone(page, /\/users\/me\/email$/);
     await expect(page.getByLabel('New e-mail')).toHaveValue('new@example.com');
     held.letGo();
 
@@ -432,6 +377,208 @@ test.describe('what another tab has made out of date', () => {
     await expect(page.getByRole('main').getByRole('button', { name: 'Sign in' })).toBeEnabled();
   });
 
+  for (const form of ['open', 'left meanwhile', 'open again']) {
+    // The answer to the try was on its way when the pause was lifted.
+    test(`a pause that comes late, after a new password there, its form ${form}; the pause of the next try holds`, async ({
+      page,
+    }) => {
+      const server = new OneUser(anna);
+      server.signedIn = null;
+      await server.serve(page);
+      const held = heldBack();
+      let tries = 0;
+      await page.route('**/api/v1/sessions', async (route) => {
+        tries += 1;
+        if (tries === 1) {
+          await held.done;
+        }
+        return route.fulfill({
+          status: 429,
+          headers: { 'Retry-After': '600' },
+          json: { code: 'auth.too-many-attempts', requestId: 'prepared' },
+        });
+      });
+      await page.goto('/sign-in');
+      await signIn(page, anna);
+      await expect.poll(() => tries).toBe(1);
+      if (form !== 'open') {
+        await page.getByRole('link', { name: 'Forgot password?' }).click();
+        await expect(
+          page.getByRole('heading', { level: 1, name: 'Forgot password' }),
+        ).toBeVisible();
+      }
+      if (form === 'open again') {
+        await page.goBack();
+        await expect(page.getByRole('button', { name: 'Signing in…' })).toBeVisible();
+      }
+      const letter = await anotherTab(page, server);
+      await letter.route('**/api/v1/password-resets', (route) => route.fulfill({ status: 204 }));
+      await letter.goto('/password-reset#own');
+      await letter.getByLabel('New password', { exact: true }).fill('a password of the test');
+      await letter.getByRole('button', { name: 'Save password' }).click();
+      await expect(letter.getByText(/^Password changed/)).toBeVisible();
+
+      await untilUsed(page, '/api/v1/sessions', held.letGo);
+
+      const send = page.getByRole('main').getByRole('button', { name: 'Sign in' });
+      if (form === 'left meanwhile') {
+        await expect(page.getByText(/Too many attempts/)).toHaveCount(0);
+        await page.goBack();
+      } else {
+        await expect(page.getByText(/Too many attempts\.$/)).toBeVisible();
+      }
+      await expect(send).toBeEnabled();
+      await page.getByLabel('E-mail').fill(anna.email);
+      await page.getByLabel('Password', { exact: true }).fill('a password of the test');
+      await send.click();
+      await expect(page.getByText('Too many attempts. Try again in 10 minutes.')).toBeVisible();
+      await expect(send).toBeDisabled();
+    });
+  }
+
+  for (const there of [false, true]) {
+    test(`the message of a pause of Send again, once the e-mail is corrected ${there ? 'there' : 'here'}`, async ({
+      page,
+    }) => {
+      const server = new OneUser({ ...anna, emailConfirmed: false });
+      await server.serve(page);
+      await page.route('**/api/v1/email-confirmation-letters', (route) =>
+        route.fulfill({
+          status: 429,
+          headers: { 'Retry-After': '600' },
+          json: { code: 'auth.too-many-attempts', requestId: 'prepared' },
+        }),
+      );
+      await page.goto(there ? '/profile' : '/profile/email');
+      await page.getByRole('button', { name: 'Send again' }).click();
+      await expect(page.getByText(/^Too many attempts/)).toBeVisible();
+      const tab = there ? await anotherTab(page, server) : page;
+      await tab.route('**/api/v1/users/me/email', (route) => {
+        server.change({ email: 'new@example.com' });
+        return route.fulfill({ status: 204 });
+      });
+      if (there) {
+        await tab.goto('/profile/email');
+      }
+      await tab.getByLabel('New e-mail').fill('new@example.com');
+      await tab.getByLabel('Current password', { exact: true }).fill('a password of the test');
+
+      await tab.getByRole('button', { name: 'Save' }).click();
+
+      await expect(page.getByRole('link', { name: 'E-mail new@example.com' })).toBeVisible();
+      await expect(page.getByText(/^Too many attempts/)).toHaveCount(0);
+    });
+  }
+
+  test('the message of a pause of Send again, once the profile names the new e-mail before the correction is answered', async ({
+    page,
+  }) => {
+    const server = new OneUser({ ...anna, emailConfirmed: false });
+    await server.serve(page);
+    await page.route('**/api/v1/email-confirmation-letters', (route) =>
+      route.fulfill({
+        status: 429,
+        headers: { 'Retry-After': '600' },
+        json: { code: 'auth.too-many-attempts', requestId: 'prepared' },
+      }),
+    );
+    const answer = heldBack();
+    let saved = false;
+    await page.route('**/api/v1/users/me/email', async (route) => {
+      server.change({ email: 'new@example.com' });
+      saved = true;
+      await answer.done;
+      return route.abort();
+    });
+    await page.goto('/profile/email');
+    await page.getByRole('button', { name: 'Send again' }).click();
+    await expect(page.getByText(/^Too many attempts/)).toBeVisible();
+    await page.getByLabel('New e-mail').fill('new@example.com');
+    await page.getByLabel('Current password', { exact: true }).fill('a password of the test');
+    await page.getByRole('button', { name: 'Save' }).click();
+    await expect.poll(() => saved).toBe(true);
+    const read = page.waitForResponse('**/api/v1/users/me');
+    await comesBackToTheTab(page);
+    await read;
+
+    await expect(page.getByText(/^Too many attempts/)).toHaveCount(0);
+    await expect(page.getByRole('button', { name: 'Send again' })).toBeEnabled();
+    answer.letGo();
+  });
+
+  for (const where of ['here', 'in the other tab'] as const) {
+    test(`the pause of the new e-mail, asked for ${where}, stays when the correction is answered after it`, async ({
+      page,
+    }) => {
+      const server = new OneUser({ ...anna, emailConfirmed: false });
+      await server.serve(page);
+      const answer = heldBack();
+      let saved = false;
+      await page.route('**/api/v1/users/me/email', async (route) => {
+        server.change({ email: 'new@example.com' });
+        saved = true;
+        await answer.done;
+        return route.fulfill({ status: 204 });
+      });
+      const other = await anotherTab(page, server);
+      await other.goto('/profile');
+      const asks = where === 'here' ? page : other;
+      await asks.route('**/api/v1/email-confirmation-letters', (route) =>
+        route.fulfill({
+          status: 429,
+          headers: { 'Retry-After': '600' },
+          json: { code: 'auth.too-many-attempts', requestId: 'prepared' },
+        }),
+      );
+      await page.goto('/profile/email');
+      await page.getByLabel('New e-mail').fill('new@example.com');
+      await page.getByLabel('Current password', { exact: true }).fill('a password of the test');
+      await page.getByRole('button', { name: 'Save' }).click();
+      await expect.poll(() => saved).toBe(true);
+      const read = asks.waitForResponse('**/api/v1/users/me');
+      await comesBackToTheTab(asks);
+      await read;
+      await asks.getByRole('button', { name: 'Send again' }).click();
+      await expect(asks.getByText(/^Too many attempts/)).toBeVisible();
+
+      answer.letGo();
+      await expect(page.getByText(/^E-mail changed\./)).toBeVisible();
+      await everythingHasGone(asks);
+
+      await expect(asks.getByText(/^Too many attempts/)).toBeVisible();
+    });
+  }
+
+  test('a late failure of the check after a new password, once a change there has named the user', async ({
+    page,
+  }) => {
+    const server = new OneUser(anna);
+    await server.serve(page);
+    const check = heldBack();
+    await page.route('**/api/v1/password-resets', (route) => {
+      server.nextRead = check;
+      server.nextReadFails = 503;
+      return route.fulfill({ status: 204 });
+    });
+    await page.goto('/password-reset#of-another-account');
+    await page.getByLabel('New password', { exact: true }).fill('a password of the test');
+    await page.getByRole('button', { name: 'Save password' }).click();
+    await expect.poll(() => server.nextReadFails).toBeNull();
+    const other = await anotherTab(page, server);
+    await other.goto('/profile/name');
+    await other.getByRole('textbox', { name: 'Name' }).fill('Annastasia');
+    const read = page.waitForResponse(
+      (response) => response.url().endsWith('/api/v1/users/me') && response.status() === 200,
+    );
+    await other.getByRole('button', { name: 'Save' }).click();
+    await read;
+
+    check.letGo();
+
+    await expect(page.getByText(/You are still signed in to your own account/)).toBeVisible();
+    await expect(page.getByRole('main').getByText('Sign in', { exact: true })).toHaveCount(0);
+  });
+
   test('not the pause of the sign-in after a confirmed e-mail there', async ({ page }) => {
     const server = new OneUser(anna);
     server.signedIn = null;
@@ -447,11 +594,12 @@ test.describe('what another tab has made out of date', () => {
     await signIn(page, anna);
     await expect(page.getByText(/^Too many attempts/)).toBeVisible();
     const letter = await anotherTab(page, server);
+    const heard = await countTheMessages(page);
     await letter.goto('/email-confirmation#own');
     await expect(letter.getByText(CONFIRMED)).toBeVisible();
 
-    // What the other tab has told is heard before the answer to this request of the page.
-    await page.evaluate(() => fetch('/api/v1/languages').then(() => undefined));
+    await expect.poll(heard).toBeGreaterThan(0);
+    await everythingHasGone(page);
 
     await expect(page.getByText(/^Too many attempts/)).toBeVisible();
     await expect(page.getByRole('main').getByRole('button', { name: 'Sign in' })).toBeDisabled();
@@ -608,6 +756,66 @@ test.describe('what another tab has made out of date', () => {
     }
   }
 
+  // The other tab saves the same row while this one waits: the later one stays there, and what was typed here is not lost.
+  async function typedAndWaiting(page: Page): Promise<{ server: OneUser; other: Page }> {
+    const server = new OneUser(anna);
+    await server.serve(page);
+    await page.goto('/profile/name');
+    const other = await anotherTab(page, server);
+    await other.goto('/profile/name');
+    await page.getByRole('textbox', { name: 'Name' }).fill('Before');
+    await page.evaluate(() => window.dispatchEvent(new Event('offline')));
+    await page.getByRole('button', { name: 'Save' }).click();
+    await expect(page.getByRole('button', { name: 'Saving…' })).toBeDisabled();
+    return { server, other };
+  }
+
+  async function savesTheName(other: Page, name: string): Promise<void> {
+    await other.goto('/profile/name');
+    await other.getByRole('textbox', { name: 'Name' }).fill(name);
+    await other.getByRole('button', { name: 'Save' }).click();
+    await expect(other.getByRole('link', { name: `Name ${name}` })).toBeVisible();
+  }
+
+  for (const { how, names } of [
+    { how: 'another name', names: ['Later'] },
+    { how: 'the same name again', names: ['Anna Kowalska'] },
+    { how: 'another name and the first one back', names: ['Later', 'Anna Kowalska'] },
+  ]) {
+    test(`the name not sent yet, once ${how} is saved there: the form says so and keeps it`, async ({
+      page,
+    }) => {
+      const { server, other } = await typedAndWaiting(page);
+      for (const name of names) {
+        await savesTheName(other, name);
+      }
+
+      await page.evaluate(() => window.dispatchEvent(new Event('online')));
+
+      const field = page.getByRole('textbox', { name: 'Name' });
+      await expect(field).toHaveAccessibleDescription('Changed in another window.');
+      await expect(field).toHaveValue('Before');
+      expect(server.signedIn?.displayName).toBe(names.at(-1));
+      // Pressed again, it is the later one.
+      await page.getByRole('button', { name: 'Save' }).click();
+      await expect(page.getByRole('link', { name: 'Name Before' })).toBeVisible();
+      expect(server.signedIn?.displayName).toBe('Before');
+    });
+  }
+
+  test('the name not sent yet, its form left: a message names it', async ({ page }) => {
+    const { server, other } = await typedAndWaiting(page);
+    // The message about the network stands over Back: the menu leads away from the form too.
+    await page.getByRole('navigation').getByRole('link', { name: 'Profile' }).click();
+    await savesTheName(other, 'Later');
+
+    await page.evaluate(() => window.dispatchEvent(new Event('online')));
+
+    await expect(page.getByText('Name: Changed in another window.')).toBeVisible();
+    await expect(page.getByRole('link', { name: 'Name Later' })).toBeVisible();
+    expect(server.signedIn?.displayName).toBe('Later');
+  });
+
   test('the language saved here before the one saved there', async ({ page }) => {
     const server = new OneUser(anna);
     await server.serve(page);
@@ -634,6 +842,177 @@ test.describe('what another tab has made out of date', () => {
     await expect(page.getByText('Language saved.')).toBeVisible();
     await expect(page.getByRole('link', { name: 'Language English' })).toBeVisible();
     await expect(page.locator('html')).toHaveAttribute('lang', 'en');
+  });
+});
+
+for (const way of WAYS) {
+  test.describe(`the groups in two tabs, through ${way}`, () => {
+    test.use({ user: GUEST });
+
+    test('a group left in one goes from the other with its question and from the number in the profile', async ({
+      page,
+    }) => {
+      if (way !== 'the channel') {
+        await page
+          .context()
+          .addInitScript(() => Reflect.deleteProperty(window, 'BroadcastChannel'));
+      }
+      const server = new OneUser(anna);
+      let groups = [
+        { id: 'morning', name: 'Morning' },
+        { id: 'evening', name: 'Evening' },
+      ];
+      let left = 0;
+      const tabs = [page, await page.context().newPage(), await page.context().newPage()] as const;
+      for (const tab of tabs) {
+        await server.serve(tab);
+        await tab.route('**/api/v1/learning-links', (route) =>
+          route.fulfill({ json: [{ ...aLink(anna), groups }] }),
+        );
+        await tab.route('**/api/v1/groups/*/membership', (route) => {
+          left += 1;
+          groups = groups.filter(({ id }) => !route.request().url().includes(id));
+          return route.fulfill({ status: 204 });
+        });
+      }
+      const [here, there, profile] = tabs;
+      await profile.goto('/profile');
+      await expect(profile.getByRole('link', { name: 'My groups 2 groups' })).toBeVisible();
+      for (const tab of [here, there]) {
+        await tab.goto('/profile/groups');
+        await tab.getByRole('button', { name: 'Leave group' }).first().click();
+        await expect(tab.getByRole('dialog').getByText('Morning')).toBeVisible();
+      }
+
+      await here.getByRole('dialog').getByRole('button', { name: 'Leave', exact: true }).click();
+      await expect(here.getByText('You left the group.')).toBeVisible();
+
+      await expect(there.getByRole('dialog')).toBeHidden();
+      await expect(there.getByText('Morning')).toHaveCount(0);
+      await expect(there.getByText('Evening')).toBeVisible();
+      await expect(there.getByText('You left the group.')).toHaveCount(0);
+      await expect(profile.getByRole('link', { name: 'My groups 1 group' })).toBeVisible();
+      expect(left).toBe(1);
+    });
+  });
+}
+
+test.describe('a new sign-in without a reload', () => {
+  test.use({ user: GUEST });
+  const both = { ...teacherAndLearner, email: 'both@example.com' };
+
+  async function signsOutAndInAgain(page: Page) {
+    await page.getByRole('button', { name: 'Sign out' }).click();
+    await expect(page).toHaveURL(/\/sign-in$/);
+    await signIn(page, both);
+  }
+
+  test('opens the section used last on the device, in another tab too', async ({ page }) => {
+    const server = new OneUser(both);
+    server.accounts = [both];
+    await server.serve(page);
+    await page.goto('/profile');
+    const sections = page.getByRole('navigation', { name: 'Sections' });
+    await expect(sections.getByRole('link', { name: 'Lessons' })).toBeVisible();
+    const other = await anotherTab(page, server);
+    await other.goto('/today');
+    await expect(other.getByRole('heading', { level: 1, name: 'Today' })).toBeVisible();
+    await other.close();
+
+    await signsOutAndInAgain(page);
+
+    await expect(page.getByRole('heading', { level: 1, name: 'Today' })).toBeVisible();
+    await expect(page).toHaveURL(/\/today$/);
+    // The page both roles share has the menu of the role used last.
+    await sections.getByRole('link', { name: 'Profile' }).click();
+    await expect(page.getByRole('heading', { level: 1, name: 'Profile' })).toBeVisible();
+    await expect(sections.getByRole('link', { name: 'Today' })).toBeVisible();
+  });
+
+  test('opens the section used last here, also when another tab comes back to its own page first', async ({
+    page,
+  }) => {
+    const server = new OneUser(both);
+    server.accounts = [both];
+    await server.serve(page);
+    const other = await anotherTab(page, server);
+    await other.goto('/lessons');
+    await expect(other.getByRole('heading', { level: 1, name: 'Lessons' })).toBeVisible();
+    await page.goto('/today');
+    await expect(page.getByRole('heading', { level: 1, name: 'Today' })).toBeVisible();
+    const sections = page.getByRole('navigation', { name: 'Sections' });
+    await sections.getByRole('link', { name: 'Profile' }).click();
+    await page.getByRole('button', { name: 'Sign out' }).click();
+    await expect(page).toHaveURL(/\/sign-in$/);
+    await expect(other).toHaveURL(/\/sign-in/);
+    const who = heldBack();
+    await page.route('**/api/v1/users/me', async (route) => {
+      await who.done;
+      return route.fallback();
+    });
+
+    await signIn(page, both);
+    await expect(other.getByRole('heading', { level: 1, name: 'Lessons' })).toBeVisible();
+    who.letGo();
+
+    await expect(page.getByRole('heading', { level: 1, name: 'Profile' })).toBeVisible();
+    await expect(sections.getByRole('link', { name: 'Today' })).toBeVisible();
+  });
+
+  test('opens the section used last in the tab when the full storage has not kept it', async ({
+    page,
+  }) => {
+    const server = new OneUser(both);
+    server.accounts = [both];
+    await server.serve(page);
+    await page.goto('/lessons');
+    await expect(page.getByRole('heading', { level: 1, name: 'Lessons' })).toBeVisible();
+    await page.evaluate(() => {
+      Storage.prototype.setItem = () => {
+        throw new DOMException('The storage is full.', 'QuotaExceededError');
+      };
+    });
+    await page.getByRole('button', { name: 'Learning' }).click();
+    await expect(page.getByRole('heading', { level: 1, name: 'Today' })).toBeVisible();
+
+    await page
+      .getByRole('navigation', { name: 'Sections' })
+      .getByRole('link', { name: 'Profile' })
+      .click();
+    await signsOutAndInAgain(page);
+
+    await expect(page.getByRole('heading', { level: 1, name: 'Profile' })).toBeVisible();
+    await expect(
+      page.getByRole('navigation', { name: 'Sections' }).getByRole('link', { name: 'Today' }),
+    ).toBeVisible();
+  });
+
+  test('opens the section used last in the tab when the browser keeps nothing', async ({
+    page,
+  }) => {
+    await page.addInitScript(() => {
+      const refuse = () => {
+        throw new DOMException('The storage is closed.', 'SecurityError');
+      };
+      Storage.prototype.getItem = refuse;
+      Storage.prototype.setItem = refuse;
+    });
+    const server = new OneUser(both);
+    server.accounts = [both];
+    await server.serve(page);
+    await page.goto('/today');
+    await expect(page.getByRole('heading', { level: 1, name: 'Today' })).toBeVisible();
+    await page
+      .getByRole('navigation', { name: 'Sections' })
+      .getByRole('link', { name: 'Profile' })
+      .click();
+
+    await signsOutAndInAgain(page);
+
+    await expect(page.getByRole('heading', { level: 1, name: 'Profile' })).toBeVisible();
+    await expect(
+      page.getByRole('navigation', { name: 'Sections' }).getByRole('link', { name: 'Today' }),
+    ).toBeVisible();
   });
 });
 
@@ -681,14 +1060,30 @@ for (const window of WINDOWS) {
   test.describe(`${window.name}, closed without the network`, () => {
     test.use({ user: window.user });
 
-    async function asksAndConfirms(page: Page, offline: boolean) {
+    async function asksAndConfirms(page: Page, offline: boolean, refusesTheToken = false) {
       await withTheToken(page);
       const answer = heldBack();
+      const token = heldBack();
       let sent = 0;
+      let refused = false;
+      let tokensAsked = 0;
       await page.route(window.api, async (route) => {
         sent += 1;
         await answer.done;
+        if (refusesTheToken && sent === 1) {
+          refused = true;
+          return route.fulfill({ status: 403, json: { code: 'auth.csrf', requestId: 'prepared' } });
+        }
         return route.fulfill({ status: 204 });
+      });
+      // The new token is asked for here, and so is the list of the languages, by the page under the question.
+      await page.route('**/api/v1/languages', async (route) => {
+        if (refused) {
+          tokensAsked += 1;
+          await token.done;
+          await withTheToken(page, 'a new token');
+        }
+        return route.fulfill({ json: [{ code: 'en', name: 'English' }] });
       });
       const links: LearningLinkResponse[] = [aLink(window.user)];
       await page.route('**/api/v1/learning-links', (route) => route.fulfill({ json: links }));
@@ -704,7 +1099,12 @@ for (const window of WINDOWS) {
         await page.evaluate(() => globalThis.dispatchEvent(new Event('offline')));
       }
       await question.getByRole('button', { name: window.confirm, exact: true }).click();
-      return { question, answer, sent: () => sent };
+      return {
+        question,
+        answer,
+        sent: () => sent,
+        token: { letGo: token.letGo, asked: () => tokensAsked },
+      };
     }
 
     for (const how of ['Cancel', 'Esc'] as const) {
@@ -722,11 +1122,22 @@ for (const window of WINDOWS) {
         await expect(question).toBeHidden();
         await page.evaluate(() => globalThis.dispatchEvent(new Event('online')));
 
-        // A letter of the same page asked for later would go after it, so by its answer everything has gone.
-        await page.evaluate(() => fetch('/api/v1/languages').then(() => undefined));
-        await page.goto('/profile');
-        await expect(page.getByRole('heading', { level: 1, name: 'Profile' })).toBeVisible();
+        await everythingHasGone(page);
         expect(sent()).toBe(0);
+      });
+
+      test(`is not asked for again with ${how} once its token is refused`, async ({ page }) => {
+        const { question, answer, sent, token } = await asksAndConfirms(page, false, true);
+        await expect.poll(sent).toBe(1);
+        answer.letGo();
+        await expect.poll(token.asked).toBeGreaterThan(0);
+
+        await close(page);
+        await expect(question).toBeHidden();
+        await untilUsed(page, '/api/v1/languages', token.letGo);
+
+        await everythingHasGone(page);
+        expect(sent()).toBe(1);
       });
 
       test(`is told with ${how} after it is sent`, async ({ page }) => {
@@ -747,3 +1158,96 @@ for (const window of WINDOWS) {
     }
   });
 }
+
+// The press made last counts, whichever answer comes first. The other order is tested above.
+test('"no" to the statistics that waits for the network goes also after a slow "yes" of another tab', async ({
+  page,
+}) => {
+  const server = new OneUser(anna);
+  const sent: boolean[] = [];
+  const slow = heldBack();
+  const serveTheChoice = (tab: Page) =>
+    tab.route('**/api/v1/users/me/statistics-consent', async (route) => {
+      const { given } = route.request().postDataJSON() as { given: boolean };
+      sent.push(given);
+      if (given) {
+        await slow.done;
+      }
+      server.change({ statisticsConsent: given });
+      return route.fulfill({ status: 204 });
+    });
+  server.change({ statisticsConsent: true });
+  await server.serve(page);
+  await serveTheChoice(page);
+  await page.goto('/profile');
+  const here = page.getByRole('switch', { name: 'Statistics' });
+  await expect(here).toHaveAttribute('aria-checked', 'true');
+  server.change({ statisticsConsent: false });
+  const other = await anotherTab(page, server);
+  await serveTheChoice(other);
+  await other.goto('/profile');
+  await other.getByRole('switch', { name: 'Statistics' }).click();
+  await expect.poll(() => sent).toEqual([true]);
+
+  await page.evaluate(() => window.dispatchEvent(new Event('offline')));
+  await here.click();
+  await expect(here).toHaveAttribute('aria-checked', 'false');
+  slow.letGo();
+  await expect(other.getByRole('switch', { name: 'Statistics', disabled: false })).toHaveAttribute(
+    'aria-checked',
+    'true',
+  );
+  await page.evaluate(() => window.dispatchEvent(new Event('online')));
+
+  await expect.poll(() => sent).toEqual([true, false]);
+  for (const tab of [page, other]) {
+    await expect(tab.getByRole('switch', { name: 'Statistics', disabled: false })).toHaveAttribute(
+      'aria-checked',
+      'false',
+    );
+  }
+});
+
+test('"no" to the statistics goes also when "yes" of another tab was accepted before it and is not read here yet', async ({
+  page,
+}) => {
+  const server = new OneUser({ ...anna, statisticsConsentQuestionPending: true });
+  const sent: boolean[] = [];
+  const serveTheChoice = (tab: Page) =>
+    tab.route('**/api/v1/users/me/statistics-consent', (route) => {
+      const { given } = route.request().postDataJSON() as { given: boolean };
+      sent.push(given);
+      server.change({ statisticsConsent: given, statisticsConsentQuestionPending: false });
+      return route.fulfill({ status: 204 });
+    });
+  await server.serve(page);
+  await serveTheChoice(page);
+  await page.goto('/profile');
+  const question = page.getByRole('dialog', { name: QUESTION });
+  await expect(question).toBeVisible();
+  const other = await anotherTab(page, server);
+  await serveTheChoice(other);
+  await other.goto('/profile');
+  const answered = other.getByRole('dialog', { name: QUESTION });
+  await answered.getByRole('switch', { name: 'Statistics' }).click();
+  const profile = heldBack();
+  let reads = 0;
+  await page.route('**/api/v1/users/me', async (route) => {
+    reads += 1;
+    await profile.done;
+    return route.fallback();
+  });
+  await answered.getByRole('button', { name: 'Save' }).click();
+  await expect.poll(() => reads).toBe(1);
+
+  await question.getByRole('button', { name: 'Save' }).click();
+  profile.letGo();
+
+  await expect.poll(() => sent).toEqual([true, false]);
+  for (const tab of [page, other]) {
+    await expect(tab.getByRole('switch', { name: 'Statistics', disabled: false })).toHaveAttribute(
+      'aria-checked',
+      'false',
+    );
+  }
+});

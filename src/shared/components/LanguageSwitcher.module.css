@@ -26,6 +26,12 @@
   color: var(--color-primary);
 }
 
+/* A closed button is weak and does not answer the pointer; the chosen one stays marked. */
+.choice:disabled {
+  color: var(--color-text-weak-on-surface);
+  cursor: default;
+}
+
 .icon {
   flex-shrink: 0;
   width: var(--icon-size);

@@ -2,6 +2,7 @@ import { useEffect, useId, useRef, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Button } from './Button';
 import styles from './QuestionDialog.module.css';
+import { takeTheLostFocus } from '../services/lostFocus';
 import { closeTheWindow, openTheWindow } from '../services/toastHost';
 
 type QuestionDialogProps = {
@@ -19,6 +20,12 @@ type QuestionDialogProps = {
   onConfirm: () => void;
   onCancel: () => void;
 };
+
+// Another question may still be open: behind it nothing can take the focus.
+function whatIsUnderTheWindow(): HTMLElement | null {
+  const windows = [...document.querySelectorAll('dialog[open]')];
+  return windows.at(-1)?.querySelector('button') ?? document.querySelector('h1');
+}
 
 export function QuestionDialog({
   open,
@@ -45,12 +52,17 @@ export function QuestionDialog({
       cancel.current?.focus();
     } else if (!open && element?.open) {
       element.close();
+      // The button that opened the window may have gone with what the window asked about.
+      takeTheLostFocus(whatIsUnderTheWindow());
     }
     if (open && element) {
       const opening = openTheWindow(element);
       return () => closeTheWindow(opening);
     }
   }, [open]);
+
+  // Answered here or in another tab, the question may go from the page as a whole, without closing first.
+  useEffect(() => () => takeTheLostFocus(whatIsUnderTheWindow()), []);
 
   return (
     <dialog

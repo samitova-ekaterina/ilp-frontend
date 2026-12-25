@@ -1,9 +1,9 @@
 import { createLucideIcon, GraduationCap } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import { useNavigate } from 'react-router';
-import type { Role } from '../models/role';
+import { type Role, rolesOf } from '../models/role';
 import { HOME_OF_ROLE, useCurrentRole } from '../services/currentRole';
-import { rolesOf, useMe } from '../services/me';
+import { useMe } from '../services/me';
 import { IconButton } from './IconButton';
 import styles from './RoleSwitch.module.css';
 

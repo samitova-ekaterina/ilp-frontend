@@ -16,7 +16,7 @@ import { expect, it } from 'vitest';
 import type { LearningLinkResponse, MeResponse } from '../../../shared/models/api';
 import { askOnce } from '../../../shared/services/actions';
 import { arrivedAfterTheSignOut, useSigningOut } from '../../../shared/services/session';
-import { useToasts } from '../../../shared/services/toasts';
+import { shownMessages } from '../../../shared/testing/messages';
 import { anAnswerHeldBack } from '../../../shared/testing/heldAnswer';
 import { silenceTheErrorLog } from '../../../shared/testing/log';
 import { newRequests, withRequests } from '../../../shared/testing/render';
@@ -196,7 +196,7 @@ it('gives the role of a teacher after the question, says so and shows it with a 
   await waitFor(() => expect(dialog).not.toHaveAttribute('open'));
   expect(await screen.findByText('I learn')).toBeVisible();
   expect(screen.queryByRole('button', { name: 'I teach' })).not.toBeInTheDocument();
-  expect(useToasts.getState().toasts).toMatchObject([{ kind: 'done', text: 'You can teach now.' }]);
+  expect(shownMessages()).toEqual(['You can teach now.']);
 });
 
 it('gives the role of a learner to a teacher after the question', async () => {
@@ -210,7 +210,7 @@ it('gives the role of a learner to a teacher after the question', async () => {
   await user.click(screen.getByRole('button', { name: 'Start learning' }));
 
   expect(await screen.findByText('My groups')).toBeVisible();
-  expect(useToasts.getState().toasts).toMatchObject([{ kind: 'done', text: 'You can learn now.' }]);
+  expect(shownMessages()).toEqual(['You can learn now.']);
 });
 
 it('keeps the action closed with its word of waiting while the server answers, and Cancel still closes', async () => {
@@ -232,9 +232,7 @@ it('keeps the action closed with its word of waiting while the server answers, a
 
   expect(screen.getByRole('dialog', { hidden: true })).not.toHaveAttribute('open');
   answer.letItGo();
-  await waitFor(() =>
-    expect(useToasts.getState().toasts).toMatchObject([{ text: 'You can teach now.' }]),
-  );
+  await waitFor(() => expect(shownMessages()).toEqual(['You can teach now.']));
 });
 
 it('closes the question on Cancel without asking the server', async () => {
@@ -267,8 +265,10 @@ it('turns the statistics on at once, waits for the server and keeps the saved ch
   expect(row).toHaveAttribute('aria-checked', 'true');
   expect(row).toHaveAttribute('aria-disabled', 'true');
   answer.letItGo();
-  await waitFor(() => expect(row).not.toHaveAttribute('aria-disabled'));
-  expect(row).toHaveAttribute('aria-checked', 'true');
+  await waitFor(() => {
+    expect(row).not.toHaveAttribute('aria-disabled');
+    expect(row).toHaveAttribute('aria-checked', 'true');
+  });
   expect(sent).toEqual({ given: true });
 });
 

@@ -8,6 +8,11 @@
   overflow-wrap: anywhere;
 }
 
+/* The focus comes here only from a place that has gone; the heading itself is not an action. */
+.heading:focus {
+  outline: none;
+}
+
 /* As high as the icons beside it, also when they are not shown, so the text under it stays in its place. */
 .row {
   display: flex;

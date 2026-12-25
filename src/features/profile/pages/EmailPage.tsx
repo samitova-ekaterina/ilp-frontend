@@ -1,8 +1,8 @@
 import { zodResolver } from '@hookform/resolvers/zod';
-import { useId } from 'react';
+import { useId, useState } from 'react';
 import { useForm } from 'react-hook-form';
 import { useTranslation } from 'react-i18next';
-import { useLocation, useNavigation } from 'react-router';
+import { useLocation } from 'react-router';
 import { z } from 'zod';
 import { FormRefusal } from '../../../shared/components/FormRefusal';
 import { LeadTo } from '../../../shared/components/LeadTo';
@@ -11,12 +11,13 @@ import { TextField } from '../../../shared/components/TextField';
 import { emailRule } from '../../../shared/services/emailAddress';
 import { fieldErrorText } from '../../../shared/services/formRefusals';
 import { useMe } from '../../../shared/services/me';
+import { CHANGED_ELSEWHERE } from '../../../shared/services/refusals';
 import { isApiError } from '../../../shared/services/request';
 import { ChangeScreen } from '../components/ChangeScreen';
 import styles from '../components/ChangeScreen.module.css';
 import { PROFILE_PATH } from '../paths';
 import { useClosedWhileSending } from '../../../shared/services/closedWhileSending';
-import { chosenAddress } from '../../../shared/services/openAddress';
+import { useChosenAddress } from '../../../shared/services/openAddress';
 import { isTheSameAddress, isThePage } from '../../../shared/services/thePage';
 import { useNotSentAfterLeaving } from '../../../shared/services/owner';
 import { useCorrectEmail } from '../services/profile';
@@ -25,8 +26,13 @@ import { useRefusalLine } from '../services/refusalLine';
 import { useBackToTheProfile } from '../services/saved';
 
 const FIELDS = ['email', 'currentPassword'] as const;
-// The address belongs to another account: said under the field of the address, not under the last field.
-const TAKEN = 'user.email-taken';
+// These refusals are about the address, so they are said under its field and not under the last one.
+const ABOUT_THE_ADDRESS = ['user.email-taken', CHANGED_ELSEWHERE];
+
+function isAboutTheAddress(reason: string | undefined): reason is string {
+  return reason !== undefined && ABOUT_THE_ADDRESS.includes(reason);
+}
+
 const rules = z.object({
   email: emailRule,
   currentPassword: z.string().min(1, { error: 'not-blank' }),
@@ -69,8 +75,9 @@ function EmailForm() {
       },
       onError: (error) => {
         fields.open();
-        if (isApiError(error) && error.problem?.code === TAKEN) {
-          setError('email', { type: 'server', message: TAKEN }, { shouldFocus: true });
+        const reason = isApiError(error) ? error.problem?.code : undefined;
+        if (isAboutTheAddress(reason)) {
+          setError('email', { type: 'server', message: reason }, { shouldFocus: true });
           return;
         }
         refusal.take(error);
@@ -78,10 +85,9 @@ function EmailForm() {
     });
   });
 
-  const emailError =
-    errors.email?.message === TAKEN
-      ? t(`common:refusals.${TAKEN}`)
-      : errors.email && fieldErrorText(t, 'email', errors.email.message);
+  const emailError = isAboutTheAddress(errors.email?.message)
+    ? t(`common:refusals.${errors.email.message}`)
+    : errors.email && fieldErrorText(t, 'email', errors.email.message);
   const email = register('email');
   const currentPassword = register('currentPassword');
   return (
@@ -124,14 +130,19 @@ function EmailForm() {
 export default function EmailPage() {
   const me = useMe();
   const { pathname } = useLocation();
-  // The page is drawn anew when a way is given up; where the user goes is known a moment earlier, in the press.
-  useNavigation();
-  const next = chosenAddress() ?? pathname;
+  // Where the user goes is known in the press itself, and again when the way is given up.
+  const next = useChosenAddress() ?? pathname;
   // The way back to the profile is the one this page takes itself.
   const leaving = !isTheSameAddress(next, pathname) && !isThePage(next, PROFILE_PATH);
-  return me.data?.emailConfirmed === true && !leaving ? (
-    <LeadTo to={PROFILE_PATH} />
-  ) : (
-    <EmailForm />
-  );
+  const confirmed = me.data?.emailConfirmed === true;
+  // A form already open stays until the chosen page opens; one that is not on the screen does not come for that moment.
+  const [formOpen, setFormOpen] = useState(false);
+  const formStays = !confirmed || (leaving && formOpen);
+  if (formOpen !== formStays) {
+    setFormOpen(formStays);
+  }
+  if (formStays) {
+    return <EmailForm />;
+  }
+  return leaving ? null : <LeadTo to={PROFILE_PATH} />;
 }

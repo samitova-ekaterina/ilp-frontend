@@ -3,6 +3,7 @@ import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { QuestionDialog } from '../shared/components/QuestionDialog';
 import { SwitchRow } from '../shared/components/SwitchRow';
+import { hasTheTexts } from '../shared/i18n/i18n';
 import { useMe } from '../shared/services/me';
 import { askOnce, useOnItsWay } from '../shared/services/actions';
 import { useCancelNotSent } from '../shared/services/owner';
@@ -23,6 +24,10 @@ export function StatisticsQuestion() {
   const cancelNotSent = useCancelNotSent('statistics-consent', consent.reset);
   const [on, setOn] = useState(false);
   const open = me.data?.statisticsConsentQuestionPending === true && putOff.data === false;
+  // Without its texts the question is not asked now: the server still waits for the answer next time.
+  if (!hasTheTexts('profile')) {
+    return null;
+  }
   return (
     <QuestionDialog
       open={open}

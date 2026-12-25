@@ -1,8 +1,9 @@
 import { onlineManager } from '@tanstack/react-query';
 import { act, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
+import i18n from 'i18next';
 import { http, HttpResponse } from 'msw';
-import { expect, it } from 'vitest';
+import { expect, it, vi } from 'vitest';
 import type { MeResponse } from '../shared/models/api';
 import { askOnce } from '../shared/services/actions';
 import { forgetTheUser } from '../shared/services/me';
@@ -74,7 +75,7 @@ it('puts the question off on Cancel until the user signs in again', async () => 
 
   const dialog = await screen.findByRole('dialog', { name: 'Count how you use ILP?' });
   await user.click(within(dialog).getByRole('button', { name: 'Cancel' }));
-  expect(dialog).not.toHaveAttribute('open');
+  await waitFor(() => expect(dialog).not.toHaveAttribute('open'));
 
   await act(async () => {
     forgetTheUser(requests, { tellThatTheSessionEnded: false });
@@ -167,4 +168,15 @@ it('leaves the choice of the switch of the profile alone when the question is cl
   await user.click(within(dialog).getByRole('button', { name: 'Cancel' }));
 
   expect(askOnce('statistics-consent')).toBe(false);
+});
+
+it('does not ask the question while its texts have not come', async () => {
+  vi.spyOn(i18n, 'hasResourceBundle').mockReturnValue(false);
+  const requests = askTheQuestion();
+
+  await waitFor(() => expect(requests.getQueryData(['me'])).toEqual(turned18));
+  await act(() => Promise.resolve());
+
+  expect(screen.queryByRole('dialog', { hidden: true })).not.toBeInTheDocument();
+  vi.restoreAllMocks();
 });

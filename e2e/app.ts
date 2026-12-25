@@ -1,5 +1,6 @@
 import { test as base, expect, type Page } from '@playwright/test';
 import { keepTheAnswers } from './answers.ts';
+import { countThePresses, repeatThePressesLost } from './presses.ts';
 import type {
   CountryResponse,
   FindAllResponse,
@@ -63,8 +64,17 @@ type Fixtures = {
 export const test = base.extend<Fixtures>({
   user: [teacherAndLearner, { option: true }],
   preparedServer: [
-    async ({ page, context, user }, use) => {
+    async ({ page, context, user, browserName }, use, info) => {
       await keepTheAnswers(context);
+      if (browserName === 'firefox') {
+        await countThePresses(context);
+        repeatThePressesLost(page, () => {
+          const type = 'a press lost by Firefox';
+          info.annotations.push({ type, description: page.url() });
+          // The list of a run shows no annotations, and how often it happens is worth seeing.
+          console.log(`${type}: ${info.titlePath.join(' > ')}`);
+        });
+      }
       const unprepared: string[] = [];
       await page.route('**/api/**', (route) => {
         unprepared.push(route.request().url());
@@ -163,10 +173,35 @@ export const PAGES = [
 ] as const;
 
 // The real server gives the anti-forgery token with any answer; a changing request of a test needs it in the browser.
-export async function withTheToken(page: Page): Promise<void> {
-  await page
-    .context()
-    .addCookies([
-      { name: 'XSRF-TOKEN', value: 'token-of-the-prepared-server', url: 'http://localhost:4173' },
-    ]);
+export async function withTheToken(
+  page: Page,
+  value = 'token-of-the-prepared-server',
+): Promise<void> {
+  await page.context().addCookies([{ name: 'XSRF-TOKEN', value, url: 'http://localhost:4173' }]);
+}
+
+export async function comesBackToTheTab(page: Page): Promise<void> {
+  for (const state of ['hidden', 'visible']) {
+    await page.evaluate((visibility) => {
+      Object.defineProperty(document, 'visibilityState', {
+        configurable: true,
+        get: () => visibility,
+      });
+      document.dispatchEvent(new Event('visibilitychange'));
+    }, state);
+  }
+}
+
+// React puts off its work through this channel, so late messages stand for a browser that is busy with something else.
+export async function inABusyBrowser(page: Page): Promise<void> {
+  await page.addInitScript(() => {
+    const AsItIs = window.MessageChannel;
+    window.MessageChannel = class extends AsItIs {
+      constructor() {
+        super();
+        const post = this.port2.postMessage.bind(this.port2);
+        this.port2.postMessage = (message: unknown) => void setTimeout(() => post(message), 40);
+      }
+    };
+  });
 }

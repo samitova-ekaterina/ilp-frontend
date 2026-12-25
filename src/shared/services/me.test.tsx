@@ -15,30 +15,33 @@ import {
   teacherAndLearner,
 } from '../testing/server';
 import type { MeResponse } from '../models/api';
+import { rolesOf } from '../models/role';
 import { askOnce, endTheLink, numberOf, ofTheLink, useResultOfTheLink } from './actions';
 import type { Correction } from './otherTabs';
 import * as otherTabs from './otherTabs';
 import { anAnswerHeldBack } from '../testing/heldAnswer';
 import { anotherTab } from '../testing/otherTab';
 import {
-  theUserHasChanged,
   askWhetherStillSignedIn,
-  isTheSameUser,
-  noteTheCorrection,
-  useChangesOfTheUser,
   askWhoAmIAnew,
   fetchMe,
+  forgetThePauseOfTheAddressBefore,
   forgetTheUser,
   hasMissedAChange,
+  isTheSameUser,
   ME_KEY,
   nobodyIsKnown,
-  rolesOf,
+  noteTheCorrection,
   showAtOnce,
   showTheChange,
   takeTheChangeOfAnotherTab,
+  theUserHasChanged,
+  useChangesOfTheUser,
   useMe,
 } from './me';
+import { rememberThePause, useShownRefusal } from './shownRefusal';
 import { AnswerOfAnEarlierSession, currentSession, request, startAnotherSession } from './request';
+import { useCurrentRole } from './currentRole';
 import { useToasts } from './toasts';
 
 function renderMe(requests = newRequests()) {
@@ -126,7 +129,7 @@ it('does not let an answer that was asked before the end of the session bring th
 
   await waitFor(() => expect(requests.isFetching()).toBe(0));
   expect(requests.getQueryData(['me'])).toBeNull();
-  expect(result.current.data).toBeNull();
+  await waitFor(() => expect(result.current.data).toBeNull());
 });
 
 it('neither tells nor asks again when a question that was withdrawn is answered 401 after the user has signed in again', async () => {
@@ -822,7 +825,7 @@ it('forgets the messages of the user before when the user changes', async () => 
   server.use(signedInAs(learner));
   const requests = newRequests();
   requests.setQueryData(ME_KEY, teacher);
-  useToasts.getState().showDone('Saved.');
+  useToasts.getState().showDone('profile:saved.name');
 
   await theUserHasChanged(requests);
 
@@ -832,7 +835,7 @@ it('forgets the messages of the user before when the user changes', async () => 
 it('tells the end of the session after the messages before it are forgotten', () => {
   const requests = newRequests();
   requests.setQueryData(ME_KEY, teacher);
-  useToasts.getState().showDone('Saved.');
+  useToasts.getState().showDone('profile:saved.name');
 
   forgetTheUser(requests);
 
@@ -1114,29 +1117,127 @@ describe('the answer after a new password set by a link', () => {
     expect(requests.getQueryData<MeResponse>(ME_KEY)?.displayName).toBe('Annastasia');
   });
 
-  it('tells that nobody is signed in when a later answer is on its way, and leaves the user to it', async () => {
-    const late = anAnswerHeldBack();
-    let asked = 0;
-    server.use(
-      http.get(ME_PATH, async () => {
-        asked += 1;
-        if (asked === 1) {
+  describe('failed', () => {
+    // The check fails late: what a question asked after it has been told by then is the newer answer.
+    async function theCheckFailingAfter(
+      askLater: (requests: ReturnType<typeof newRequests>) => Promise<unknown>,
+      later: () => Response = () => HttpResponse.json({ ...learner, displayName: 'Annastasia' }),
+    ) {
+      silenceTheErrorLog();
+      const late = anAnswerHeldBack();
+      let asked = 0;
+      server.use(
+        http.get(ME_PATH, async () => {
+          asked += 1;
+          if (asked > 1) {
+            return later();
+          }
           await late.held();
-          return HttpResponse.json(problem(401, 'auth.unauthenticated'), { status: 401 });
-        }
-        return HttpResponse.json(learner);
-      }),
-    );
-    const requests = newRequests();
-    requests.setQueryData(ME_KEY, learner);
-    const checked = askWhetherStillSignedIn(requests);
-    await waitFor(() => expect(late.asked()).toBe(1));
-    await askWhoAmIAnew(requests);
+          return HttpResponse.json(problem(503, 'common.unavailable'), { status: 503 });
+        }),
+      );
+      const requests = newRequests();
+      requests.setQueryData(ME_KEY, learner);
+      const checked = askWhetherStillSignedIn(requests);
+      await waitFor(() => expect(late.asked()).toBe(1));
+      await askLater(requests).catch(() => undefined);
+      late.letItGo();
+      return checked;
+    }
 
-    late.letItGo();
+    it.each([
+      ['a change of another tab', takeTheChangeOfAnotherTab],
+      ['a change of this tab', askWhoAmIAnew],
+    ])('takes the later answer, asked after %s, for its own', async (_, askLater) => {
+      await expect(theCheckFailingAfter(askLater)).resolves.toMatchObject({
+        displayName: 'Annastasia',
+      });
+    });
 
-    await expect(checked).resolves.toBeNull();
-    expect(requests.getQueryData(ME_KEY)).toEqual(learner);
+    it('knows nothing when the later question has failed too', async () => {
+      await expect(
+        theCheckFailingAfter(takeTheChangeOfAnotherTab, () =>
+          HttpResponse.json(problem(503, 'common.unavailable'), { status: 503 }),
+        ),
+      ).resolves.toBeUndefined();
+    });
+
+    it('knows nothing when no question was asked after it, only before', async () => {
+      server.use(signedInAs(learner));
+      await askWhoAmIAnew(newRequests());
+
+      await expect(theCheckFailingAfter(() => Promise.resolve())).resolves.toBeUndefined();
+    });
+
+    it.each([
+      [
+        'another user is there now',
+        () => HttpResponse.json({ ...learner, email: 'b@example.com' }),
+      ],
+      [
+        'nobody is signed in now',
+        () => HttpResponse.json(problem(401, 'auth.unauthenticated'), { status: 401 }),
+      ],
+    ])('knows nothing of its own session when %s', async (_, later) => {
+      await expect(theCheckFailingAfter(takeTheChangeOfAnotherTab, later)).resolves.toBeUndefined();
+    });
+
+    it('knows nothing once the session named by the later answer has ended', async () => {
+      await expect(
+        theCheckFailingAfter(async (requests) => {
+          await takeTheChangeOfAnotherTab(requests);
+          startAnotherSession();
+        }),
+      ).resolves.toBeUndefined();
+    });
+  });
+
+  describe('naming nobody after a later question', () => {
+    async function anEarlierAnswerNamingNobody() {
+      const late = anAnswerHeldBack();
+      const later = anAnswerHeldBack();
+      let asked = 0;
+      server.use(
+        http.get(ME_PATH, async () => {
+          asked += 1;
+          if (asked === 1) {
+            await late.held();
+            return HttpResponse.json(problem(401, 'auth.unauthenticated'), { status: 401 });
+          }
+          await later.held();
+          return HttpResponse.json(learner);
+        }),
+      );
+      const requests = newRequests();
+      requests.setQueryData(ME_KEY, learner);
+      const checked = askWhetherStillSignedIn(requests);
+      await waitFor(() => expect(late.asked()).toBe(1));
+      const askedLater = askWhoAmIAnew(requests);
+      await waitFor(() => expect(later.asked()).toBe(1));
+      return { late, later, checked, askedLater, requests };
+    }
+
+    it('gives way to the user the later answer has named', async () => {
+      const { late, later, checked, askedLater, requests } = await anEarlierAnswerNamingNobody();
+      later.letItGo();
+      await askedLater;
+
+      late.letItGo();
+
+      await expect(checked).resolves.toEqual(learner);
+      expect(requests.getQueryData(ME_KEY)).toEqual(learner);
+    });
+
+    it('knows nothing while the later answer is on its way', async () => {
+      const { late, later, checked, askedLater, requests } = await anEarlierAnswerNamingNobody();
+
+      late.letItGo();
+
+      await expect(checked).resolves.toBeUndefined();
+      later.letItGo();
+      await askedLater;
+      expect(requests.getQueryData(ME_KEY)).toEqual(learner);
+    });
   });
 
   it('does not take its own answer after a later check, also when a question was asked between the two', async () => {
@@ -1194,7 +1295,7 @@ it('keeps the message that there is no connection when the user changes while th
   requests.setQueryData(ME_KEY, teacher);
   onlineManager.setOnline(false);
   useToasts.getState().show('errors.network');
-  useToasts.getState().showDone('A done action of the user before.');
+  useToasts.getState().showDone('profile:saved.name');
 
   void theUserHasChanged(requests);
 
@@ -1206,6 +1307,26 @@ it('keeps the message that there is no connection when the user changes while th
 });
 
 describe('a change of the own data in another tab', () => {
+  it('shows a failure of the server when nothing about the user is known yet', async () => {
+    let questions = 0;
+    server.use(
+      http.get(ME_PATH, () => {
+        questions += 1;
+        return new HttpResponse(null, { status: 503 });
+      }),
+    );
+    const requests = newRequests();
+    const { result } = renderHook(() => useMe(), {
+      wrapper: ({ children }) => withRequests(children, requests),
+    });
+
+    await act(() => takeTheChangeOfAnotherTab(requests));
+
+    await waitFor(() => expect(result.current.isError).toBe(true));
+    // The failure is of the question asked after the news, not only of the first one of the page.
+    expect(questions).toBe(2);
+  });
+
   it('is shown here without a new start of the page', async () => {
     server.use(signedInAs({ ...learner, displayName: 'Nina' }));
     const requests = newRequests();
@@ -1429,4 +1550,143 @@ it('tells the page of a new password that the user is still signed in once an an
   await act(() => askWhoAmIAnew(requests));
 
   expect(result.current?.signedIn).toBe(true);
+});
+
+describe('the section another tab has remembered on the device since', () => {
+  const HERE = { role: 'teacher', section: '/profile' };
+  const THERE = { role: 'learner', section: '/today' };
+
+  function anotherTabHasOpenedToday() {
+    localStorage.setItem('ilp.role', 'learner');
+    localStorage.setItem('ilp.section', '/today');
+  }
+
+  it.each([
+    ['somebody is named where nobody was', null, askWhoAmIAnew],
+    ['nothing was known yet', undefined, askWhoAmIAnew],
+    ['another user is named', teacher, askWhoAmIAnew],
+    ['another user is named by a quiet check', teacher, askWhetherStillSignedIn],
+  ] as const)('is taken when %s', async (_, known, ask) => {
+    server.use(signedInAs(teacherAndLearner));
+    startAnotherSession();
+    const requests = newRequests();
+    requests.setQueryData(ME_KEY, known);
+    useCurrentRole.setState({ role: 'teacher', section: '/profile' });
+    anotherTabHasOpenedToday();
+
+    await ask(requests);
+
+    expect(useCurrentRole.getState()).toMatchObject(THERE);
+  });
+
+  it('is left alone while the same user goes on', async () => {
+    server.use(signedInAs(teacherAndLearner));
+    startAnotherSession();
+    const requests = newRequests();
+    await askWhoAmIAnew(requests);
+    useCurrentRole.setState({ role: 'teacher', section: '/profile' });
+    anotherTabHasOpenedToday();
+
+    await askWhoAmIAnew(requests);
+
+    expect(useCurrentRole.getState()).toMatchObject(HERE);
+  });
+
+  it('is taken at the message of a sign-in there, before the answer names the user', async () => {
+    const late = anAnswerHeldBack();
+    server.use(
+      http.get(ME_PATH, async () => {
+        await late.held();
+        return HttpResponse.json(teacherAndLearner);
+      }),
+    );
+    const requests = newRequests();
+    requests.setQueryData(ME_KEY, null);
+    useCurrentRole.setState({ role: 'learner', section: '/profile' });
+    anotherTabHasOpenedToday();
+    const changed = theUserHasChanged(requests);
+    localStorage.setItem('ilp.role', 'teacher');
+    localStorage.setItem('ilp.section', '/lessons');
+
+    late.letItGo();
+    await changed;
+
+    expect(useCurrentRole.getState()).toMatchObject(THERE);
+  });
+});
+
+describe('the pause of the letter to confirm the address', () => {
+  const tooMany = { code: 'auth.too-many-attempts', waitSeconds: 600 };
+
+  async function readsTheProfileWith(email: string) {
+    server.use(signedInAs({ ...teacher, email }));
+    const requests = newRequests();
+    requests.setQueryData(ME_KEY, teacher);
+    rememberThePause('confirmation-letter', tooMany);
+    const { result } = renderHook(() => useShownRefusal('confirmation-letter'));
+    expect(result.current.waiting).toBe(true);
+    await act(async () => {
+      await askWhoAmIAnew(requests);
+    });
+    return result;
+  }
+
+  it('is forgotten once the profile names the corrected address before the correction is answered', async () => {
+    noteTheCorrection({ address: 'new@example.com', state: 'sent' });
+
+    const pause = await readsTheProfileWith('new@example.com');
+
+    expect(pause.current.waiting).toBe(false);
+  });
+
+  it('stays when it is of the corrected address itself, asked for after the accepted correction', async () => {
+    noteTheCorrection({ address: 'new@example.com', state: 'accepted' });
+
+    const pause = await readsTheProfileWith('new@example.com');
+
+    expect(pause.current.waiting).toBe(true);
+  });
+
+  it('stays when an earlier correction is answered after the screen shows a later one', async () => {
+    const requests = newRequests();
+    noteTheCorrection({ address: 'first@example.com', state: 'sent' });
+    noteTheCorrection({ address: 'second@example.com', state: 'accepted' });
+    requests.setQueryData(ME_KEY, { ...teacher, email: 'second@example.com' });
+    rememberThePause('confirmation-letter', tooMany);
+    const { result } = renderHook(() => useShownRefusal('confirmation-letter'));
+
+    noteTheCorrection({ address: 'first@example.com', state: 'accepted' });
+    act(() => forgetThePauseOfTheAddressBefore(requests, 'first@example.com'));
+    expect(result.current.waiting).toBe(true);
+
+    noteTheCorrection({ address: ' Third@example.com', state: 'accepted' });
+    act(() => forgetThePauseOfTheAddressBefore(requests, ' Third@example.com'));
+    expect(result.current.waiting).toBe(false);
+  });
+
+  it('goes with the later address when the user comes back to the one before it, and not at its late answer', () => {
+    const requests = newRequests();
+    const { result } = renderHook(() => useShownRefusal('confirmation-letter'));
+    noteTheCorrection({ address: 'first@example.com', state: 'accepted' });
+    noteTheCorrection({ address: 'second@example.com', state: 'sent' });
+    requests.setQueryData(ME_KEY, { ...teacher, email: 'second@example.com' });
+    act(() => rememberThePause('confirmation-letter', tooMany));
+
+    noteTheCorrection({ address: 'first@example.com', state: 'sent' });
+    noteTheCorrection({ address: 'first@example.com', state: 'accepted' });
+    act(() => forgetThePauseOfTheAddressBefore(requests, 'first@example.com'));
+    expect(result.current.waiting).toBe(false);
+
+    requests.setQueryData(ME_KEY, { ...teacher, email: 'first@example.com' });
+    act(() => rememberThePause('confirmation-letter', tooMany));
+    noteTheCorrection({ address: 'second@example.com', state: 'accepted' });
+    act(() => forgetThePauseOfTheAddressBefore(requests, 'second@example.com'));
+    expect(result.current.waiting).toBe(true);
+  });
+
+  it('stays while the address is the same', async () => {
+    const pause = await readsTheProfileWith(teacher.email);
+
+    expect(pause.current.waiting).toBe(true);
+  });
 });

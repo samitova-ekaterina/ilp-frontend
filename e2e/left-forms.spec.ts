@@ -1,6 +1,16 @@
 import type { Page } from '@playwright/test';
 import type { MeResponse } from '../src/shared/models/api/index.ts';
-import { expect, GUEST, learner, openWithHistory, test, withTheToken } from './app.ts';
+import { everythingHasGone } from './answers.ts';
+import {
+  comesBackToTheTab,
+  expect,
+  GUEST,
+  inABusyBrowser,
+  learner,
+  openWithHistory,
+  test,
+  withTheToken,
+} from './app.ts';
 import { aLink, anna, heldBack, Server, signIn } from './twoUsers.ts';
 
 const PASSWORD = 'a password of the test';
@@ -293,41 +303,46 @@ test.describe('an answer that comes while the texts of the next page are loading
     today.letGo();
   });
 
-  test('of an e-mail confirmed meanwhile is told also when the user comes back', async ({
-    page,
-  }) => {
-    const server = new Server();
-    server.signedIn = unconfirmed;
-    await server.serve(page);
-    const held = heldBack();
-    let asked = false;
-    await page.route('**/api/v1/users/me/email', async (route) => {
-      asked = true;
-      await held.done;
-      server.signedIn = anna;
-      return route.fulfill({
-        status: 409,
-        json: { code: 'user.email-already-confirmed', requestId: 'prepared' },
+  for (const browser of ['quick', 'busy']) {
+    test(`of an e-mail confirmed meanwhile is told also when the user comes back, in a ${browser} browser`, async ({
+      page,
+    }) => {
+      if (browser === 'busy') {
+        await inABusyBrowser(page);
+      }
+      const server = new Server();
+      server.signedIn = unconfirmed;
+      await server.serve(page);
+      const held = heldBack();
+      let asked = false;
+      await page.route('**/api/v1/users/me/email', async (route) => {
+        asked = true;
+        await held.done;
+        server.signedIn = anna;
+        return route.fulfill({
+          status: 409,
+          json: { code: 'user.email-already-confirmed', requestId: 'prepared' },
+        });
       });
+      const today = await goesToToday(page);
+      await page.goto('/profile/email');
+      await page.getByLabel('New e-mail').fill('new@example.com');
+      await page.getByLabel('Current password', { exact: true }).fill(PASSWORD);
+      await submit(page).click();
+      await expect.poll(() => asked).toBe(true);
+      await today.go();
+      held.letGo();
+      const told = messages(page).getByText(/^E-mail: /);
+      await expect(told).toBeVisible();
+      await expect(page).toHaveURL(/\/today$/);
+
+      await page.goBack();
+
+      await expect(heading(page, 'Profile')).toBeVisible();
+      await expect(told).toBeVisible();
+      today.letGo();
     });
-    const today = await goesToToday(page);
-    await page.goto('/profile/email');
-    await page.getByLabel('New e-mail').fill('new@example.com');
-    await page.getByLabel('Current password', { exact: true }).fill(PASSWORD);
-    await submit(page).click();
-    await expect.poll(() => asked).toBe(true);
-    await today.go();
-    held.letGo();
-    const told = messages(page).getByText(/^E-mail: /);
-    await expect(told).toBeVisible();
-    await expect(page).toHaveURL(/\/today$/);
-
-    await page.goBack();
-
-    await expect(heading(page, 'Profile')).toBeVisible();
-    await expect(told).toBeVisible();
-    today.letGo();
-  });
+  }
 
   test('is not taken away by a form of the same action that has asked for nothing', async ({
     page,
@@ -501,6 +516,74 @@ test.describe('a page left before its own answer', () => {
     profile.letGo();
 
     await expect(heading(page, 'Profile')).toBeVisible();
+  });
+
+  for (const when of ['before the page was opened', 'while its form was open']) {
+    test(`the form of an e-mail confirmed ${when} is not seen on the way to another page`, async ({
+      page,
+    }) => {
+      const server = new Server();
+      const formWasOpen = when === 'while its form was open';
+      server.signedIn = formWasOpen ? unconfirmed : anna;
+      await server.serve(page);
+      const profile = await heldPage(page, 'ProfilePage');
+      const today = await heldPage(page, 'DailyQueuePage');
+      await page.goto('/profile/email');
+      if (formWasOpen) {
+        await expect(page.getByLabel('New e-mail')).toBeVisible();
+        server.signedIn = anna;
+        await comesBackToTheTab(page);
+      }
+      await expect.poll(profile.asked).toBe(true);
+      await expect(page.getByLabel('New e-mail')).toHaveCount(0);
+      // The form came a moment after the press, so every drawing until the next page is watched, not one moment.
+      await page.evaluate(() => {
+        Object.assign(window, { formSeen: false });
+        new MutationObserver(() => {
+          if (document.querySelector('main input[type=email]') !== null) {
+            Object.assign(window, { formSeen: true });
+          }
+        }).observe(document.body, { subtree: true, childList: true });
+      });
+
+      await inTheMenu(page, 'Today').click();
+      await expect.poll(today.asked).toBe(true);
+      await page.evaluate(
+        () =>
+          new Promise((drawn) =>
+            requestAnimationFrame(() => requestAnimationFrame(() => setTimeout(drawn, 100))),
+          ),
+      );
+      today.letGo();
+
+      await expect(heading(page, 'Today')).toBeVisible();
+      expect(await page.evaluate(() => (window as unknown as { formSeen: boolean }).formSeen)).toBe(
+        false,
+      );
+      profile.letGo();
+    });
+  }
+
+  test('the form of an e-mail confirmed on the way to another page stays until that page opens', async ({
+    page,
+  }) => {
+    const server = new Server();
+    server.signedIn = unconfirmed;
+    await server.serve(page);
+    const today = await heldPage(page, 'DailyQueuePage');
+    await page.goto('/profile/email');
+    await page.getByLabel('New e-mail').fill('new@example.com');
+    await inTheMenu(page, 'Today').click();
+    await expect.poll(today.asked).toBe(true);
+
+    server.signedIn = anna;
+    await comesBackToTheTab(page);
+
+    await expect(page.getByRole('button', { name: 'Send again' })).toHaveCount(0);
+    await everythingHasGone(page, /DailyQueuePage/);
+    await expect(page.getByLabel('New e-mail')).toHaveValue('new@example.com');
+    today.letGo();
+    await expect(heading(page, 'Today')).toBeVisible();
   });
 
   for (const way of ['Back and Forward', 'Back twice', 'Skip to content']) {
@@ -810,9 +893,7 @@ test.describe('a question window left by Back of the browser', () => {
       await expect(page.getByRole('dialog')).toBeHidden();
       await page.evaluate(() => window.dispatchEvent(new Event('online')));
 
-      await page.evaluate(() => fetch('/api/v1/languages').then(() => undefined));
-      await page.goto('/profile');
-      await expect(heading(page, 'Profile')).toBeVisible();
+      await everythingHasGone(page);
       expect(sent).toBe(0);
     });
   }

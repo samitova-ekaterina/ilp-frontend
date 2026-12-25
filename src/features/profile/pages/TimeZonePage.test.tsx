@@ -2,7 +2,7 @@ import { screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { http, HttpResponse } from 'msw';
 import { expect, it } from 'vitest';
-import { useToasts } from '../../../shared/services/toasts';
+import { shownMessages } from '../../../shared/testing/messages';
 import { silenceTheErrorLog } from '../../../shared/testing/log';
 import { anAnswerHeldBack } from '../../../shared/testing/heldAnswer';
 import { openPageAt } from '../../../shared/testing/pageAt';
@@ -45,7 +45,7 @@ it('saves the zone, goes back to the profile and says it is saved', async () => 
 
   await waitFor(() => expect(router.state.location.pathname).toBe('/profile'));
   expect(sent).toEqual({ timeZone: 'Asia/Tokyo' });
-  expect(useToasts.getState().toasts).toMatchObject([{ kind: 'done', text: 'Time zone saved.' }]);
+  expect(shownMessages()).toEqual(['Time zone saved.']);
 });
 
 it('says a refusal of the server about the zone under the list', async () => {

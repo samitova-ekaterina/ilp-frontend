@@ -2,7 +2,8 @@ import { useMutation, useQuery } from '@tanstack/react-query';
 import type { CountryResponse, RegistrationRequest } from '../../../shared/models/api';
 import { rememberTheAcceptedAction } from '../../../shared/services/acceptedAction';
 import { owned } from '../../../shared/services/owner';
-import { request } from '../../../shared/services/request';
+import { monthsForAgeGroup } from '../../../shared/services/comingOfAge';
+import { ApiError, request } from '../../../shared/services/request';
 import { aSessionHasOpened } from '../../../shared/services/session';
 
 export const EMAIL_TAKEN = 'user.email-taken';
@@ -26,6 +27,37 @@ export function useCountries() {
   });
 }
 
+const BAD_REQUEST = 400;
+
+// The refusal the server would answer with, known before the request is sent.
+class MonthOutOfRange extends ApiError {
+  constructor() {
+    super(BAD_REQUEST, {
+      code: 'common.validation',
+      detail: 'The month of birth no longer fits the age.',
+      errors: [{ field: 'birthMonth', code: 'out-of-range' }],
+      requestId: '',
+      status: BAD_REQUEST,
+      title: 'Not sent',
+    });
+  }
+}
+
+// Only a user under 18 names the month of birth. Without the list of countries the server alone decides.
+export function isTheMonthStillOffered(
+  { birthYear, birthMonth, countryCode }: RegistrationRequest,
+  countries: CountryResponse[] | undefined,
+): boolean {
+  const country = countries?.find(({ code }) => code === countryCode);
+  return (
+    birthMonth === undefined ||
+    country === undefined ||
+    monthsForAgeGroup(country.consentAge, new Date()).some(
+      ({ year, month }) => year === birthYear && month === birthMonth,
+    )
+  );
+}
+
 // The server opens a session at once, so the page waits for the new answer "who am I", as after a sign-in.
 // Nobody in that answer means that the account is created but the browser has not kept the session.
 
@@ -34,6 +66,13 @@ export function useRegister() {
     ...owned(
       async (form: RegistrationRequest, asked, client) => {
         rememberTheAcceptedAction(null);
+        // The request may have waited for the network over the end of a month: what was offered then may not be now.
+        const beforeSending = async () => {
+          if (!isTheMonthStillOffered(form, client.getQueryData(COUNTRIES_KEY))) {
+            throw new MonthOutOfRange();
+          }
+          await asked.beforeSending();
+        };
         await request<void>(
           '/api/v1/users',
           {
@@ -41,7 +80,7 @@ export function useRegister() {
             headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify(form),
           },
-          { ...asked, keptAfterAChange: true },
+          { ...asked, beforeSending, keptAfterAChange: true },
         );
         return aSessionHasOpened(client, 'registration');
       },

@@ -1,13 +1,18 @@
-import { screen, waitFor } from '@testing-library/react';
+import { act, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { http, HttpResponse } from 'msw';
-import { expect, it } from 'vitest';
-import { useToasts } from '../../../shared/services/toasts';
+import { onlineManager } from '@tanstack/react-query';
+import { afterEach, expect, it } from 'vitest';
+import { noteAnActionDone } from '../../../shared/services/laterChoices';
+import { shownMessages } from '../../../shared/testing/messages';
 import { anAnswerHeldBack } from '../../../shared/testing/heldAnswer';
+import { enter } from '../../../shared/testing/enter';
 import { silenceTheErrorLog } from '../../../shared/testing/log';
 import { openPageAt } from '../../../shared/testing/pageAt';
 import { liza, ME_PATH, problem, server, signedInAs } from '../../../shared/testing/server';
 import NamePage from './NamePage';
+
+afterEach(() => onlineManager.setOnline(true));
 
 function openTheName(user = liza) {
   return openPageAt('/profile/name', NamePage, user, '/profile');
@@ -38,7 +43,7 @@ it.each([
   await waitFor(() => expect(field).toHaveValue('Liza'));
 
   await user.clear(field);
-  await user.type(field, name);
+  await enter(user, field, name);
   await user.click(screen.getByRole('button', { name: 'Save' }));
 
   expect(await screen.findByText(why)).toBeVisible();
@@ -70,7 +75,7 @@ it('saves the name, goes back to the profile and says it is saved', async () => 
   answer.letItGo();
   await waitFor(() => expect(router.state.location.pathname).toBe('/profile'));
   expect(sent).toEqual({ displayName: 'Liza K.' });
-  expect(useToasts.getState().toasts).toMatchObject([{ kind: 'done', text: 'Name saved.' }]);
+  expect(shownMessages()).toEqual(['Name saved.']);
 });
 
 it('puts the refusal of the server about the name under the field', async () => {
@@ -142,4 +147,37 @@ it('opens the field again when the server refuses the name, and puts the focus o
   await waitFor(() => expect(field).toHaveAttribute('aria-invalid', 'true'));
   expect(field).toBeEnabled();
   expect(field).toHaveFocus();
+});
+
+it('keeps the name typed here when another tab has saved one meanwhile, says why and sends it at the next press', async () => {
+  silenceTheErrorLog();
+  const user = userEvent.setup();
+  const sent: unknown[] = [];
+  server.use(
+    http.patch(ME_PATH, async ({ request }) => {
+      sent.push(await request.json());
+      return new HttpResponse(null, { status: 204 });
+    }),
+  );
+  const router = openTheName();
+  const field = await screen.findByRole('textbox', { name: 'Name' });
+  await waitFor(() => expect(field).toHaveValue('Liza'));
+  await user.type(field, ' K.');
+  act(() => onlineManager.setOnline(false));
+  await user.click(screen.getByRole('button', { name: 'Save' }));
+  expect(await screen.findByRole('button', { name: 'Saving…' })).toBeDisabled();
+
+  noteAnActionDone('name');
+  act(() => onlineManager.setOnline(true));
+
+  const line = await screen.findByText('Changed in another window.');
+  expect(field).toHaveAttribute(
+    'aria-describedby',
+    expect.stringContaining(line.closest('[id]')!.id),
+  );
+  expect(field).toHaveValue('Liza K.');
+  expect(sent).toEqual([]);
+  await user.click(screen.getByRole('button', { name: 'Save' }));
+  await waitFor(() => expect(router.state.location.pathname).toBe('/profile'));
+  expect(sent).toEqual([{ displayName: 'Liza K.' }]);
 });

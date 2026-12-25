@@ -167,3 +167,83 @@ it('keeps the action closed while the server answers and still lets the user can
   expect(onConfirm).not.toHaveBeenCalled();
   expect(onCancel).toHaveBeenCalledOnce();
 });
+
+// jsdom, as Firefox and Safari, leaves the focus on the button of a window that has just closed.
+it('gives the focus to the heading of the page when a window that opened by itself closes', () => {
+  const page = (open: boolean) => (
+    <>
+      <h1 tabIndex={-1}>Today</h1>
+      <QuestionDialog
+        open={open}
+        question="Count?"
+        action="Save"
+        onConfirm={vi.fn()}
+        onCancel={vi.fn()}
+      />
+    </>
+  );
+  const { rerender } = render(page(true));
+  expect(screen.getByRole('button', { name: 'Cancel' })).toHaveFocus();
+
+  rerender(page(false));
+
+  expect(screen.getByRole('heading', { level: 1 })).toHaveFocus();
+});
+
+it.each([
+  ['the heading of the page', false, () => screen.getByRole('heading', { level: 1 })],
+  ['a question still open under it', true, () => screen.getByRole('button', { name: 'Cancel' })],
+])('gives the focus to %s when it goes without closing', (_, underIt, place) => {
+  const theQuestion = (question: string) => (
+    <QuestionDialog
+      key={question}
+      open
+      question={question}
+      action="Save"
+      onConfirm={() => {}}
+      onCancel={() => {}}
+    />
+  );
+  const page = (gone: boolean) => (
+    <>
+      <h1 tabIndex={-1}>Today</h1>
+      {underIt ? theQuestion('Start teaching?') : null}
+      {gone ? null : theQuestion('Count how you use ILP?')}
+    </>
+  );
+  const { rerender } = render(page(false));
+  screen.getAllByRole('button', { name: 'Save' }).at(-1)?.focus();
+
+  rerender(page(true));
+
+  expect(place()).toHaveFocus();
+});
+
+it('leaves the focus on the button the window was opened from', () => {
+  const page = (open: boolean) => (
+    <>
+      <h1 tabIndex={-1}>Today</h1>
+      <button type="button">Open</button>
+      <QuestionDialog
+        open={open}
+        question="Count?"
+        action="Save"
+        onConfirm={vi.fn()}
+        onCancel={vi.fn()}
+      />
+    </>
+  );
+  const { rerender } = render(page(true));
+  // The browser itself gives the focus back as the window closes; jsdom does not.
+  const opener = screen.getByRole('button', { name: 'Open' });
+  const dialog = screen.getByRole<HTMLDialogElement>('dialog');
+  const close = vi.spyOn(dialog, 'close').mockImplementation(() => {
+    dialog.removeAttribute('open');
+    opener.focus();
+  });
+
+  rerender(page(false));
+
+  expect(close).toHaveBeenCalledOnce();
+  expect(opener).toHaveFocus();
+});

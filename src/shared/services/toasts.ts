@@ -5,6 +5,16 @@ import { useToastHost } from './toastHost';
 
 export type ToastMessage = 'errors.network' | 'errors.server' | 'errors.unexpected';
 
+// What a done action says: the key of the text with its file, so that words already translated do not pass.
+export type DoneMessage =
+  | 'emailLine.sent'
+  | 'refusals.user.email-already-confirmed'
+  | 'auth:forgotPassword.sent'
+  | `profile:saved.${'name' | 'timeZone' | 'language'}`
+  | `profile:${'email' | 'password'}.saved`
+  | `profile:${'teach' | 'learn'}.done`
+  | 'profile:groups.left';
+
 // A refusal the server has named a reason for is shown with the text of that reason, the message is its spare text.
 type ErrorToast = {
   id: string;
@@ -28,7 +38,8 @@ type ErrorToast = {
 type DoneToast = {
   id: string;
   kind: 'done';
-  text: string;
+  // The words are taken when they are shown: in the language of the screen, also after a form left in another one.
+  says: DoneMessage;
   timer: ReturnType<typeof setTimeout> | null;
   // A message of a success has no reason of a refusal.
   refusal?: never;
@@ -55,7 +66,7 @@ type ToastState = {
   leaveTheRefusalToTheForm: (form: symbol) => void;
   // What was told of one action, or of every action, is no news any more.
   forgetTheRefusals: (action?: string) => void;
-  showDone: (text: string, window?: symbol | null) => void;
+  showDone: (says: DoneMessage, window?: symbol | null) => void;
   hide: (message: ToastMessage) => void;
   dismiss: (id: string) => void;
   clear: () => void;
@@ -105,9 +116,9 @@ export const useToasts = create<ToastState>()((set, get) => ({
         : [...state.toasts, latest],
     }));
   },
-  showDone: (text, window = null) => {
+  showDone: (says, window = null) => {
     const shown = get().toasts.find(
-      (toast) => toast.kind === 'done' && toast.text === text && toast.window === window,
+      (toast) => toast.kind === 'done' && toast.says === says && toast.window === window,
     );
     // The same text again keeps its one message and starts the count of its time again.
     stopTimerOf(shown);
@@ -116,7 +127,7 @@ export const useToasts = create<ToastState>()((set, get) => ({
     set((state) => ({
       toasts: shown
         ? state.toasts.map((toast) => (toast.id === id ? { ...toast, timer } : toast))
-        : [...state.toasts, { id, kind: 'done', text, timer, window }],
+        : [...state.toasts, { id, kind: 'done', says, timer, window }],
     }));
   },
   hide: (message) =>

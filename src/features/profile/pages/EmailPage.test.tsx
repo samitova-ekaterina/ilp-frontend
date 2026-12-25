@@ -1,9 +1,12 @@
-import { screen, waitFor } from '@testing-library/react';
+import { act, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { http, HttpResponse } from 'msw';
-import { expect, it } from 'vitest';
-import { useToasts } from '../../../shared/services/toasts';
+import { onlineManager } from '@tanstack/react-query';
+import { afterEach, expect, it } from 'vitest';
+import { noteAnActionDone } from '../../../shared/services/laterChoices';
+import { shownMessages } from '../../../shared/testing/messages';
 import { anAnswerHeldBack } from '../../../shared/testing/heldAnswer';
+import { enter } from '../../../shared/testing/enter';
 import { silenceTheErrorLog } from '../../../shared/testing/log';
 import { openPageAt } from '../../../shared/testing/pageAt';
 import { liza, ME_PATH, problem, server } from '../../../shared/testing/server';
@@ -12,13 +15,15 @@ import EmailPage from './EmailPage';
 const EMAIL_PATH = '/api/v1/users/me/email';
 const unconfirmed = { ...liza, emailConfirmed: false };
 
+afterEach(() => onlineManager.setOnline(true));
+
 function openTheEmail(user = unconfirmed) {
   return openPageAt('/profile/email', EmailPage, user, '/profile');
 }
 
 async function fillAndSend(email = 'new@example.com', password = 'the current one') {
   const user = userEvent.setup();
-  await user.type(await screen.findByRole('textbox', { name: 'New e-mail' }), email);
+  await enter(user, await screen.findByRole('textbox', { name: 'New e-mail' }), email);
   await user.type(screen.getByLabelText('Current password'), password);
   await user.click(screen.getByRole('button', { name: 'Save' }));
 }
@@ -81,8 +86,8 @@ it('corrects the address, goes back to the profile and says what comes next', as
 
   await waitFor(() => expect(router.state.location.pathname).toBe('/profile'));
   expect(sent).toEqual({ email: 'new@example.com', currentPassword: 'the current one' });
-  expect(useToasts.getState().toasts).toMatchObject([
-    { kind: 'done', text: 'E-mail changed. Confirm it with the link from the new letter.' },
+  expect(shownMessages()).toEqual([
+    'E-mail changed. Confirm it with the link from the new letter.',
   ]);
 });
 
@@ -129,9 +134,7 @@ it('goes back to the profile and tells the reason when the address has been conf
   await fillAndSend();
 
   await waitFor(() => expect(router.state.location.pathname).toBe('/profile'));
-  expect(useToasts.getState().toasts).toMatchObject([
-    { kind: 'done', text: 'Your e-mail is already confirmed.' },
-  ]);
+  expect(shownMessages()).toEqual(['Your e-mail is already confirmed.']);
 });
 
 it('keeps the button closed during a pause of the server', async () => {
@@ -169,4 +172,31 @@ it('closes both fields while the correction is being sent', async () => {
   expect(screen.getByLabelText('Current password')).toBeDisabled();
   answer.letItGo();
   await waitFor(() => expect(router.state.location.pathname).toBe('/profile'));
+});
+
+it('says under the address that another tab has corrected it meanwhile, and keeps what was typed', async () => {
+  silenceTheErrorLog();
+  let sent = 0;
+  server.use(
+    http.put(EMAIL_PATH, () => {
+      sent += 1;
+      return new HttpResponse(null, { status: 204 });
+    }),
+  );
+  openTheEmail();
+  await screen.findByRole('textbox', { name: 'New e-mail' });
+  act(() => onlineManager.setOnline(false));
+  await fillAndSend();
+  await screen.findByRole('button', { name: 'Saving…' });
+
+  noteAnActionDone('email');
+  act(() => onlineManager.setOnline(true));
+
+  const address = screen.getByRole('textbox', { name: 'New e-mail' });
+  await waitFor(() => expect(address).toHaveAccessibleDescription('Changed in another window.'));
+  expect(address).toHaveFocus();
+  expect(address).toHaveValue('new@example.com');
+  expect(screen.getByLabelText('Current password')).toHaveValue('the current one');
+  expect(screen.getByLabelText('Current password')).not.toHaveAttribute('aria-invalid', 'true');
+  expect(sent).toBe(0);
 });

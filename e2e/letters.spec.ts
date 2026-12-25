@@ -1,5 +1,5 @@
-import type { Page } from '@playwright/test';
-import { untilUsed } from './answers.ts';
+import type { Page, Route } from '@playwright/test';
+import { everythingHasGone, untilUsed } from './answers.ts';
 import { expect, GUEST, learner, test, withTheToken } from './app.ts';
 import { anna, bob, type Held, heldBack, Server } from './twoUsers.ts';
 
@@ -34,6 +34,8 @@ async function theServerTakes(
   return sent;
 }
 
+const gone = (route: Route) => route.fulfill({ status: 404 });
+
 const field = (page: Page) => page.getByLabel('New password', { exact: true });
 const save = (page: Page) => page.getByRole('button', { name: 'Save password' });
 
@@ -42,12 +44,26 @@ async function savesThePassword(page: Page, password = PASSWORD): Promise<void> 
   await save(page).click();
 }
 
+// The address is clean before the page has drawn the link: React works by messages, so it is given its turns first.
+async function theLinkIsDrawn(page: Page): Promise<void> {
+  await expect(page).toHaveURL(/\/(password-reset|email-confirmation)$/);
+  await page.evaluate(async () => {
+    for (let turn = 0; turn < 20; turn += 1) {
+      await new Promise((done) => {
+        const { port1, port2 } = new MessageChannel();
+        port1.onmessage = done;
+        port2.postMessage(null);
+      });
+    }
+  });
+}
+
 // A link opened in the same tab, as from a letter read in it: the address changes only after #.
 async function opensTheLink(page: Page, value: string): Promise<void> {
   await page.evaluate((hash) => {
     window.location.hash = hash;
   }, value);
-  await expect(page).toHaveURL(/\/(password-reset|email-confirmation)$/);
+  await theLinkIsDrawn(page);
 }
 
 // The letter opened from another page of the same tab, whose code has been loaded already.
@@ -56,6 +72,7 @@ async function opensTheLetter(page: Page, value: string): Promise<void> {
     window.history.pushState({ idx: 101, key: hash, usr: null }, '', `/email-confirmation#${hash}`);
     window.dispatchEvent(new PopStateEvent('popstate', { state: window.history.state }));
   }, value);
+  await theLinkIsDrawn(page);
 }
 
 async function entryOfTheHistory(page: Page): Promise<string> {
@@ -109,14 +126,6 @@ async function makesRequestsWait(page: Page, wait: (typeof WAITS)[number]) {
     isWaiting: () => Promise.resolve(asked),
     end: () => untilUsed(page, TOKEN_SOURCE, token.letGo),
   };
-}
-
-// The network is back, or the token has been used: what the application still had to send has been sent at once,
-// before this later request of the page.
-async function everythingHasGone(page: Page): Promise<void> {
-  await untilUsed(page, TOKEN_SOURCE, () =>
-    page.evaluate(() => fetch('/api/v1/languages').then(() => undefined)),
-  );
 }
 
 test.describe('an entry of the history holds its own link', () => {
@@ -1048,4 +1057,50 @@ test.describe('the same letter opened again after another one, its password on i
       expect(sent).toEqual([{ value: 'first', password: PASSWORD }]);
     });
   }
+});
+
+test.describe('a page of a letter that cannot be shown', () => {
+  test.use({ user: GUEST });
+
+  for (const [path, code] of [
+    ['/password-reset', 'PasswordResetPage'],
+    ['/email-confirmation', 'EmailConfirmationPage'],
+  ] as const) {
+    for (const [what, fail] of [
+      ['the texts of its section', (page: Page) => page.route('**/locales/en/auth.json', gone)],
+      ['the common texts', (page: Page) => page.route('**/locales/en/common.json', gone)],
+      ['its code', (page: Page) => page.route(`**/assets/${code}-*.js`, (route) => route.abort())],
+    ] as const) {
+      test(`leaves no value in the address of ${path} without ${what}`, async ({ page }) => {
+        await fail(page);
+        await page.goto(`${path}#a-value-from-the-letter`);
+
+        await expect(page.getByText('This page failed to open')).toBeVisible();
+        expect(new URL(page.url()).hash).toBe('');
+        expect(await entryOfTheHistory(page)).not.toContain('a-value-from-the-letter');
+      });
+    }
+  }
+
+  test('leaves no value in the address while the user is unknown, and goes on with it after Try again', async ({
+    page,
+  }) => {
+    await withTheToken(page);
+    const sent = await theServerTakes(page, 'email-confirmations', {});
+    let back = false;
+    await page.route('**/api/v1/users/me', (route) =>
+      back ? route.fallback() : route.fulfill({ status: 503 }),
+    );
+    await page.goto('/email-confirmation#a-value-from-the-letter');
+    const tryAgain = page.getByRole('button', { name: 'Try again' });
+    await expect(tryAgain).toBeVisible();
+    expect(new URL(page.url()).hash).toBe('');
+    expect(sent).toEqual([]);
+
+    back = true;
+    await tryAgain.click();
+
+    await expect(page.getByText('Your e-mail is confirmed.')).toBeVisible();
+    expect(sent).toEqual([{ value: 'a-value-from-the-letter' }]);
+  });
 });

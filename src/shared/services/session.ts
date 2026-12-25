@@ -4,6 +4,7 @@ import type { SignInRequest } from '../models/api';
 import { type AcceptedAction, rememberTheAcceptedAction } from './acceptedAction';
 import type { MeResponse } from '../models/api';
 import { carryIntoTheNewSession } from './actions';
+import { takeWhatTheDeviceRemembers } from './currentRole';
 import { forgetTheUser, ME_KEY, showTheChange, theUserHasChanged } from './me';
 import { tellTheOtherTabs } from './otherTabs';
 import { owned } from './owner';
@@ -15,6 +16,7 @@ export const SIGN_IN_PATH = '/sign-in';
 // The server has opened the session of a new user: answers to the earlier session are not used, other tabs ask anew.
 export function aNewUserHasSignedIn(): void {
   startAnotherSession();
+  takeWhatTheDeviceRemembers();
   tellTheOtherTabs();
 }
 

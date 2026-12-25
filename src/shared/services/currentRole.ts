@@ -1,7 +1,7 @@
 import { create } from 'zustand';
 import type { MeResponse } from '../models/api';
-import { type Role, ROLES } from '../models/role';
-import { rolesOf } from './me';
+import { type Role, ROLES, rolesOf } from '../models/role';
+import { currentSession } from './request';
 
 const REMEMBERED_ROLE = 'ilp.role';
 const REMEMBERED_SECTION = 'ilp.section';
@@ -26,17 +26,21 @@ function read(key: string): string | null {
   }
 }
 
-// The device is compared, not the copy of this tab: the other tabs write there too.
-function write(key: string, value: string): void {
+// The device is compared, not the copy of this tab, because the other tabs write there too.
+function write(key: string, value: string): boolean {
   if (read(key) === value) {
-    return;
+    return true;
   }
   try {
     localStorage.setItem(key, value);
+    return true;
   } catch {
-    // Nothing to do: the choice still works until the page is closed.
+    return false;
   }
 }
+
+// Whether the device has kept the last choice of this tab: otherwise what it keeps is older than the memory here.
+let kept = true;
 
 // Only the codes of the role and of the section are kept on the device, never the e-mail or the name.
 export function rememberedOnTheDevice(): RoleMemory {
@@ -50,15 +54,29 @@ export function rememberedOnTheDevice(): RoleMemory {
 export const useCurrentRole = create<CurrentRoleState>()((set) => ({
   ...rememberedOnTheDevice(),
   chooseRole: (role) => {
-    write(REMEMBERED_ROLE, role);
+    kept = write(REMEMBERED_ROLE, role);
     set({ role });
   },
   openSection: (role, section) => {
-    write(REMEMBERED_ROLE, role);
-    write(REMEMBERED_SECTION, section);
+    const roleKept = write(REMEMBERED_ROLE, role);
+    kept = write(REMEMBERED_SECTION, section) && roleKept;
     set({ role, section });
   },
 }));
+
+let readFor: symbol | null = null;
+
+// Read again once for each session, because the other tabs write to the device after this one has read it.
+export function takeWhatTheDeviceRemembers(): void {
+  if (readFor === currentSession()) {
+    return;
+  }
+  readFor = currentSession();
+  const memory = rememberedOnTheDevice();
+  if (kept && memory.role !== null) {
+    useCurrentRole.setState(memory);
+  }
+}
 
 // The first wished role the user has; on a new device a user with both roles is a teacher, the first of ROLES.
 export function currentRoleOf(user: MeResponse, ...wished: (Role | null)[]): Role | null {

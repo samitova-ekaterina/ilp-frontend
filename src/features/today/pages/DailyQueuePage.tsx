@@ -10,7 +10,8 @@ import { failureKey } from '../../../shared/services/request';
 export default function DailyQueuePage() {
   const { t } = useTranslation('today');
   const links = useLearningLinks();
-  if (links.isError && !links.isFetching) {
+  // Read again beside what is on the screen: a failure then leaves the page as it is.
+  if (links.data === undefined && links.isError && !links.isFetching) {
     // As a failed answer "who am I": the reason and a new attempt in place of the page; the way to the other role stays.
     return (
       <ErrorMessage

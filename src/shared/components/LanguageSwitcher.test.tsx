@@ -1,7 +1,8 @@
-import { screen, waitFor } from '@testing-library/react';
+import { act, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { delay, http, HttpResponse } from 'msw';
 import { expect, it } from 'vitest';
+import { askOnce, takeBack } from '../services/actions';
 import { renderWithRequests } from '../testing/render';
 import { LANGUAGES_PATH, languages, problem, server } from '../testing/server';
 import { LanguageSwitcher } from './LanguageSwitcher';
@@ -96,4 +97,19 @@ it('shows nothing when the list of languages did not come', async () => {
   const { container } = renderWithRequests(<LanguageSwitcher />);
 
   await waitFor(() => expect(container).toBeEmptyDOMElement());
+});
+
+it.each([
+  ['the other of two languages', languages],
+  ['each of three languages', [...languages, { code: 'lt', name: 'Lithuanian' }]],
+])('closes %s while an account is being created in the language of the screen', async (_, all) => {
+  server.use(http.get(LANGUAGES_PATH, () => HttpResponse.json(all)));
+  renderWithRequests(<LanguageSwitcher />);
+  await screen.findByRole('button', { name: 'Русский' });
+
+  act(() => void askOnce('registration'));
+  screen.getAllByRole('button').forEach((button) => expect(button).toBeDisabled());
+
+  act(() => takeBack('registration'));
+  screen.getAllByRole('button').forEach((button) => expect(button).toBeEnabled());
 });

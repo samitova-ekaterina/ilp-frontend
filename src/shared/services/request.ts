@@ -1,7 +1,7 @@
 import type { Problem } from '../models/api';
 
 export const NETWORK_FAILURE = 0;
-const SERVER_ERROR = 500;
+export const SERVER_ERROR = 500;
 
 const TOKEN_COOKIE = 'XSRF-TOKEN';
 const TOKEN_HEADER = 'X-XSRF-TOKEN';
@@ -42,8 +42,16 @@ export function isApiError(error: unknown): error is ApiError {
 // The session of this tab: a new mark each time a user signs in or out and when the session ends.
 let session = Symbol('session');
 
+const atItsStart = new Set<() => void>();
+
+// What is kept of the user before is forgotten here, so no way to change the user can leave it.
+export function atEachNewSession(forget: () => void): void {
+  atItsStart.add(forget);
+}
+
 export function startAnotherSession(): void {
   session = Symbol('session');
+  atItsStart.forEach((forget) => forget());
 }
 
 export function currentSession(): symbol {
@@ -154,12 +162,22 @@ export type Asked = {
   keptAfterAChange?: boolean;
   // A change is sent only after this check, each time: after the wait for the token and before a second try too.
   beforeSending?: () => Promise<void>;
+  // The server has refused the token and carried nothing out: until the second try goes, the change is not sent.
+  onRefusedToken?: () => void;
+  // Called at the answer itself, before the caller reads anything else.
+  onAccepted?: () => void;
 };
 
 export async function request<T>(
   path: string,
   init?: RequestInit,
-  { owner = session, keptAfterAChange = false, beforeSending }: Asked = {},
+  {
+    owner = session,
+    keptAfterAChange = false,
+    beforeSending,
+    onRefusedToken,
+    onAccepted,
+  }: Asked = {},
 ): Promise<T> {
   const theSameSession = () => {
     if (owner !== session) {
@@ -176,13 +194,14 @@ export async function request<T>(
   };
   let answer: T;
   try {
-    answer = await ask<T>(path, init, stillTheOwner);
+    answer = await ask<T>(path, init, stillTheOwner, onRefusedToken);
   } catch (error) {
     throw owner === session ? error : new AnswerOfAnEarlierSession(error);
   }
   if (owner !== session && !keptAfterAChange) {
     throw new AnswerOfAnEarlierSession();
   }
+  onAccepted?.();
   return answer;
 }
 
@@ -190,6 +209,7 @@ async function ask<T>(
   path: string,
   init: RequestInit | undefined,
   stillTheOwner: (changing: boolean) => Promise<void>,
+  onRefusedToken?: () => void,
 ): Promise<T> {
   const changing = (init?.method ?? READING_METHOD).toUpperCase() !== READING_METHOD;
   const token = changing ? (tokenInTheBrowser() ?? (await tokenFromTheServer())) : null;
@@ -200,6 +220,7 @@ async function ask<T>(
   }
   let failure = await failureOf(response);
   if (changing && failure.problem?.code === TOKEN_REFUSED) {
+    onRefusedToken?.();
     const newToken = await tokenFromTheServer();
     // The server has not carried out the refused request, so it is sent once more, but only with another token.
     if (newToken !== token) {

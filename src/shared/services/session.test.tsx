@@ -3,7 +3,7 @@ import { QueryClient } from '@tanstack/react-query';
 import { act, renderHook, waitFor } from '@testing-library/react';
 import { http, HttpResponse } from 'msw';
 import { MemoryRouter } from 'react-router';
-import { expect, it } from 'vitest';
+import { expect, it, vi } from 'vitest';
 import { newRequests, withRequests } from '../testing/render';
 import { ME_PATH, problem, server, signedInAs, teacher } from '../testing/server';
 import { anAnswerHeldBack } from '../testing/heldAnswer';
@@ -11,6 +11,7 @@ import { aTurnForTheMessages, anotherTab } from '../testing/otherTab';
 import { AnswerOfAnEarlierSession, request, startAnotherSession } from './request';
 import { rememberTheAcceptedAction, useAcceptedAction } from './acceptedAction';
 import { useChangesOfTheUser } from './me';
+import { useCurrentRole } from './currentRole';
 import { useToasts } from './toasts';
 import { askOnce, isOnItsWay, useOnItsWay } from './actions';
 import { arrivedAfterTheSignOut, useSignIn, useSignOut, useSigningOut } from './session';
@@ -78,6 +79,15 @@ it('asks "who am I" anew after the sign-in, also when no page is waiting for it'
 
   expect(asked).toBe(1);
   await waitFor(() => expect(requests.getQueryData(['me'])).toEqual(teacher));
+});
+
+it('is on no way to the sign-in page when the application has just opened', async () => {
+  vi.resetModules();
+  const opened = await import('./session');
+
+  const { result } = renderHook(() => opened.useSigningOut());
+
+  expect(result.current).toBe(false);
 });
 
 it('is on the way to the sign-in page after the sign-out until the frame says it has arrived, with no message', async () => {
@@ -451,4 +461,31 @@ it('takes away what a guest was refused once the guest has signed in', async () 
   await act(() => result.current.mutateAsync(FORM));
 
   expect(useToasts.getState().toasts).toEqual([]);
+});
+
+it('starts from the section the device keeps at the sign-in, not from the one another tab opens after it', async () => {
+  const who = anAnswerHeldBack();
+  server.use(
+    http.post('/api/v1/sessions', () => new HttpResponse(null, { status: 201 })),
+    http.get(ME_PATH, async () => {
+      await who.held();
+      return HttpResponse.json(teacher);
+    }),
+  );
+  document.cookie = 'XSRF-TOKEN=a-token; Path=/';
+  useCurrentRole.setState({ role: null, section: null });
+  localStorage.setItem('ilp.role', 'learner');
+  localStorage.setItem('ilp.section', '/profile');
+  const { result } = renderHook(() => useSignIn(), {
+    wrapper: ({ children }) => withRequests(children, newRequests()),
+  });
+  act(() => result.current.mutate({ email: 'a@example.com', password: 'a password' }));
+  await waitFor(() => expect(who.asked()).toBe(1));
+
+  localStorage.setItem('ilp.role', 'teacher');
+  localStorage.setItem('ilp.section', '/lessons');
+  who.letItGo();
+  await waitFor(() => expect(result.current.isSuccess).toBe(true));
+
+  expect(useCurrentRole.getState()).toMatchObject({ role: 'learner', section: '/profile' });
 });
