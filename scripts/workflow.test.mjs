@@ -414,6 +414,25 @@ test('every summary gets the outcome of the very step that it tells about', () =
 // GitHub has jq on its machines; a computer without it leaves this test out, the pipeline never does.
 const noJq = !process.env.CI && spawnSync('jq', ['--version']).status !== 0;
 
+test('the logs of every run and the message about it go through the jobs of ilp-backend, which get two keys and may only read', () => {
+  const { jobs: called, ...rest } = load(readFileSync('.github/workflows/send-logs.yml', 'utf8'));
+  assert.deepEqual(rest, {
+    name: 'Send the logs',
+    on: { workflow_run: { workflows: [workflow.name], types: ['completed'] } },
+    permissions: { actions: 'read', contents: 'read' },
+  });
+  assert.deepEqual(called, {
+    send: {
+      name: 'Logs and messages',
+      uses: 'samitova-ekaterina/ilp-backend/.github/workflows/send-logs.yml@develop',
+      secrets: {
+        GRAFANA_LOGS_KEY: '${{ secrets.GRAFANA_LOGS_KEY }}',
+        TEAMS_WEBHOOK_URL: '${{ secrets.TEAMS_WEBHOOK_URL }}',
+      },
+    },
+  });
+});
+
 test('the command of All checks is red as soon as one job is not green', { skip: noJq }, () => {
   const [step] = last.steps;
   assert.equal(last.steps.length, 1);
