@@ -26,13 +26,23 @@ const ACTION_WITHOUT_A_NAME = {
     'Each action is written through owned() with its name, "action", so e2e/matrix.spec.ts has a row for it.',
 };
 
-// A page waits for the texts of its own section and for the common ones: any other section would show names of texts.
-const textsOnlyOf = (...sections) => ({
-  selector: `CallExpression[callee.name='useTranslation'] Literal${sections
-    .map((section) => `:not([value='${section}'])`)
-    .join('')}`,
-  message: `The texts here are of these sections: ${sections.join(', ')}. No page waits for others.`,
-});
+const SECTIONS_OF_TEXTS = readdirSync('public/locales/en').map((file) => file.replace('.json', ''));
+
+// A page waits for the texts of its own section and the common ones, named for the whole component, for one text or before a colon in its key.
+const textsOnlyOf = (sections, whereTheKeysAre = '') => {
+  const message = `The texts here are of these sections: ${sections.join(', ')}. No page waits for others.`;
+  const others = SECTIONS_OF_TEXTS.filter((section) => !sections.includes(section)).join('|');
+  return [
+    {
+      selector: `:matches(CallExpression[callee.name='useTranslation'], Property[key.name='ns']) Literal${sections
+        .map((section) => `:not([value='${section}'])`)
+        .join('')}`,
+      message,
+    },
+    { selector: `${whereTheKeysAre} Literal[value=/^(${others}):/]`, message },
+    { selector: `${whereTheKeysAre} TemplateElement[value.raw=/^(${others}):/]`, message },
+  ];
+};
 
 export default tseslint.config(
   { ignores: ['dist', 'reports', 'src/shared/models/api'] },
@@ -109,7 +119,7 @@ export default tseslint.config(
         'error',
         ...FORBIDDEN_EVERYWHERE,
         ACTION_WITHOUT_A_NAME,
-        textsOnlyOf(feature, 'common'),
+        ...textsOnlyOf([feature, 'common']),
       ],
     },
   })),
@@ -122,7 +132,8 @@ export default tseslint.config(
         'error',
         ...FORBIDDEN_EVERYWHERE,
         ACTION_WITHOUT_A_NAME,
-        textsOnlyOf('common'),
+        // A message is given the whole key of its text, and is read by the one who shows it.
+        ...textsOnlyOf(['common'], 'CallExpression[callee.name=/^(t|common)$/]'),
       ],
     },
   },
