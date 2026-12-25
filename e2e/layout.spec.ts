@@ -41,6 +41,25 @@ async function heightKeptForTheMenu(page: Page): Promise<number> {
   });
 }
 
+// Without its font the browser takes one of the computer and says nothing.
+test('writes the text in the font of the design, which the site gives itself', async ({ page }) => {
+  await placesOnThePage(page);
+
+  // The text of the page and its heading: each takes the font from a variable of its own. Only the first font of a list writes the text.
+  const faces = await page.evaluate(async () => {
+    const fonts = [document.body, document.querySelector('h1')!].map(
+      (element) => getComputedStyle(element).font.split(',')[0]!,
+    );
+    const loaded = await Promise.all(fonts.map((font) => document.fonts.load(font, 'Lessons')));
+    // Firefox gives a name in the quotes of its rule.
+    return loaded.map((found) =>
+      found.map(({ family, status }) => `${family.replaceAll('"', '')} ${status}`),
+    );
+  });
+
+  expect(faces).toEqual([['Inter Variable loaded'], ['Inter Variable loaded']]);
+});
+
 test.describe('a window 767 px wide, one pixel narrower than the boundary', () => {
   test.use({ viewport: { width: 767, height: 800 } });
 
