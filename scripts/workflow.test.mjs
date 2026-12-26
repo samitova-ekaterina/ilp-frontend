@@ -72,48 +72,52 @@ test('the commands that the jobs run by their names do what the jobs count on', 
   }
 });
 
-test('the end-to-end tests open the saved site in the pipeline, and on a computer they build it first', async (t) => {
-  const { SITE_IS_SAVED } = process.env;
-  t.after(() => {
-    delete process.env.SITE_IS_SAVED;
-    Object.assign(process.env, SITE_IS_SAVED && { SITE_IS_SAVED });
-  });
+test('every end-to-end test runs once in three browsers and two window sizes, on the saved site only where the pipeline says that it is saved', async (t) => {
+  const names = ['CI', 'SITE_IS_SAVED'];
+  const usual = Object.fromEntries(names.map((name) => [name, process.env[name]]));
+  // A name without a value is not set at all, as on a computer: an empty one is something else.
+  const setOnly = (values) => {
+    for (const name of names) {
+      delete process.env[name];
+      Object.assign(process.env, values[name] !== undefined && { [name]: values[name] });
+    }
+  };
+  t.after(() => setOnly(usual));
   assert.equal(scripts.preview, 'vite preview');
   const serve = 'npm run preview -- --port 4173 --strictPort';
+  const build = `npm run build && ${serve}`;
   const url = 'http://localhost:4173';
-  for (const [saved, command] of [
-    ['true', serve],
-    ['', `npm run build && ${serve}`],
-    ['false', `npm run build && ${serve}`],
+  const table = 'matrix.spec.ts';
+  const phone = { width: 360, height: 740 };
+  const computer = { width: 1280, height: 800 };
+  for (const [values, command] of [
+    // The step that runs a part of the tests on GitHub.
+    [{ CI: 'true', SITE_IS_SAVED: 'true' }, serve],
+    [{ SITE_IS_SAVED: 'true' }, serve],
+    [{}, build],
+    [{ CI: 'true' }, build],
+    [{ CI: 'false' }, build],
+    [{ CI: 'true', SITE_IS_SAVED: '' }, build],
+    [{ SITE_IS_SAVED: 'false' }, build],
   ]) {
-    process.env.SITE_IS_SAVED = saved;
+    setOnly(values);
+    const row = JSON.stringify(values);
     // The settings are read anew for every address.
-    const { default: config } = await import(`../playwright.config.ts?saved=${saved}`);
-    assert.deepEqual(config.webServer[0], { command, url, reuseExistingServer: false });
-    assert.equal(config.use.baseURL, url);
-  }
-});
-
-test('every end-to-end test runs once in three browsers and two window sizes', async (t) => {
-  const { CI } = process.env;
-  t.after(() => {
-    delete process.env.CI;
-    Object.assign(process.env, CI && { CI });
-  });
-  for (const ci of ['true', '']) {
-    process.env.CI = ci;
-    const { default: config } = await import(`../playwright.config.ts?ci=${ci}`);
+    const { default: config } = await import(`../playwright.config.ts?${encodeURIComponent(row)}`);
     const { projects, webServer, use, outputDir, reporter, ...rules } = config;
-    assert.ok(webServer && use && outputDir && reporter);
+    assert.deepEqual(webServer[0], { command, url, reuseExistingServer: false }, row);
+    assert.equal(use.baseURL, url, row);
+    assert.ok(outputDir && reporter, row);
     // Any other setting could leave tests out or hide a failure: retries, grep, testMatch, maxFailures.
-    assert.deepEqual(Object.entries(rules), [
-      ['testDir', 'e2e'],
-      ['fullyParallel', true],
-      ['forbidOnly', ci === 'true'],
-    ]);
-    const table = 'matrix.spec.ts';
-    const phone = { width: 360, height: 740 };
-    const computer = { width: 1280, height: 800 };
+    assert.deepEqual(
+      Object.entries(rules),
+      [
+        ['testDir', 'e2e'],
+        ['fullyParallel', true],
+        ['forbidOnly', Boolean(values.CI)],
+      ],
+      row,
+    );
     assert.deepEqual(
       projects.map(({ use: { browserName, viewport }, ...rest }) => [browserName, viewport, rest]),
       [
@@ -125,6 +129,7 @@ test('every end-to-end test runs once in three browsers and two window sizes', a
         ['webkit', phone, { name: 'webkit-phone', testIgnore: table }],
         ['webkit', computer, { name: 'webkit-computer', testIgnore: table }],
       ],
+      row,
     );
   }
 });

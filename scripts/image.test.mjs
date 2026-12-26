@@ -676,6 +676,24 @@ test('a file that the image has lost fails, and its name is told', async () => {
   }
 });
 
+test('an image that holds other files than the site names both the lost and the added ones', async () => {
+  const [first, ...rest] = Object.keys(BUILT);
+  for (const [held, failure] of [
+    [[...rest, first], undefined],
+    [[], `The image has lost files of the built site: ${[first, ...rest].join(', ')}.`],
+    [
+      [...rest, '/other.html'],
+      `The image holds more than the built site: /other.html. The image has lost files of the built site: ${first}.`,
+    ],
+  ]) {
+    const docker = computer(undefined, held);
+    const told = await run(docker);
+    assert.equal(told.failure, failure);
+    // The containers and the network that were made by then are removed all the same.
+    assert.equal(removals(docker.calls).length, docker.made.length);
+  }
+});
+
 test('a folder without a built site is refused before docker is asked for anything', async () => {
   for (const files of [{}, { ...BUILT, '/index.html': Buffer.from('') }]) {
     const docker = computer();
