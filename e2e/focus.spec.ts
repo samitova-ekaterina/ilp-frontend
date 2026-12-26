@@ -135,6 +135,24 @@ test.describe('of a learner', () => {
     await theFocusIsOn(page, 'Today');
   });
 
+  // The window goes, the title of the tab changes and the heading is new, all at once: only so WebKit refuses the focus.
+  test('goes to the heading of the page that Back opens from under a question', async ({
+    page,
+  }) => {
+    await page.goto('/today');
+    await page
+      .getByRole('navigation', { name: 'Sections' })
+      .getByRole('link', { name: 'Profile' })
+      .click();
+    await page.getByRole('button', { name: 'I teach' }).focus();
+    await page.keyboard.press('Enter');
+    await expect(page.getByRole('dialog')).toBeVisible();
+    await page.goBack();
+
+    await expect(page.getByRole('dialog')).toHaveCount(0);
+    await theFocusIsOn(page, 'Today');
+  });
+
   // On these pages the heading is not drawn again with the user: nothing but the question itself gives the focus back.
   for (const { path, heading } of [
     { path: '/today/tasks/4', heading: 'Task and answer result' },

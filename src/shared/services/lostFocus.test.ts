@@ -24,6 +24,19 @@ it('puts the focus of a button that has gone into the place, and does not move t
   expect(focus.mock.calls).toEqual([[{ preventScroll: true }]]);
 });
 
+it('has the page laid out before it moves the focus: Safari can refuse a place drawn as a window goes', () => {
+  const { place, button } = aPlaceAndAButton();
+  const layout = vi.spyOn(place, 'getBoundingClientRect');
+  const focus = vi.spyOn(place, 'focus').mockImplementation(() => {
+    expect(layout).toHaveBeenCalled();
+  });
+  button.remove();
+
+  takeTheLostFocus(place);
+
+  expect(focus).toHaveBeenCalledOnce();
+});
+
 it('does the same in a browser that names no element with the focus', () => {
   const { place, button } = aPlaceAndAButton();
   button.remove();

@@ -18,6 +18,8 @@ function isLost(): boolean {
 // Nothing is moved on the screen and nothing is taken from a place that has the focus.
 export function takeTheLostFocus(place: HTMLElement | null): void {
   if (place !== null && isLost()) {
+    // Until the page is laid out, Safari can count a new heading as still shut off by the window that has just gone.
+    place.getBoundingClientRect();
     place.focus({ preventScroll: true });
   }
 }
