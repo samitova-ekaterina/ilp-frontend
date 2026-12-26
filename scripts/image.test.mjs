@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { spawnSync } from 'node:child_process';
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { createServer, request as send } from 'node:http';
 import { tmpdir } from 'node:os';
@@ -511,11 +512,19 @@ function computer(refused = () => false, held = Object.keys(BUILT)) {
 async function run({ docker }, checks = {}, files = BUILT) {
   const told = { logs: [], lines: [], asked: [] };
   let answers = 0;
+  // A check takes its time, and nothing else may begin meanwhile: without its await the containers would go before it ends.
+  let going;
+  const early = [];
+  const begin = (what) => going && early.push(`${what} before the end of ${going}`);
   // Every answer of the waiting has a mark of its own, so a later check cannot get the answer of an earlier one unseen.
   const note =
     (name) =>
-    (...args) => {
+    async (...args) => {
+      begin(name);
       told.asked.push([name, ...args]);
+      going = name;
+      await new Promise(setImmediate);
+      going = undefined;
       return name === 'wait' ? `answer ${++answers}` : undefined;
     };
   const result = checkImage({
@@ -524,9 +533,9 @@ async function run({ docker }, checks = {}, files = BUILT) {
     node: 'node:24',
     script: '/image-server.mjs',
     name: 'check-1',
-    docker,
+    docker: (...args) => (begin(`docker ${args[0]}`), docker(...args)),
     showLogs: (id) => told.logs.push(id),
-    log: (line) => told.lines.push(line),
+    log: (line) => (begin('a line of the log'), told.lines.push(line)),
     checks: {
       checkPages: note('pages'),
       checkRefusal: note('refusal'),
@@ -536,6 +545,7 @@ async function run({ docker }, checks = {}, files = BUILT) {
     },
   });
   await result.catch((failure) => (told.failure = failure.message));
+  assert.deepEqual(early, []);
   return told;
 }
 const removals = (calls) => calls.filter((call) => /^(rm|network rm)/.test(call));
@@ -654,12 +664,58 @@ test('a file that only the image holds fails, and its name is told', async () =>
   }
 });
 
+test('a file that the image has lost fails, and its name is told', async () => {
+  for (const lost of Object.keys(BUILT)) {
+    const { failure } = await run(
+      computer(
+        undefined,
+        Object.keys(BUILT).filter((path) => path !== lost),
+      ),
+    );
+    assert.equal(failure, `The image has lost files of the built site: ${lost}.`);
+  }
+});
+
+test('an image that holds other files than the site names both the lost and the added ones', async () => {
+  const [first, ...rest] = Object.keys(BUILT);
+  for (const [held, failure] of [
+    [[...rest, first], undefined],
+    [[], `The image has lost files of the built site: ${[first, ...rest].join(', ')}.`],
+    [
+      [...rest, '/other.html'],
+      `The image holds more than the built site: /other.html. The image has lost files of the built site: ${first}.`,
+    ],
+  ]) {
+    const docker = computer(undefined, held);
+    const told = await run(docker);
+    assert.equal(told.failure, failure);
+    // The containers and the network that were made by then are removed all the same.
+    assert.equal(removals(docker.calls).length, docker.made.length);
+  }
+});
+
 test('a folder without a built site is refused before docker is asked for anything', async () => {
   for (const files of [{}, { ...BUILT, '/index.html': Buffer.from('') }]) {
     const docker = computer();
     const { failure } = await run(docker, {}, files);
     assert.match(failure, /holds no built site/);
     assert.deepEqual(docker.calls, []);
+  }
+});
+
+test('the script that starts the check fails without its arguments and when the check fails', (t) => {
+  const folder = mkdtempSync(join(tmpdir(), 'no-site-'));
+  t.after(() => rmSync(folder, { recursive: true }));
+  for (const [args, reason] of [
+    [[], /An image and a folder are expected/],
+    [['site:1'], /An image and a folder are expected/],
+    [['site:1', folder], /The folder holds no built site/],
+  ]) {
+    const { status, stderr } = spawnSync(process.execPath, ['scripts/check-image.mjs', ...args], {
+      encoding: 'utf8',
+    });
+    assert.equal(status, 1);
+    assert.match(stderr, reason);
   }
 });
 

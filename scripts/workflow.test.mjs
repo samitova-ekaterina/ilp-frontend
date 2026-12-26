@@ -72,24 +72,65 @@ test('the commands that the jobs run by their names do what the jobs count on', 
   }
 });
 
-test('the end-to-end tests open the saved site in the pipeline, and on a computer they build it first', async (t) => {
-  const { CI } = process.env;
-  t.after(() => {
-    delete process.env.CI;
-    Object.assign(process.env, CI && { CI });
-  });
+test('every end-to-end test runs once in three browsers and two window sizes, on the saved site only where the pipeline says that it is saved', async (t) => {
+  const names = ['CI', 'SITE_IS_SAVED'];
+  const usual = Object.fromEntries(names.map((name) => [name, process.env[name]]));
+  // A name without a value is not set at all, as on a computer: an empty one is something else.
+  const setOnly = (values) => {
+    for (const name of names) {
+      delete process.env[name];
+      Object.assign(process.env, values[name] !== undefined && { [name]: values[name] });
+    }
+  };
+  t.after(() => setOnly(usual));
   assert.equal(scripts.preview, 'vite preview');
   const serve = 'npm run preview -- --port 4173 --strictPort';
+  const build = `npm run build && ${serve}`;
   const url = 'http://localhost:4173';
-  for (const [ci, command] of [
-    ['true', serve],
-    ['', `npm run build && ${serve}`],
+  const table = 'matrix.spec.ts';
+  const phone = { width: 360, height: 740 };
+  const computer = { width: 1280, height: 800 };
+  for (const [values, command] of [
+    // The step that runs a part of the tests on GitHub.
+    [{ CI: 'true', SITE_IS_SAVED: 'true' }, serve],
+    [{ SITE_IS_SAVED: 'true' }, serve],
+    [{}, build],
+    [{ CI: 'true' }, build],
+    [{ CI: 'false' }, build],
+    [{ CI: 'true', SITE_IS_SAVED: '' }, build],
+    [{ SITE_IS_SAVED: 'false' }, build],
   ]) {
-    process.env.CI = ci;
-    // The settings are read anew for every address, and the pipeline names itself by this variable.
-    const { default: config } = await import(`../playwright.config.ts?ci=${ci}`);
-    assert.deepEqual(config.webServer[0], { command, url, reuseExistingServer: false });
-    assert.equal(config.use.baseURL, url);
+    setOnly(values);
+    const row = JSON.stringify(values);
+    // The settings are read anew for every address.
+    const { default: config } = await import(`../playwright.config.ts?${encodeURIComponent(row)}`);
+    const { projects, webServer, use, outputDir, reporter, ...rules } = config;
+    assert.deepEqual(webServer[0], { command, url, reuseExistingServer: false }, row);
+    assert.equal(use.baseURL, url, row);
+    assert.ok(outputDir && reporter, row);
+    // Any other setting could leave tests out or hide a failure: retries, grep, testMatch, maxFailures.
+    assert.deepEqual(
+      Object.entries(rules),
+      [
+        ['testDir', 'e2e'],
+        ['fullyParallel', true],
+        ['forbidOnly', Boolean(values.CI)],
+      ],
+      row,
+    );
+    assert.deepEqual(
+      projects.map(({ use: { browserName, viewport }, ...rest }) => [browserName, viewport, rest]),
+      [
+        // The table of the actions and the events tests the logic, so one browser is enough for it.
+        ['chromium', phone, { name: 'chromium-phone', testIgnore: [] }],
+        ['chromium', computer, { name: 'chromium-computer', testIgnore: table }],
+        ['firefox', phone, { name: 'firefox-phone', testIgnore: table }],
+        ['firefox', computer, { name: 'firefox-computer', testIgnore: table }],
+        ['webkit', phone, { name: 'webkit-phone', testIgnore: table }],
+        ['webkit', computer, { name: 'webkit-computer', testIgnore: table }],
+      ],
+      row,
+    );
   }
 });
 
@@ -337,7 +378,10 @@ test('every job takes exactly its steps, in their order: what is saved or joined
   }
   // Without these the parts have no report to join, the image can hang for hours, and any vulnerability or none fails the run.
   const [shard] = jobs['e2e-parts'].steps.filter(({ run }) => run?.includes('--shard='));
-  assert.deepEqual(shard.env, { PLAYWRIGHT_BLOB_OUTPUT_DIR: 'reports/e2e-blob' });
+  assert.deepEqual(shard.env, {
+    PLAYWRIGHT_BLOB_OUTPUT_DIR: 'reports/e2e-blob',
+    SITE_IS_SAVED: 'true',
+  });
   assert.equal(jobs.image['timeout-minutes'], 15);
 });
 
@@ -374,6 +418,25 @@ test('every summary gets the outcome of the very step that it tells about', () =
 
 // GitHub has jq on its machines; a computer without it leaves this test out, the pipeline never does.
 const noJq = !process.env.CI && spawnSync('jq', ['--version']).status !== 0;
+
+test('the logs of every run and the message about it go through the jobs of ilp-backend, which get two keys and may only read', () => {
+  const { jobs: called, ...rest } = load(readFileSync('.github/workflows/send-logs.yml', 'utf8'));
+  assert.deepEqual(rest, {
+    name: 'Send the logs',
+    on: { workflow_run: { workflows: [workflow.name], types: ['completed'] } },
+    permissions: { actions: 'read', contents: 'read' },
+  });
+  assert.deepEqual(called, {
+    send: {
+      name: 'Logs and messages',
+      uses: 'samitova-ekaterina/ilp-backend/.github/workflows/send-logs.yml@develop',
+      secrets: {
+        GRAFANA_LOGS_KEY: '${{ secrets.GRAFANA_LOGS_KEY }}',
+        TEAMS_WEBHOOK_URL: '${{ secrets.TEAMS_WEBHOOK_URL }}',
+      },
+    },
+  });
+});
 
 test('the command of All checks is red as soon as one job is not green', { skip: noJq }, () => {
   const [step] = last.steps;

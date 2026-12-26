@@ -41,6 +41,44 @@ async function heightKeptForTheMenu(page: Page): Promise<number> {
   });
 }
 
+// Without its font the browser takes one of the computer and says nothing.
+test('writes the text in the font of the design, which the site gives itself', async ({ page }) => {
+  await placesOnThePage(page);
+
+  // The text of the page and its heading: each takes the font from a variable of its own. Each alphabet lies in a file of its own.
+  const written = await page.evaluate(async () => {
+    const canvas = document.createElement('canvas').getContext('2d')!;
+    const places = [document.body, document.querySelector('h1')!];
+    const samples = places.flatMap((place) =>
+      ['Lessons', 'Уроки'].map((text) => ({ place, text })),
+    );
+    return Promise.all(
+      samples.map(async ({ place, text }) => {
+        // One by one: the short form of all of them is empty as soon as a style adds a detail like equal digits.
+        const { fontStyle, fontWeight, fontSize, fontFamily } = getComputedStyle(place);
+        // Only the first font of a list writes the text.
+        const font = `${fontStyle} ${fontWeight} ${fontSize} ${fontFamily.split(',')[0]!}`;
+        const found = await document.fonts.load(font, text);
+        // A letter that the loaded file does not have comes from the second font, and then the width depends on it.
+        const [narrow, wide] = ['monospace', 'serif'].map((second) => {
+          canvas.font = `${font}, ${second}`;
+          return canvas.measureText(text).width;
+        });
+        // Firefox gives a name in the quotes of its rule.
+        const faces = found.map(({ family, status }) => `${family.replaceAll('"', '')} ${status}`);
+        return { text, faces, everyLetter: narrow === wide };
+      }),
+    );
+  });
+
+  const right = ['Lessons', 'Уроки'].map((text) => ({
+    text,
+    faces: ['Inter Variable loaded'],
+    everyLetter: true,
+  }));
+  expect(written).toEqual([...right, ...right]);
+});
+
 test.describe('a window 767 px wide, one pixel narrower than the boundary', () => {
   test.use({ viewport: { width: 767, height: 800 } });
 

@@ -1,0 +1,21 @@
+name: Send the logs
+
+# A file of its own: the log of a run is whole only when the run has ended, and a failure here does not turn that run red.
+# GitHub takes this file from develop, whatever branch the finished run belongs to.
+on:
+  workflow_run:
+    workflows: [Checks]
+    types: [completed]
+
+permissions:
+  actions: read
+  contents: read
+
+jobs:
+  send:
+    name: Logs and messages
+    # The jobs, their scripts and the tests of the scripts are in ilp-backend. The run, the keys and the environment logs are those of this repository.
+    uses: samitova-ekaterina/ilp-backend/.github/workflows/send-logs.yml@develop
+    secrets:
+      GRAFANA_LOGS_KEY: ${{ secrets.GRAFANA_LOGS_KEY }}
+      TEAMS_WEBHOOK_URL: ${{ secrets.TEAMS_WEBHOOK_URL }}

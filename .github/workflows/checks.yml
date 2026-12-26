@@ -143,6 +143,7 @@ jobs:
       - name: Run this part of the end-to-end tests with the accessibility check
         env:
           PLAYWRIGHT_BLOB_OUTPUT_DIR: reports/e2e-blob
+          SITE_IS_SAVED: 'true'
         run: npm run test:e2e -- --shard=${{ matrix.part }}/${{ strategy.job-total }} --reporter=list,blob
       - name: Save the report of this part
         if: always()
