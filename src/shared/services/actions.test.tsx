@@ -9,12 +9,15 @@ import {
   ActionTakenBack,
   answered,
   askOnce,
+  backToWaiting,
   carryIntoTheNewSession,
   endTheLink,
   failTheLink,
   forgetTheActions,
   goingOut,
+  holdBack,
   isActionTakenBack,
+  isAskedFor,
   isOnItsWay,
   isTakenBack,
   linkOnItsWay,
@@ -121,6 +124,14 @@ it('keeps the record of a new asking when the one taken back before it ends late
   expect(result.current).toMatchObject({ step: 'done', signedIn: null });
   act(() => sayThatTheUserIsStillSignedIn());
   expect(result.current).toMatchObject({ step: 'done', signedIn: true });
+});
+
+it('says that the user is still signed in also when the new password of a link was taken back', () => {
+  const link = ofTheLink('password-reset', 'given-up');
+  askOnce(link);
+  takeBack(link);
+
+  expect(sayThatTheUserIsStillSignedIn).not.toThrow();
 });
 
 it('names no link whose action waits since the user before, only one sent already', () => {
@@ -460,3 +471,49 @@ it.each([
     expect(result.current?.signedIn ?? null).toBe(said);
   },
 );
+
+it('is held back only as it was asked: the same action asked anew meanwhile goes on', () => {
+  askOnce('sign-out');
+  const earlier = numberOf('sign-out');
+  takeBack('sign-out');
+  askOnce('sign-out');
+
+  holdBack('sign-out', earlier);
+  expect(isOnItsWay('sign-out')).toBe(true);
+
+  holdBack('sign-out', numberOf('sign-out'));
+  expect(isOnItsWay('sign-out')).toBe(false);
+});
+
+it('waits again after a refused token, and only the one asked last', () => {
+  askOnce('name');
+  const earlier = numberOf('name');
+  takeBack('name');
+  askOnce('name');
+  const number = numberOf('name');
+  goingOut('name', number);
+
+  backToWaiting('name', earlier);
+  expect(takeBack('name')).toBe(false);
+  expect(isOnItsWay('name')).toBe(true);
+
+  askOnce('time-zone');
+  goingOut('time-zone', numberOf('time-zone'));
+  backToWaiting('time-zone', numberOf('time-zone'));
+  expect(takeBack('time-zone')).toBe(true);
+});
+
+it('is over with a refused token when it was given up after it had gone', () => {
+  askOnce('name');
+  const number = numberOf('name');
+  goingOut('name', number);
+  takeBack('name');
+
+  backToWaiting('name', number);
+
+  expect(isOnItsWay('name')).toBe(false);
+  expect(isTakenBack('name', number)).toBe(true);
+  // An action never asked for has nothing to wait again.
+  backToWaiting('time-zone', number);
+  expect(isAskedFor('time-zone')).toBe(false);
+});

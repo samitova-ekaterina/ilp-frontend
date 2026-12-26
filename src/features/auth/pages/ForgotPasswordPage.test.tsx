@@ -4,6 +4,7 @@ import { http, HttpResponse } from 'msw';
 import { MemoryRouter } from 'react-router';
 import { afterEach, expect, it, vi } from 'vitest';
 import type { Problem } from '../../../shared/models/api';
+import { enter } from '../../../shared/testing/enter';
 import { silenceTheErrorLog } from '../../../shared/testing/log';
 import { anAnswerHeldBack } from '../../../shared/testing/heldAnswer';
 import { askOnce } from '../../../shared/services/actions';
@@ -36,7 +37,7 @@ function openThePage(user = userEvent.setup()) {
 async function ask(user: ReturnType<typeof userEvent.setup>, email: string) {
   await screen.findByRole('heading', { level: 1, name: 'Forgot password' });
   if (email) {
-    await user.type(screen.getByLabelText('E-mail'), email);
+    await enter(user, screen.getByLabelText('E-mail'), email);
   }
   await user.click(screen.getByRole('button', { name: 'Send link' }));
 }

@@ -407,3 +407,111 @@ test.describe('the pause of the sign-in after a new password by a letter', () =>
     });
   }
 });
+
+test.describe('an answer 401 without a body to a guest', () => {
+  test.use({ user: GUEST });
+
+  for (const form of FORMS.filter(({ user }) => user === GUEST)) {
+    test(`is told once by the form: ${form.name}`, async ({ page }) => {
+      await withTheToken(page);
+      await page.route(form.api, (route) => route.fulfill({ status: 401 }));
+      await page.goto(form.path);
+      await form.fill(page);
+
+      await submit(page).click();
+
+      await expect(page.getByText('It did not work.')).toHaveCount(1);
+      await expect(page.getByText('It did not work.')).toBeVisible();
+      await expect(submit(page)).toBeEnabled();
+      await expect(page.getByText(/Your session has ended/)).toHaveCount(0);
+    });
+  }
+
+  test('is told on the page of a link that confirms the e-mail, with Try again', async ({
+    page,
+  }) => {
+    await withTheToken(page);
+    const answers = [{ status: 401 }, { status: 204 }];
+    await page.route('**/api/v1/email-confirmations', (route) => route.fulfill(answers.shift()));
+    await page.goto('/email-confirmation#of-the-letter');
+    await expect(page.getByText('It did not work.')).toHaveCount(1);
+
+    await page.getByRole('button', { name: 'Try again' }).click();
+
+    await expect(page.getByText('Your e-mail is confirmed.')).toBeVisible();
+  });
+});
+
+test.describe('the pause of the links that confirm an e-mail', () => {
+  test.use({ user: GUEST });
+
+  test('holds the next link too, which is checked by itself at the end', async ({ page }) => {
+    await withTheToken(page);
+    await page.clock.install();
+    const sent: unknown[] = [];
+    await page.route('**/api/v1/email-confirmations', (route) => {
+      sent.push(route.request().postDataJSON());
+      return route.fulfill(sent.length === 1 ? pauseOf(300) : { status: 204 });
+    });
+    await page.goto('/email-confirmation#one');
+    await expect(page.getByText('Try again in 5 minutes.')).toBeVisible();
+
+    await page.evaluate(() => {
+      window.location.hash = '#two';
+    });
+    await expect(page).toHaveURL(/\/email-confirmation$/);
+    await expect(page.getByText(/This link will then be checked by itself/)).toBeVisible();
+    await page.clock.runFor(240_000);
+    await expect(
+      page.getByText(/Try again in 1 minute\.|Try again in \d+ seconds\./),
+    ).toBeVisible();
+    expect(sent).toEqual([{ value: 'one' }]);
+    await page.clock.runFor(61_000);
+
+    await expect(page.getByText('Your e-mail is confirmed.')).toBeVisible();
+    expect(sent).toEqual([{ value: 'one' }, { value: 'two' }]);
+  });
+});
+
+test.describe('a month of birth no longer offered when the network is back', () => {
+  test.use({ user: GUEST });
+
+  for (const left of [false, true]) {
+    test(`is not sent: the user ${left ? 'on the first screen reads why' : 'is back at its field'}`, async ({
+      page,
+    }) => {
+      await withTheToken(page);
+      let sent = 0;
+      await page.route('**/api/v1/users', (route) => {
+        sent += 1;
+        return route.fulfill({ status: 201 });
+      });
+      await page.clock.install({ time: new Date('2026-12-31T23:59:00Z') });
+      await page.goto('/create-account');
+      await fillTheRegistration(page);
+      await page.getByLabel('Age', { exact: true }).selectOption('14-17');
+      await page.getByLabel('Birth month and year').selectOption('2008-12');
+      await page.evaluate(() => window.dispatchEvent(new Event('offline')));
+      await submit(page).click();
+      await expect(submit(page)).toBeDisabled();
+      await page.goBack();
+      if (!left) {
+        await page.goForward();
+        await expect(page.getByText('2/2')).toBeVisible();
+      }
+
+      await page.clock.runFor(120_000);
+      await page.evaluate(() => window.dispatchEvent(new Event('online')));
+
+      const words = /This month does not fit the age you chose/;
+      await expect(page.getByText(words)).toBeVisible();
+      if (left) {
+        await expect(page.getByText(/^Birth month and year: This month/)).toBeVisible();
+      } else {
+        await expect(page.getByLabel('Birth month and year')).toBeFocused();
+        await expect(submit(page)).toBeEnabled();
+      }
+      expect(sent).toBe(0);
+    });
+  }
+});

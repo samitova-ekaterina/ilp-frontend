@@ -79,6 +79,61 @@ test('the second screen of a user up to 17 has no accessibility errors with the 
   expect(await problemsOn(page)).toEqual([]);
 });
 
+test('a guest cannot choose another language while the account is being created in this one', async ({
+  page,
+}) => {
+  await withTheToken(page);
+  const answer = heldBack();
+  const sent: { interfaceLanguage?: string }[] = [];
+  await page.route('**/api/v1/users', async (route) => {
+    sent.push(route.request().postDataJSON() as { interfaceLanguage: string });
+    await answer.done;
+    return route.fulfill({
+      status: 409,
+      json: { code: 'user.email-taken', requestId: 'prepared', status: 409 },
+    });
+  });
+  await theFirstScreen(page);
+  await page.getByLabel('Age', { exact: true }).selectOption('adult');
+  await page.getByLabel('Role').selectOption('teacher');
+  await readAndAgree(page);
+  const russian = page.locator('button[lang="ru"]');
+  await expect(russian).toBeEnabled();
+
+  await page.getByRole('button', { name: 'Create account' }).click();
+  await expect.poll(() => sent.length).toBe(1);
+
+  await expect(russian).toBeDisabled();
+  expect(sent[0]?.interfaceLanguage).toBe('en');
+  answer.letGo();
+  await expect(russian).toBeEnabled();
+});
+
+test('an account created right after another language was chosen gets that language', async ({
+  page,
+}) => {
+  const sent = await aServerThatRegisters(page);
+  const texts = heldBack();
+  let asked = false;
+  await page.route('**/locales/ru/**', async (route) => {
+    asked = true;
+    await texts.done;
+    return route.fallback();
+  });
+  await theFirstScreen(page);
+  await page.getByLabel('Age', { exact: true }).selectOption('adult');
+  await page.getByLabel('Role').selectOption('teacher');
+  await readAndAgree(page);
+
+  await page.locator('button[lang="ru"]').click();
+  await expect.poll(() => asked).toBe(true);
+  await page.getByRole('button', { name: 'Create account' }).click();
+
+  await expect.poll(() => sent.length).toBe(1);
+  expect(sent[0]).toMatchObject({ interfaceLanguage: 'ru' });
+  texts.letGo();
+});
+
 test('a guest whose e-mail has an account is brought back to it, with the ways to sign in', async ({
   page,
 }) => {

@@ -6,27 +6,51 @@ import {
 import { useEffect, useEffectEvent } from 'react';
 import type { createBrowserRouter } from 'react-router';
 import type { MeResponse } from '../models/api';
-import { hasMissedAChange, isTheSameUser, ME_KEY } from './me';
+import {
+  type Followed,
+  followFromThePress,
+  isOutOfDate,
+  noteALostTry,
+  noteAnActionDone,
+} from './laterChoices';
+import {
+  hasMissedAChange,
+  isTheEndOfTheSession,
+  isTheSameUser,
+  ME_KEY,
+  theQuestions,
+  theUserRightNow,
+} from './me';
 import {
   type ActionKey,
   ActionTakenBack,
   answered,
+  backToWaiting,
   endTheLink,
   failTheLink,
   goingOut,
+  holdBack,
   isTakenBack,
   nameOf,
   numberOf,
+  type OnceAtATime,
   takeBack,
 } from './actions';
-import { canHearTheOtherTabs, actOnAChangeOfTheUser } from './otherTabs';
-import { refusalOf } from './refusals';
+import {
+  actOnAChangeOfTheUser,
+  canHearTheOtherTabs,
+  tellTheActionDone,
+  tellTheChangeOfTheProfile,
+} from './otherTabs';
+import { ChangedElsewhere, refusalOf, RefusedToAGuest } from './refusals';
 import {
   AnswerOfAnEarlierSession,
+  ApiError,
   type Asked,
   currentSession,
   isApiError,
-  request,
+  NETWORK_FAILURE,
+  SERVER_ERROR,
 } from './request';
 import { openAddress, rememberTheAddresses } from './openAddress';
 import {
@@ -34,7 +58,9 @@ import {
   formOf,
   isFormOpen,
   letTheOpenFormsTell,
+  pausedSince,
   rememberThePause,
+  timesLifted,
 } from './shownRefusal';
 import { rememberTheWindowOf } from './toastHost';
 import { isTheSameAddress } from './thePage';
@@ -45,8 +71,12 @@ const owners = new WeakMap<MutationFunctionContext, symbol>();
 // An action asked for once at a time and its number, which its request checks right before it goes.
 const numbers = new WeakMap<MutationFunctionContext, { action: ActionKey; number: symbol }>();
 
-// What was saved when the user made the choice: a later choice saved in another tab is not undone by this one.
-const savedAtThePress = new WeakMap<MutationFunctionContext, unknown>();
+// The action followed from its press on: what another tab has changed since then makes it out of date.
+const followed = new WeakMap<MutationFunctionContext, Followed>();
+
+function mayBeSavedAlready(error: unknown): boolean {
+  return isApiError(error) && (error.status === NETWORK_FAILURE || error.status >= SERVER_ERROR);
+}
 
 // The form an action was asked from: the form shows the result itself, unless the user has left it.
 const askedFrom = new WeakMap<
@@ -82,7 +112,9 @@ export function isAskedOnAFormOpenedAgain(context: MutationFunctionContext): boo
 }
 
 // What an action gives each of its requests: whose it is and the check before each change is sent.
-export type Owner = Required<Pick<Asked, 'owner' | 'beforeSending'>>;
+export type Owner = Required<
+  Pick<Asked, 'owner' | 'beforeSending' | 'onRefusedToken' | 'onAccepted'>
+>;
 
 type Run<TData, TVariables> = (
   variables: TVariables,
@@ -98,20 +130,34 @@ type LinkRecord = {
 };
 
 // What the store of the actions keeps from the press on.
-type Pressed = { action: ActionKey | undefined };
+type Pressed = { action: ActionKey };
 
 type Settings<TVariables> = {
+  // Without a name no action is written, and an action by a link of a letter is known only with its link.
+  action: ActionKey | ((variables: TVariables) => ActionKey);
   // A result of the link or of a new session is shown also when the user has changed meanwhile.
   resultKeptAfterAChange?: boolean;
-  // An action asked for once at a time in the whole tab, which Cancel or leaving its page takes back until it goes.
-  // An action by a link of a letter is known only with the link it is sent for.
-  action?: ActionKey | ((variables: TVariables) => ActionKey);
   // The saved data the action changes: when another tab has changed them since the press, the action is not sent.
-  saved?: (user: MeResponse) => string;
+  saved?: (user: MeResponse) => string | null;
+  // What the server makes of the user with this choice. Not named for a role or a letter: nothing is chosen in them.
+  makes?: (variables: TVariables) => Partial<MeResponse>;
+  // The actions which, done in another tab since the press, make this one out of date also with the same data saved.
+  outdatedBy?: readonly OnceAtATime[];
+  // To lose the choice that takes a consent back is worse than to ask again, so only a later press heard of holds it.
+  takesBack?: (variables: TVariables) => boolean;
+  // What was typed is worth another try: the user is told why it is not saved. Otherwise the screen shows it all.
+  toldWhenOutdated?: boolean;
 };
 
 function knownUser(client: QueryClient): MeResponse | null | undefined {
   return client.getQueryData<MeResponse | null>(ME_KEY);
+}
+
+// The end of a session is told to nobody where nobody is signed in: a guest gets it as a refusal of the action.
+function asToldHere(client: QueryClient, error: unknown): unknown {
+  return isApiError(error) && isTheEndOfTheSession(error) && !knownUser(client)
+    ? new RefusedToAGuest(error)
+    : error;
 }
 
 // A tab that cannot hear of a change asks who is signed in before each change it sends for the user it knows.
@@ -123,7 +169,7 @@ async function sameUserAsBefore(
   if ((canHearTheOtherTabs() && !asksAnyway) || !known) {
     return known;
   }
-  const now = await request<MeResponse>('/api/v1/users/me');
+  const now = await theUserRightNow(client, known);
   if (!isTheSameUser(known, now)) {
     actOnAChangeOfTheUser();
     throw new AnswerOfAnEarlierSession();
@@ -134,64 +180,121 @@ async function sameUserAsBefore(
 // An action belongs to the user who started it: it is not sent and its result not shown for anyone else.
 export function owned<TData, TVariables = void>(
   run: Run<TData, TVariables>,
-  { resultKeptAfterAChange = false, action, saved }: Settings<TVariables> = {},
+  {
+    resultKeptAfterAChange = false,
+    action,
+    saved,
+    makes,
+    outdatedBy = [],
+    takesBack,
+    toldWhenOutdated = false,
+  }: Settings<TVariables>,
 ) {
   return {
     onMutate: (variables: TVariables, context: MutationFunctionContext): Pressed => {
       owners.set(context, currentSession());
       rememberTheWindowOf(context);
-      const known = knownUser(context.client);
-      if (saved && known) {
-        savedAtThePress.set(context, saved(known));
-      }
       const key = typeof action === 'function' ? action(variables) : action;
-      if (key !== undefined) {
-        numbers.set(context, { action: key, number: numberOf(key) });
-        // Asked anew: what was told of the last asking is no news any more.
-        useToasts.getState().forgetTheRefusals(nameOf(key));
-        const form = formOf(key);
-        if (form !== null) {
-          askedFrom.set(context, { action: key, form, at: addressOfTheForm(key, form) });
-        }
+      const onlyByALaterPress = takesBack?.(variables) ?? false;
+      followed.set(
+        context,
+        followFromThePress(nameOf(key), knownUser(context.client), {
+          pressed: Date.now(),
+          newsFrom: theQuestions().newsFrom,
+          outdatedBy,
+          onlyByALaterPress,
+          saved: onlyByALaterPress ? undefined : saved,
+        }),
+      );
+      numbers.set(context, { action: key, number: numberOf(key) });
+      // Asked anew: what was told of the last asking is no news any more.
+      useToasts.getState().forgetTheRefusals(nameOf(key));
+      const form = formOf(key);
+      if (form !== null) {
+        askedFrom.set(context, { action: key, form, at: addressOfTheForm(key, form) });
       }
       return { action: key };
     },
     mutationFn: async (variables: TVariables, context: MutationFunctionContext): Promise<TData> => {
       const owner = owners.get(context) ?? currentSession();
-      const once = numbers.get(context);
+      // The press has always come first: onMutate runs before this for every action.
+      const once = numbers.get(context)!;
       const theUserHasChanged = () => !resultKeptAfterAChange && owner !== currentSession();
+      const waiting = followed.get(context)!;
       let sent = false;
+      // Until the request goes, the lifts are counted from the start: the last count is the one of the sending.
+      let liftedAtTheSending = timesLifted(once.action);
       const beforeSending = async () => {
         const now = await sameUserAsBefore(
           context.client,
           saved !== undefined && hasMissedAChange(),
         );
-        if (saved && now && savedAtThePress.get(context) !== saved(now)) {
-          context.client.setQueryData(ME_KEY, now);
-          throw new ActionTakenBack();
+        if (isOutOfDate(waiting, { user: now, asked: theQuestions().answered })) {
+          throw toldWhenOutdated ? new ChangedElsewhere() : new ActionTakenBack();
         }
-        if (once !== undefined) {
-          goingOut(once.action, once.number);
-          sent = true;
+        // Another link of the kind has been answered with a pause since the press: it counts for this one too.
+        if ((pausedSince(once.action) ?? 0) >= waiting.pressed) {
+          holdBack(once.action, once.number);
+        }
+        goingOut(once.action, once.number);
+        sent = true;
+        liftedAtTheSending = timesLifted(once.action);
+      };
+      const onRefusedToken = () => {
+        sent = false;
+        backToWaiting(once.action, once.number);
+      };
+      const onAccepted = () => {
+        noteAnActionDone(nameOf(once.action));
+        // Only for the actions that may still hold another one back: nobody asks about the others.
+        if (outdatedBy.length > 0) {
+          tellTheActionDone({ done: nameOf(once.action), pressedAt: waiting.pressed });
         }
       };
       let result: TData;
       try {
-        result = await run(variables, { owner, beforeSending }, context.client, {
-          end: (signedIn) => once && endTheLink(once.action, once.number, signedIn),
-          fail: (failure) => once && failTheLink(once.action, once.number, failure),
-        });
-      } catch (error) {
+        result = await run(
+          variables,
+          { owner, beforeSending, onRefusedToken, onAccepted },
+          context.client,
+          {
+            end: (signedIn) => endTheLink(once.action, once.number, signedIn),
+            fail: (failure) =>
+              failTheLink(once.action, once.number, asToldHere(context.client, failure)),
+          },
+        );
+      } catch (caught) {
+        const error = asToldHere(context.client, caught);
         // A refusal is the user's who sent it: after a change it is not shown to the user there is now.
         if (theUserHasChanged()) {
           throw new AnswerOfAnEarlierSession();
         }
+        if (sent && makes && mayBeSavedAlready(error)) {
+          // The other tabs ask what is saved and compare it with what waits there.
+          tellTheChangeOfTheProfile();
+          if (waiting.onlyByALaterPress) {
+            // May not be saved, so it is told as the earliest press: that holds back a consent, never another refusal.
+            tellTheActionDone({ done: nameOf(once.action), pressedAt: 0 });
+          } else {
+            noteALostTry(nameOf(once.action), makes(variables), theQuestions().asked);
+          }
+        }
         // Taken back while the token was asked for: a failure of the token is no news for a user who has left.
-        if (once !== undefined && !sent && isTakenBack(once.action, once.number)) {
+        if (!sent && isTakenBack(once.action, once.number)) {
           throw new ActionTakenBack();
         }
+        // The pause is over, so its time is told no more; away from the form a message would only speak of what is past.
+        if (
+          isApiError(error) &&
+          error.retryAfterSeconds !== null &&
+          timesLifted(once.action) !== liftedAtTheSending
+        ) {
+          throw formOf(once.action) === null
+            ? new ActionTakenBack()
+            : new ApiError(error.status, error.problem, error);
+        }
         // A pause holds the action also when its form was left before the answer came.
-        if (once !== undefined && isApiError(error)) {
+        if (isApiError(error)) {
           const refusal = refusalOf(error);
           if (refusal !== null) {
             rememberThePause(once.action, refusal);
@@ -199,9 +302,7 @@ export function owned<TData, TVariables = void>(
         }
         throw error;
       } finally {
-        if (once !== undefined) {
-          answered(once.action, once.number);
-        }
+        answered(once.action, once.number);
       }
       if (theUserHasChanged()) {
         throw new AnswerOfAnEarlierSession();
@@ -262,6 +363,7 @@ export function hearOfEveryLeaving(router: Router): () => void {
   });
   return () => {
     forget();
+    onTheWay = false;
     rememberTheAddresses(null, null);
   };
 }

@@ -6,7 +6,7 @@ import { watchConnection } from './connection';
 function messages(): string[] {
   return useToasts
     .getState()
-    .toasts.map((toast) => (toast.kind === 'error' ? toast.message : toast.text));
+    .toasts.map((toast) => (toast.kind === 'error' ? toast.message : toast.says));
 }
 
 function startWithTheBrowser(state: 'online' | 'offline'): void {

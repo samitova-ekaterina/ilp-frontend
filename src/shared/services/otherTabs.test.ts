@@ -1,14 +1,19 @@
 import { afterEach, expect, it, vi } from 'vitest';
 import {
   actOnAChangeOfTheUser,
+  ACTION_DONE_KEY,
+  listenToTheActionsDone,
   listenToTheCorrections,
+  tellTheActionDone,
   tellTheCorrection,
   canHearTheOtherTabs,
   listenToTheChangesOfTheProfile,
+  listenToTheChangesOfTheLinks,
   listenToTheNewPasswords,
   listenToTheOtherTabs,
   PROFILE_CHANGED,
   tellTheChangeOfTheProfile,
+  tellTheChangeOfTheLinks,
   tellTheNewPassword,
   tellTheOtherTabs,
   USER_CHANGED,
@@ -296,4 +301,72 @@ it('tells of a new password through a key of its own where the channel is missin
 
   expect(localStorage.getItem('ilp.new-password')).not.toBeNull();
   expect(localStorage.getItem('ilp.profile-changed')).toBeNull();
+});
+
+it('tells that the groups have changed and hears of it apart from any other change', async () => {
+  const onLinks = vi.fn();
+  const onChange = vi.fn();
+  const stop = listenToTheChangesOfTheLinks(onLinks);
+  const stopChanges = listenToTheChangesOfTheProfile(onChange);
+  const heard = heardByAnotherTab();
+
+  tellTheChangeOfTheLinks();
+  anotherTab.postMessage('learning-links-changed');
+
+  await expect(heard).resolves.toBe('learning-links-changed');
+  await vi.waitFor(() => expect(onLinks).toHaveBeenCalledOnce());
+  expect(onChange).not.toHaveBeenCalled();
+  stop();
+  stopChanges();
+});
+
+it('tells of the groups through a key of its own where the channel is missing', async () => {
+  vi.stubGlobal('BroadcastChannel', undefined);
+  const withoutTheChannel = await import('./otherTabs');
+
+  withoutTheChannel.tellTheChangeOfTheLinks();
+
+  expect(localStorage.getItem('ilp.learning-links-changed')).not.toBeNull();
+  expect(localStorage.getItem('ilp.profile-changed')).toBeNull();
+});
+
+it('tells which action is done and hears it from another tab, apart from any other message', async () => {
+  const heard = heardByAnotherTab();
+  const stopped = vi.fn();
+  listenToTheActionsDone(stopped)();
+  const onDone = vi.fn();
+  const stop = listenToTheActionsDone(onDone);
+
+  tellTheActionDone({ done: 'name', pressedAt: 5 });
+  anotherTab.postMessage(PROFILE_CHANGED);
+  anotherTab.postMessage(null);
+  anotherTab.postMessage(CORRECTION);
+  anotherTab.postMessage({ done: 'language', pressedAt: 7 });
+
+  await expect(heard).resolves.toEqual({ done: 'name', pressedAt: 5 });
+  await vi.waitFor(() => expect(onDone).toHaveBeenCalled());
+  expect(onDone.mock.calls).toEqual([[{ done: 'language', pressedAt: 7 }]]);
+  expect(stopped).not.toHaveBeenCalled();
+  stop();
+});
+
+it('tells which action is done through a key of its own where the channel is missing, anew each time', async () => {
+  vi.stubGlobal('BroadcastChannel', undefined);
+  const withoutTheChannel = await import('./otherTabs');
+  const onDone = vi.fn();
+  const stop = withoutTheChannel.listenToTheActionsDone(onDone);
+
+  withoutTheChannel.tellTheActionDone({ done: 'time-zone', pressedAt: 7 });
+  const first = localStorage.getItem(ACTION_DONE_KEY);
+  withoutTheChannel.tellTheActionDone({ done: 'time-zone', pressedAt: 7 });
+  const second = localStorage.getItem(ACTION_DONE_KEY);
+  window.dispatchEvent(new StorageEvent('storage', { key: USER_CHANGED_KEY, newValue: 'x' }));
+  window.dispatchEvent(new StorageEvent('storage', { key: 'ilp.action-done', newValue: second }));
+
+  expect(first).toMatch(/^time-zone 7 [0-9a-z]+(-[0-9a-z]+){3}$/);
+  expect(second).not.toBe(first);
+  expect(onDone.mock.calls).toEqual([[{ done: 'time-zone', pressedAt: 7 }]]);
+  stop();
+  window.dispatchEvent(new StorageEvent('storage', { key: ACTION_DONE_KEY, newValue: first }));
+  expect(onDone).toHaveBeenCalledOnce();
 });

@@ -11,6 +11,7 @@ import { useChangeProfile } from '../services/profile';
 import { askOnce, useOnItsWay } from '../../../shared/services/actions';
 import { useRefusalLine } from '../services/refusalLine';
 import { useBackToTheProfile } from '../services/saved';
+import { useSavedUntilThePress } from '../services/savedAtThePress';
 import { timeZonesWith } from '../services/timeZones';
 
 type Values = { timeZone: string };
@@ -22,13 +23,14 @@ export default function TimeZonePage() {
   const onItsWay = useOnItsWay('time-zone');
   const back = useBackToTheProfile();
   const saved = me.data?.timeZone ?? '';
+  const shown = useSavedUntilThePress<Values>({ timeZone: saved });
   const {
     register,
     handleSubmit,
     setError,
     formState: { errors },
   } = useForm<Values>({
-    values: { timeZone: saved },
+    values: shown.values,
     resetOptions: { keepDirtyValues: true },
   });
   const refusal = useRefusalLine(setError, ['timeZone'], 'time-zone');
@@ -40,6 +42,7 @@ export default function TimeZonePage() {
     }
     refusal.clear();
     fields.close();
+    shown.keep();
     change.mutate(values, {
       onError: (error) => {
         fields.open();
@@ -52,7 +55,10 @@ export default function TimeZonePage() {
     });
   });
 
-  const options = timeZonesWith(saved).map((zone) => ({ value: zone, label: zone }));
+  const options = timeZonesWith(shown.values.timeZone).map((zone) => ({
+    value: zone,
+    label: zone,
+  }));
   const field = register('timeZone');
   return (
     <ChangeScreen

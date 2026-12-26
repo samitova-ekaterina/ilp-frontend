@@ -2,10 +2,11 @@ import '@testing-library/jest-dom/vitest';
 import { cleanup, configure } from '@testing-library/react';
 import i18n from 'i18next';
 import { afterAll, afterEach, beforeAll, expect, vi } from 'vitest';
-import { startI18n } from '../i18n/i18n';
+import { forgetTheMissingTexts, startI18n } from '../i18n/i18n';
 import { rememberTheAcceptedAction } from '../services/acceptedAction';
 import { forgetTheCorrections } from '../services/me';
 import { forgetTheActions } from '../services/actions';
+import { startAnotherSession } from '../services/request';
 import { forgetThePauses } from '../services/shownRefusal';
 import { useCurrentRole } from '../services/currentRole';
 import { useToasts } from '../services/toasts';
@@ -75,9 +76,11 @@ afterEach(async () => {
   useToasts.getState().clear();
   useCurrentRole.setState({ role: null, section: null });
   rememberTheAcceptedAction(null);
+  startAnotherSession();
   forgetTheActions();
   forgetThePauses();
   forgetTheCorrections();
+  forgetTheMissingTexts();
   setWideScreen(false);
   await i18n.changeLanguage('en');
   // A request no test has prepared an answer for fails the test, also a test that expects a failure of the network.

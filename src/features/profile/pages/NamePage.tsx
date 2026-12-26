@@ -15,6 +15,7 @@ import { useChangeProfile } from '../services/profile';
 import { askOnce, useOnItsWay } from '../../../shared/services/actions';
 import { useRefusalLine } from '../services/refusalLine';
 import { useBackToTheProfile } from '../services/saved';
+import { useSavedUntilThePress } from '../services/savedAtThePress';
 
 const FIELDS = ['displayName'] as const;
 
@@ -36,6 +37,7 @@ export default function NamePage() {
   const onItsWay = useOnItsWay('name');
   const back = useBackToTheProfile();
   const refusalId = useId();
+  const shown = useSavedUntilThePress<Values>({ displayName: me.data?.displayName ?? '' });
   const {
     register,
     handleSubmit,
@@ -43,7 +45,7 @@ export default function NamePage() {
     formState: { errors },
   } = useForm<Values>({
     resolver: zodResolver(rules),
-    values: { displayName: me.data?.displayName ?? '' },
+    values: shown.values,
     resetOptions: { keepDirtyValues: true },
   });
   const refusal = useRefusalLine(setError, FIELDS, 'name');
@@ -56,6 +58,7 @@ export default function NamePage() {
     }
     refusal.clear();
     fields.close();
+    shown.keep();
     change.mutate(values, {
       onSuccess: () => {
         fields.open();

@@ -11,7 +11,12 @@ import i18n from 'i18next';
 import { http, HttpResponse } from 'msw';
 import { Component, type ReactNode } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { forgetTheUser, ME_KEY } from '../shared/services/me';
+import {
+  askWhoAmIAnew,
+  forgetTheUser,
+  ME_KEY,
+  takeTheChangeOfAnotherTab,
+} from '../shared/services/me';
 import { ActionTakenBack } from '../shared/services/actions';
 import { owned } from '../shared/services/owner';
 import { request } from '../shared/services/request';
@@ -21,7 +26,7 @@ import { rememberTheAddresses } from '../shared/services/openAddress';
 import { useToasts } from '../shared/services/toasts';
 import { anAnswerHeldBack } from '../shared/testing/heldAnswer';
 import { silenceTheErrorLog } from '../shared/testing/log';
-import { learner, problem, server, teacher } from '../shared/testing/server';
+import { learner, ME_PATH, problem, server, teacher } from '../shared/testing/server';
 import { queryClient } from './queryClient';
 
 const PATH = '/api/v1/things';
@@ -80,7 +85,7 @@ function actionOfAForm(): Promise<unknown> {
 function messages(): string[] {
   return useToasts
     .getState()
-    .toasts.map((toast) => (toast.kind === 'error' ? toast.message : toast.text));
+    .toasts.map((toast) => (toast.kind === 'error' ? toast.message : toast.says));
 }
 
 function theSignedInUser(): unknown {
@@ -432,6 +437,43 @@ it.each([
   },
 );
 
+it('asks who is signed in again after a failure, more than once, when another tab has changed the user', async () => {
+  let asked = 0;
+  server.use(
+    http.get(ME_PATH, () => {
+      asked += 1;
+      return asked === 5 ? HttpResponse.json(teacher) : new HttpResponse(null, { status: 503 });
+    }),
+  );
+  queryClient.setQueryData(ME_KEY, teacher);
+  await untilItFails(askWhoAmIAnew(queryClient));
+  expect(queryClient.getQueryState(ME_KEY)?.status).toBe('error');
+  expect(asked).toBe(3);
+
+  const taken = takeTheChangeOfAnotherTab(queryClient);
+  // Within the time of the repeated request, and before a request nobody shows is forgotten.
+  await vi.advanceTimersByTimeAsync(10_000);
+  await taken;
+
+  expect(asked).toBe(5);
+  expect(queryClient.getQueryState(ME_KEY)?.status).toBe('success');
+});
+
+it('tells the reason of a refusal that comes as the browser goes offline', async () => {
+  const letItGo = theFirstAnswerIsHeldBack(() =>
+    HttpResponse.json(problem(409, 'user.email-taken'), { status: 409 }),
+  );
+  const failing = action().catch(() => undefined);
+  await untilAsked(1);
+
+  onlineManager.setOnline(false);
+  letItGo();
+  await failing;
+
+  expect(useToasts.getState().toasts).toMatchObject([{ refusal: { code: 'user.email-taken' } }]);
+  onlineManager.setOnline(true);
+});
+
 it('tells a lost connection during an action of a form', async () => {
   theServerDoesNotAnswer();
 
@@ -601,7 +643,9 @@ describe('a refusal of a form', () => {
     return held;
   }
   const said = () =>
-    useToasts.getState().toasts.map(({ text }) => (typeof text === 'function' ? text() : text));
+    useToasts
+      .getState()
+      .toasts.map((toast) => (toast.kind === 'error' ? toast.text?.() : toast.says));
   const refusedField = () =>
     HttpResponse.json(
       { ...problem(400, 'common.validation'), errors: [{ field: 'displayName', code: 'size' }] },

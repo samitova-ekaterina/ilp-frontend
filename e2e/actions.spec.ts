@@ -1,5 +1,6 @@
 import type { Page } from '@playwright/test';
 import type { MeResponse } from '../src/shared/models/api/index.ts';
+import { everythingHasGone } from './answers.ts';
 import { expect, GUEST, learner, teacherAndLearner, test, withTheToken } from './app.ts';
 import { heldBack } from './twoUsers.ts';
 
@@ -219,10 +220,7 @@ test.describe('an action not sent yet', () => {
     await expect(page.getByLabel('New password', { exact: true })).toHaveCount(0);
 
     token.letGo();
-    // The groups are asked after the token has come: a new password would have gone before them.
-    const asked = page.waitForRequest('**/api/v1/learning-links');
-    await page.getByRole('link', { name: /^My groups/ }).click();
-    await asked;
+    await everythingHasGone(page);
 
     expect(sent).toBe(0);
   });
@@ -245,14 +243,7 @@ test.describe('an action not sent yet', () => {
       await expect(page.getByRole('heading', { level: 1, name: 'Forgot password' })).toBeVisible();
 
       token.letGo();
-      // The letter is asked after the token has come: a sign-in would have gone before it.
-      const asked = page.waitForRequest('**/api/v1/password-reset-letters');
-      await page.route('**/api/v1/password-reset-letters', (route) =>
-        route.fulfill({ status: 204 }),
-      );
-      await page.getByLabel('E-mail').fill('anna@example.com');
-      await page.getByRole('button', { name: 'Send link' }).click();
-      await asked;
+      await everythingHasGone(page);
 
       expect(sent).toBe(0);
     });
@@ -365,7 +356,9 @@ test.describe('a group left', () => {
     user: { ...learner, roles: ['learner'] },
   });
 
-  test('is not offered to be left again while the list is asked again', async ({ page }) => {
+  test('is not offered to be left again when the list asked again has not come', async ({
+    page,
+  }) => {
     await withTheToken(page);
     const two = [
       {
@@ -381,17 +374,13 @@ test.describe('a group left', () => {
       },
     ];
     let left = false;
-    const again = heldBack();
-    let afterTheFailures = false;
-    await page.route('**/api/v1/learning-links', async (route) => {
+    let failures = 0;
+    await page.route('**/api/v1/learning-links', (route) => {
       if (!left) {
         return route.fulfill({ json: two });
       }
-      if (!afterTheFailures) {
-        return route.fulfill({ status: 503, json: { code: 'common.unavailable', requestId: 'r' } });
-      }
-      await again.done;
-      return route.fulfill({ json: [{ ...two[0], groups: [two[0].groups[1]] }] });
+      failures += 1;
+      return route.fulfill({ status: 503, json: { code: 'common.unavailable', requestId: 'r' } });
     });
     await page.route('**/api/v1/groups/*/membership', (route) => {
       left = true;
@@ -400,15 +389,13 @@ test.describe('a group left', () => {
     await page.goto('/profile/groups');
     await page.getByRole('button', { name: 'Leave group' }).first().click();
     await page.getByRole('button', { name: 'Leave', exact: true }).click();
-    const tryAgain = page.getByRole('button', { name: 'Try again' });
-    await expect(tryAgain).toBeVisible({ timeout: 15000 });
-    afterTheFailures = true;
-
-    await tryAgain.click();
+    // The message comes after the last try to read the list.
+    await expect(page.getByText('You left the group.')).toBeVisible({ timeout: 15000 });
+    expect(failures).toBe(3);
 
     await expect(page.getByText('Group one')).toHaveCount(0);
-    again.letGo();
     await expect(page.getByText('Group two')).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Leave group' })).toHaveCount(1);
   });
 });
 

@@ -1,6 +1,6 @@
 import i18n, { type TFunction } from 'i18next';
 import type { FieldValues, Path, UseFormSetError } from 'react-hook-form';
-import { SESSION_ENDED } from './me';
+import { isTheEndOfTheSession } from './me';
 import { type ApiError, failureKey, isApiError } from './request';
 import { type Refusal, refusalOf, refusalText } from './refusals';
 
@@ -14,7 +14,7 @@ export function isShownByTheForm(error: unknown): boolean {
   if (!isApiError(error) || !ANSWERS_ABOUT_THE_FORM.has(error.status)) {
     return false;
   }
-  return error.status !== UNAUTHORIZED || (error.problem?.code ?? SESSION_ENDED) !== SESSION_ENDED;
+  return !isTheEndOfTheSession(error);
 }
 
 // The fields of a form are named as the fields of the request, so a refused field gets its error with no table between them.

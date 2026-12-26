@@ -1,10 +1,17 @@
+import type { MeResponse } from '../../../shared/models/api';
 import { act, renderHook, waitFor } from '@testing-library/react';
 import i18n from 'i18next';
 import { http, HttpResponse } from 'msw';
 import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
+import { shownMessages } from '../../../shared/testing/messages';
 import { anAnswerHeldBack } from '../../../shared/testing/heldAnswer';
 import { silenceTheErrorLog } from '../../../shared/testing/log';
-import { sentForTheNextUser } from '../../../shared/testing/waitingAction';
+import {
+  type ActionHook,
+  afterWaiting,
+  noteEveryActionDoneBut,
+  sentForTheNextUser,
+} from '../../../shared/testing/waitingAction';
 import { newRequests, withRequests } from '../../../shared/testing/render';
 import {
   LEARNING_LINKS_PATH,
@@ -14,7 +21,9 @@ import {
   server,
   teacher,
 } from '../../../shared/testing/server';
-import { takeBack } from '../../../shared/services/actions';
+import { isActionTakenBack, type OnceAtATime, takeBack } from '../../../shared/services/actions';
+import { noteAnActionDone } from '../../../shared/services/laterChoices';
+import { ChangedElsewhere } from '../../../shared/services/refusals';
 import { askWhoAmIAnew } from '../../../shared/services/me';
 import { useLearningLinks } from '../../../shared/services/learningLinks';
 import {
@@ -23,11 +32,12 @@ import {
   currentSession,
   startAnotherSession,
 } from '../../../shared/services/request';
-import { languageOfTheTexts } from '../../../shared/i18n/i18n';
+import { rememberThePause, useShownRefusal } from '../../../shared/services/shownRefusal';
+import { chooseLanguage, languageOfTheTexts } from '../../../shared/i18n/i18n';
 import { askOnce, useOnItsWay } from '../../../shared/services/actions';
-import { anotherTab } from '../../../shared/testing/otherTab';
+import { anotherTab, aTurnForTheMessages } from '../../../shared/testing/otherTab';
 import * as otherTabs from '../../../shared/services/otherTabs';
-import { useToasts } from '../../../shared/services/toasts';
+import { LINKS_CHANGED } from '../../../shared/services/otherTabs';
 import { useGiveStatisticsConsent } from '../../../shared/services/statisticsConsent';
 import {
   useChangePassword,
@@ -45,12 +55,6 @@ type Sending = () => { mutateAsync: (value: object) => Promise<void> };
 beforeAll(async () => {
   await i18n.loadNamespaces('profile');
 });
-
-function doneTexts(): string[] {
-  return useToasts
-    .getState()
-    .toasts.flatMap((toast) => (toast.kind === 'done' ? [toast.text] : []));
-}
 
 it.each([
   ['teaching', learner, ['learner', 'teacher'], 'You can teach now.'],
@@ -76,7 +80,7 @@ it.each([
 
     expect(asked).toBe(`/api/v1/users/me/${kind}`);
     expect(requests.getQueryData(['me'])).toEqual({ ...user, roles });
-    expect(doneTexts()).toEqual([done]);
+    expect(shownMessages()).toEqual([done]);
   },
 );
 
@@ -90,7 +94,7 @@ it('says nothing is done when the server refuses the role', async () => {
   await act(() => result.current.mutateAsync().catch(() => undefined));
 
   await waitFor(() => expect(result.current.isError).toBe(true));
-  expect(doneTexts()).toEqual([]);
+  expect(shownMessages()).toEqual([]);
 });
 
 // Counts the lists of links asked after the first one, which the page of the groups shows.
@@ -116,6 +120,50 @@ async function renderTheLeaving() {
   return view;
 }
 
+it.each([
+  ['left', 204, null, [LINKS_CHANGED]],
+  ['left already', 404, problem(404, 'common.not-found'), [LINKS_CHANGED]],
+  ['not left', 409, problem(409, 'common.conflict'), []],
+])('tells the other tabs of a group %s', async (_, status, body, told) => {
+  silenceTheErrorLog();
+  const tab = anotherTab();
+  prepareTheLinks();
+  server.use(
+    http.delete(MEMBERSHIP_PATH, () =>
+      body === null ? new HttpResponse(null, { status }) : HttpResponse.json(body, { status }),
+    ),
+  );
+  const { result } = await renderTheLeaving();
+
+  await act(() => result.current.leave.mutateAsync('g-7').catch(() => undefined));
+  await aTurnForTheMessages();
+
+  expect(tab.heard).toEqual(told);
+  tab.close();
+});
+
+it('tells the other tabs of the group left before the own list is read anew', async () => {
+  const tab = anotherTab();
+  prepareTheLinks();
+  server.use(http.delete(MEMBERSHIP_PATH, () => new HttpResponse(null, { status: 204 })));
+  const { result } = await renderTheLeaving();
+  const list = anAnswerHeldBack();
+  server.use(
+    http.get('/api/v1/learning-links', async () => {
+      await list.held();
+      return HttpResponse.json([]);
+    }),
+  );
+
+  act(() => result.current.leave.mutate('g-7'));
+
+  await waitFor(() => expect(tab.heard).toEqual([LINKS_CHANGED]));
+  expect(result.current.leave.isPending).toBe(true);
+  list.letItGo();
+  await waitFor(() => expect(result.current.leave.isSuccess).toBe(true));
+  tab.close();
+});
+
 it('leaves the group by its id, asks the links anew and says it is done', async () => {
   let left: string | null = null;
   server.use(
@@ -131,7 +179,7 @@ it('leaves the group by its id, asks the links anew and says it is done', async 
 
   expect(left).toBe('g-7 b');
   expect(asked()).toBe(1);
-  expect(doneTexts()).toEqual(['You left the group.']);
+  expect(shownMessages()).toEqual(['You left the group.']);
 });
 
 it('takes "not found" as done: the user is not in the group any more', async () => {
@@ -147,7 +195,7 @@ it('takes "not found" as done: the user is not in the group any more', async () 
 
   await waitFor(() => expect(result.current.leave.isSuccess).toBe(true));
   expect(asked()).toBe(1);
-  expect(doneTexts()).toEqual(['You left the group.']);
+  expect(shownMessages()).toEqual(['You left the group.']);
 });
 
 it.each([
@@ -170,7 +218,7 @@ it.each([
 
   await waitFor(() => expect(result.current.leave.error).toMatchObject({ status }));
   expect(asked()).toBe(0);
-  expect(doneTexts()).toEqual([]);
+  expect(shownMessages()).toEqual([]);
 });
 
 it.each([
@@ -366,7 +414,7 @@ it('keeps a new role done when "who am I" fails after it', async () => {
 
   await act(() => result.current.mutateAsync());
 
-  expect(doneTexts()).toEqual(['You can teach now.']);
+  expect(shownMessages()).toEqual(['You can teach now.']);
   expect(requests.getQueryState(['me'])?.status).toBe('error');
 });
 
@@ -402,7 +450,7 @@ it('says nothing about a new role when the user has changed while "who am I" was
   held.letItGo();
 
   expect(await started).toBeInstanceOf(AnswerOfAnEarlierSession);
-  expect(doneTexts()).toEqual([]);
+  expect(shownMessages()).toEqual([]);
 });
 
 it('says nothing about a left group when the user has changed while the links were asked', async () => {
@@ -433,7 +481,7 @@ it('says nothing about a left group when the user has changed while the links we
 
   expect(left).toBe(true);
   expect(error).toBeInstanceOf(AnswerOfAnEarlierSession);
-  expect(doneTexts()).toEqual([]);
+  expect(shownMessages()).toEqual([]);
 });
 
 it.each([
@@ -500,7 +548,7 @@ it('asks "who am I" after a refused correction of the e-mail only when the addre
   );
 
   expect(asked).toBe(0);
-  expect(doneTexts()).toEqual([]);
+  expect(shownMessages()).toEqual([]);
 });
 
 it('gives a failure of the correction without a description as it is', async () => {
@@ -517,7 +565,7 @@ it('gives a failure of the correction without a description as it is', async () 
   );
 
   expect(error).toMatchObject({ name: 'ApiError', status: 500, problem: null });
-  expect(doneTexts()).toEqual([]);
+  expect(shownMessages()).toEqual([]);
 });
 
 it.each([
@@ -590,6 +638,7 @@ describe('the own address corrected here', () => {
     await waitFor(() =>
       expect(other.heard).toEqual([
         { address: NEW, state: 'sent' },
+        { done: 'email', pressedAt: expect.any(Number) as number },
         { address: NEW, state: 'accepted' },
       ]),
     );
@@ -673,6 +722,54 @@ describe('the own address corrected here', () => {
     await waitFor(() =>
       expect(other.heard).toEqual([
         { address: NEW, state: 'sent' },
+        { done: 'email', pressedAt: expect.any(Number) as number },
+        { address: NEW, state: 'accepted' },
+      ]),
+    );
+    other.close();
+  });
+
+  it('taken back after a refused token takes nothing back from the same address sent anew', async () => {
+    const token = anAnswerHeldBack();
+    const answer = anAnswerHeldBack();
+    let tries = 0;
+    document.cookie = 'XSRF-TOKEN=refused; Path=/';
+    server.use(
+      http.get('/api/v1/languages', async () => {
+        await token.held();
+        document.cookie = 'XSRF-TOKEN=a-token; Path=/';
+        return HttpResponse.json([]);
+      }),
+      http.put('/api/v1/users/me/email', async () => {
+        tries += 1;
+        if (tries === 1) {
+          return HttpResponse.json(problem(403, 'auth.csrf'), { status: 403 });
+        }
+        await answer.held();
+        return new HttpResponse(null, { status: 204 });
+      }),
+      http.get(ME_PATH, () => HttpResponse.json(corrected)),
+    );
+    const { other, start, session, requests } = theCorrection();
+    const first = start();
+    await waitFor(() => expect(token.asked()).toBe(1));
+    act(() => takeBack('email'));
+    const second = start();
+    await waitFor(() => expect(answer.asked()).toBe(1));
+
+    token.letItGo();
+    await act(() => first);
+    await act(() => askWhoAmIAnew(requests));
+
+    expect(currentSession()).toBe(session);
+    answer.letItGo();
+    await act(() => second);
+    await waitFor(() =>
+      expect(other.heard).toEqual([
+        { address: NEW, state: 'sent' },
+        { address: NEW, state: 'failed' },
+        { address: NEW, state: 'sent' },
+        { done: 'email', pressedAt: expect.any(Number) as number },
         { address: NEW, state: 'accepted' },
       ]),
     );
@@ -761,9 +858,27 @@ describe('the language of the screen after a change', () => {
       'name',
     );
 
+    localStorage.removeItem('ilp.language');
+
     await act(() => result.current.mutateAsync({ displayName: 'Nina' }));
 
     expect(languageOfTheTexts()).toBe('en');
+    expect(localStorage.getItem('ilp.language')).toBeNull();
+  });
+
+  it('is kept for the next visit when another row is saved while it is still being chosen', async () => {
+    let turn = () => {};
+    vi.spyOn(i18n, 'changeLanguage').mockImplementationOnce(
+      () => new Promise((resolve) => (turn = () => resolve(i18n.t))),
+    );
+    const result = changing(() => HttpResponse.json(learner), 'name');
+    const choice = chooseLanguage('ru');
+
+    await act(() => result.current.mutateAsync({ displayName: 'Nina' }));
+    turn();
+    await choice;
+
+    expect(localStorage.getItem('ilp.language')).toBe('ru');
   });
 
   it('is not turned for the next user', async () => {
@@ -779,5 +894,206 @@ describe('the language of the screen after a change', () => {
     await act(() => result.current.mutateAsync({ interfaceLanguage: 'ru' }).catch(() => undefined));
 
     expect(languageOfTheTexts()).toBe('en');
+  });
+});
+
+describe('what another tab has made out of date before it is sent', () => {
+  type Row = {
+    row: OnceAtATime;
+    useAction: ActionHook;
+    method: 'patch' | 'put';
+    path: string;
+    later: Partial<MeResponse>;
+  };
+  const rows: Row[] = [
+    {
+      row: 'name',
+      useAction: () => useChangeProfile('name'),
+      method: 'patch',
+      path: ME_PATH,
+      later: { displayName: 'Later' },
+    },
+    {
+      row: 'time-zone',
+      useAction: () => useChangeProfile('time-zone'),
+      method: 'patch',
+      path: ME_PATH,
+      later: { timeZone: 'Etc/UTC' },
+    },
+    {
+      row: 'language',
+      useAction: () => useChangeProfile('language'),
+      method: 'patch',
+      path: ME_PATH,
+      later: { interfaceLanguage: 'pl' },
+    },
+    {
+      row: 'email',
+      useAction: useCorrectEmail,
+      method: 'put',
+      path: '/api/v1/users/me/email',
+      later: { email: 'later@example.com' },
+    },
+  ];
+
+  function pressed({ useAction, method, path }: Row) {
+    const requests = newRequests();
+    requests.setQueryData(['me'], learner);
+    return { useAction, method, path, variables: { email: 'before@example.com' }, requests };
+  }
+
+  it.each(rows)('$row: not sent over other data saved there, and told why', async (one) => {
+    const action = pressed(one);
+
+    const { sent, error } = await afterWaiting(action, () =>
+      action.requests.setQueryData(['me'], { ...learner, ...one.later }),
+    );
+
+    expect(error).toBeInstanceOf(ChangedElsewhere);
+    expect(sent).toBe(0);
+  });
+
+  it.each(rows)('$row: not sent over the same data saved there again', async (one) => {
+    const { sent, error } = await afterWaiting(pressed(one), () => noteAnActionDone(one.row));
+
+    expect(error).toBeInstanceOf(ChangedElsewhere);
+    expect(sent).toBe(0);
+  });
+
+  it.each(rows)('$row: sent when something else is saved there', async (one) => {
+    const action = pressed(one);
+    server.use(http.get(ME_PATH, () => HttpResponse.json(learner)));
+
+    const { sent, error } = await afterWaiting(action, () => {
+      noteEveryActionDoneBut(one.row);
+      action.requests.setQueryData(['me'], { ...learner, statisticsConsent: true });
+    });
+
+    expect(error).toBeNull();
+    expect(sent).toBe(1);
+  });
+
+  it.each([
+    ['teaching', learner],
+    ['learning', teacher],
+  ] as const)(
+    'the role of %s got there: not asked for again, with nothing to tell',
+    async (kind, user) => {
+      const requests = newRequests();
+      requests.setQueryData(['me'], user);
+
+      const { sent, error } = await afterWaiting(
+        {
+          useAction: () => useStartRole(kind),
+          method: 'put',
+          path: `/api/v1/users/me/${kind}`,
+          requests,
+        },
+        () => requests.setQueryData(['me'], { ...user, roles: ['learner', 'teacher'] }),
+      );
+
+      expect(isActionTakenBack(error)).toBe(true);
+      expect(sent).toBe(0);
+    },
+  );
+
+  it.each([
+    {
+      what: 'the role of teaching',
+      useAction: () => useStartRole('teaching'),
+      path: 'me/teaching',
+    },
+    {
+      what: 'the role of learning',
+      useAction: () => useStartRole('learning'),
+      path: 'me/learning',
+    },
+    { what: 'the password', useAction: useChangePassword, path: 'me/password' },
+  ])('$what: sent whatever is saved there', async ({ useAction, path }) => {
+    server.use(http.get(ME_PATH, () => HttpResponse.json(learner)));
+
+    const { sent } = await afterWaiting(
+      { useAction, method: 'put', path: `/api/v1/users/${path}`, variables: {} },
+      () => noteEveryActionDoneBut(),
+    );
+
+    expect(sent).toBe(1);
+  });
+});
+
+it.each([
+  ['ends once the address is corrected', 204, learner.email, false],
+  ['stays when the correction is refused', 400, learner.email, true],
+  [
+    'stays when the profile named the corrected address before the answer',
+    204,
+    'zoe@example.com',
+    true,
+  ],
+])('the pause of a new letter %s', async (_, status, shown, waiting) => {
+  silenceTheErrorLog();
+  document.cookie = 'XSRF-TOKEN=a-token; Path=/';
+  server.use(
+    http.put('/api/v1/users/me/email', () => new HttpResponse(null, { status })),
+    http.get(ME_PATH, () => HttpResponse.json(learner)),
+  );
+  rememberThePause('confirmation-letter', { code: 'auth.too-many-attempts', waitSeconds: 60 });
+  const requests = newRequests();
+  requests.setQueryData(['me'], { ...learner, email: shown });
+  const { result } = renderHook(
+    () => ({ email: useCorrectEmail(), letter: useShownRefusal('confirmation-letter') }),
+    { wrapper: ({ children }) => withRequests(children, requests) },
+  );
+
+  await act(() =>
+    result.current.email
+      .mutateAsync({ email: ' Zoe@example.com ', currentPassword: 'a password' })
+      .catch(() => undefined),
+  );
+
+  expect(result.current.letter.waiting).toBe(waiting);
+});
+
+// The answer to the first try is lost, and the tab hears nothing of the others: only the data tell whose choice they are.
+describe.each([
+  ['name', { displayName: '  Nina ' }, { displayName: 'Nina' }, { displayName: 'Later' }],
+  ['name', { displayName: 'Draft' }, { displayName: 'Draft' }, { displayName: 'null' }],
+  ['time-zone', { timeZone: 'Europe/Riga' }, { timeZone: 'Europe/Riga' }, { timeZone: 'UTC' }],
+  [
+    'language',
+    { interfaceLanguage: 'ru' },
+    { interfaceLanguage: 'ru' },
+    { interfaceLanguage: 'lt' },
+  ],
+] as const)('a change of the %s to %o whose answer was lost', (action, change, own, others) => {
+  async function pressedAgainWhen(saved: Partial<MeResponse>) {
+    vi.spyOn(otherTabs, 'canHearTheOtherTabs').mockReturnValue(false);
+    let sent = 0;
+    server.use(
+      http.get(ME_PATH, () => HttpResponse.json({ ...learner, ...(sent > 0 && saved) })),
+      http.patch(ME_PATH, () => {
+        sent += 1;
+        return sent === 1 ? HttpResponse.error() : new HttpResponse(null, { status: 204 });
+      }),
+    );
+    const requests = newRequests();
+    requests.setQueryData(['me'], learner);
+    const { result } = renderHook(() => useChangeProfile(action), {
+      wrapper: ({ children }) => withRequests(children, requests),
+    });
+    await act(() => result.current.mutateAsync(change).catch(() => undefined));
+    const again = await act(() => result.current.mutateAsync(change).catch((e: unknown) => e));
+    return { sent, again };
+  }
+
+  it('goes again when the server has kept it', async () => {
+    expect(await pressedAgainWhen(own)).toEqual({ sent: 2, again: undefined });
+  });
+
+  it('does not go over a later choice of another tab', async () => {
+    const { sent, again } = await pressedAgainWhen(others);
+
+    expect(again).toBeInstanceOf(ChangedElsewhere);
+    expect(sent).toBe(1);
   });
 });

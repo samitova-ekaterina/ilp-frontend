@@ -1,6 +1,8 @@
 /* Back takes the row of the language above the heading, so the heading stands where it stands on the first screen. */
 .back {
   display: flex;
+  /* As wide as the link: on a phone it stands in one line with the choice of the language and must not cover it. */
+  align-self: flex-start;
   margin-block: calc(-1 * (var(--space-16) + var(--control-height))) var(--space-16);
 }
 

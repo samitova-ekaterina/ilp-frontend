@@ -1,8 +1,9 @@
+import * as otherTabs from './otherTabs';
 import { onlineManager, useMutation } from '@tanstack/react-query';
 import { act, renderHook, waitFor } from '@testing-library/react';
 import { http, HttpResponse } from 'msw';
 import { createMemoryRouter } from 'react-router';
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { newRequests, withRequests } from '../testing/render';
 import { ME_PATH, server, teacher, problem } from '../testing/server';
 import type { MeResponse } from '../models/api';
@@ -14,6 +15,9 @@ import {
   ofTheLink,
   useResultOfTheLink,
   isActionTakenBack,
+  isOnItsWay,
+  takeBack,
+  useSentAlready,
 } from './actions';
 import {
   hasLeft,
@@ -22,9 +26,13 @@ import {
   useCancelNotSent,
   useNotSentAfterLeaving,
 } from './owner';
-import { AnswerOfAnEarlierSession, request, startAnotherSession } from './request';
-import { formOf, rememberThePause, useShownRefusal } from './shownRefusal';
-import { chosenAddress, openAddress } from './openAddress';
+import { isShownByTheForm } from './formRefusals';
+import { noteAnActionDone } from './laterChoices';
+import { ChangedElsewhere, RefusedToAGuest } from './refusals';
+import { anotherTab, aTurnForTheMessages } from '../testing/otherTab';
+import { AnswerOfAnEarlierSession, ApiError, request, startAnotherSession } from './request';
+import { forgetThePauseOf, formOf, rememberThePause, useShownRefusal } from './shownRefusal';
+import { openAddress, useChosenAddress } from './openAddress';
 import { useToasts } from './toasts';
 
 const PATH = '/api/v1/things';
@@ -55,11 +63,14 @@ function anAction(settings?: { resultKeptAfterAChange?: boolean }, after = () =>
   const view = renderHook(
     () =>
       useMutation({
-        ...owned(async (name: string, asked) => {
-          await request<void>(PATH, { method: 'PATCH', body: JSON.stringify({ name }) }, asked);
-          after();
-          return name;
-        }, settings),
+        ...owned(
+          async (name: string, asked) => {
+            await request<void>(PATH, { method: 'PATCH', body: JSON.stringify({ name }) }, asked);
+            after();
+            return name;
+          },
+          { action: 'name', ...settings },
+        ),
         onSuccess,
       }),
     { wrapper: ({ children }) => withRequests(children, requests) },
@@ -143,7 +154,7 @@ it('keeps the result when the user changes after the request has been sent', asy
             await request<void>(PATH, { method: 'PATCH' }, { ...asked, keptAfterAChange: true });
             return 'kept';
           },
-          { resultKeptAfterAChange: true },
+          { action: 'sign-in', resultKeptAfterAChange: true },
         ),
       ),
     { wrapper: ({ children }) => withRequests(children, requests) },
@@ -186,8 +197,9 @@ it('asks who is signed in before a change when the tab cannot hear the other tab
   const { result } = renderHook(
     () =>
       useMutation(
-        modules.owner.owned((_: void, asked) =>
-          modules.request.request<void>(PATH, { method: 'PATCH' }, asked),
+        modules.owner.owned(
+          (_: void, asked) => modules.request.request<void>(PATH, { method: 'PATCH' }, asked),
+          { action: 'time-zone' },
         ),
       ),
     { wrapper: ({ children }) => withRequests(children, requests) },
@@ -210,8 +222,9 @@ it('does not send the change of the earlier user when the tab finds another user
   const { result } = renderHook(
     () =>
       useMutation(
-        modules.owner.owned((_: void, asked) =>
-          modules.request.request<void>(PATH, { method: 'PATCH' }, asked),
+        modules.owner.owned(
+          (_: void, asked) => modules.request.request<void>(PATH, { method: 'PATCH' }, asked),
+          { action: 'time-zone' },
         ),
       ),
     { wrapper: ({ children }) => withRequests(children, requests) },
@@ -235,8 +248,9 @@ it('sends the change of the user who has just corrected the own address in this 
   const { result } = renderHook(
     () =>
       useMutation(
-        modules.owner.owned((_: void, asked) =>
-          modules.request.request<void>(PATH, { method: 'PATCH' }, asked),
+        modules.owner.owned(
+          (_: void, asked) => modules.request.request<void>(PATH, { method: 'PATCH' }, asked),
+          { action: 'time-zone' },
         ),
       ),
     { wrapper: ({ children }) => withRequests(children, requests) },
@@ -256,8 +270,9 @@ it('asks nothing before an action of a guest, also in a tab that cannot hear the
   const { result } = renderHook(
     () =>
       useMutation(
-        modules.owner.owned((_: void, asked) =>
-          modules.request.request<void>(PATH, { method: 'PATCH' }, asked),
+        modules.owner.owned(
+          (_: void, asked) => modules.request.request<void>(PATH, { method: 'PATCH' }, asked),
+          { action: 'time-zone' },
         ),
       ),
     { wrapper: ({ children }) => withRequests(children, requests) },
@@ -453,6 +468,573 @@ describe('a choice saved in another tab after the press here', () => {
   });
 });
 
+describe('the same action done in another tab', () => {
+  type Settings = {
+    toldWhenOutdated?: boolean;
+    outdatedBy?: ('name' | 'email' | 'time-zone')[];
+  };
+
+  function aName(settings: Settings = {}) {
+    const requests = newRequests();
+    const { result } = renderHook(
+      () =>
+        useMutation(
+          owned((_: void, asked) => request<void>(PATH, { method: 'PATCH' }, asked), {
+            action: 'name',
+            outdatedBy: ['name', 'email'],
+            ...settings,
+          }),
+        ),
+      { wrapper: ({ children }) => withRequests(children, requests) },
+    );
+    const press = async () => {
+      onlineManager.setOnline(false);
+      act(() => result.current.mutate());
+      await waitFor(() => expect(result.current.isPaused).toBe(true));
+    };
+    return { result, press, requests };
+  }
+
+  it.each([
+    ['name', undefined, ActionTakenBack],
+    ['email', undefined, ActionTakenBack],
+    ['name', true, ChangedElsewhere],
+  ])(
+    'as "%s" since the press makes it out of date, told: %s',
+    async (done, toldWhenOutdated, why) => {
+      const changes = theServerCountsTheChanges();
+      const { result, press } = aName({ toldWhenOutdated });
+      await press();
+
+      noteAnActionDone(done);
+      act(() => onlineManager.setOnline(true));
+
+      await waitFor(() => expect(result.current.error).toBeInstanceOf(why));
+      expect(changes.count).toBe(0);
+    },
+  );
+
+  it('before the press, or another action after it, does not hold it', async () => {
+    const changes = theServerCountsTheChanges();
+    const { result, press } = aName();
+    noteAnActionDone('name');
+    await press();
+
+    noteAnActionDone('language');
+    act(() => onlineManager.setOnline(true));
+
+    await waitFor(() => expect(result.current.isSuccess).toBe(true));
+    expect(changes.count).toBe(1);
+  });
+
+  it('is told to the other tabs once the server has accepted it, not when it refuses', async () => {
+    theServerCountsTheChanges();
+    const tab = anotherTab();
+    const { result } = aName();
+    server.use(
+      http.patch(PATH, () => HttpResponse.json(problem(409, 'common.conflict'), { status: 409 }), {
+        once: true,
+      }),
+    );
+    await act(() => result.current.mutateAsync().catch(() => undefined));
+    await aTurnForTheMessages();
+    expect(tab.heard).toEqual([]);
+
+    await act(() => result.current.mutateAsync());
+
+    await waitFor(() =>
+      expect(tab.heard).toEqual([{ done: 'name', pressedAt: expect.any(Number) as number }]),
+    );
+    tab.close();
+  });
+
+  it('holds another one back also when it was pressed earlier', async () => {
+    const changes = theServerCountsTheChanges();
+    const { result, press } = aName({ outdatedBy: ['time-zone'] });
+    await press();
+
+    noteAnActionDone('time-zone', 1);
+    act(() => onlineManager.setOnline(true));
+
+    await waitFor(() => expect(result.current.isPending).toBe(false));
+    expect(changes.count).toBe(0);
+  });
+
+  it('is told with the moment of its press, not of the answer', async () => {
+    const clock = vi.spyOn(Date, 'now').mockReturnValue(1000);
+    const answer = anAnswerHeldBack();
+    server.use(
+      http.patch(PATH, async () => {
+        await answer.held();
+        return new HttpResponse(null, { status: 204 });
+      }),
+    );
+    const tab = anotherTab();
+    const { result } = aName();
+    act(() => result.current.mutate());
+    await waitFor(() => expect(answer.asked()).toBe(1));
+
+    clock.mockReturnValue(9000);
+    answer.letItGo();
+
+    await waitFor(() => expect(tab.heard).toEqual([{ done: 'name', pressedAt: 1000 }]));
+    clock.mockRestore();
+    tab.close();
+  });
+
+  it('counts in the same tab too: a letter waiting while the address is corrected here', async () => {
+    const changes = theServerCountsTheChanges();
+    const { result, press } = aName();
+    await press();
+    const { result: email } = renderHook(
+      () =>
+        useMutation({
+          ...owned((_: void, asked) => request<void>(PATH, { method: 'PATCH' }, asked), {
+            action: 'email',
+            outdatedBy: ['email'],
+          }),
+          networkMode: 'always' as const,
+        }),
+      { wrapper: ({ children }) => withRequests(children, newRequests()) },
+    );
+
+    await act(() => email.current.mutateAsync());
+    act(() => onlineManager.setOnline(true));
+
+    await waitFor(() => expect(result.current.error).toBeInstanceOf(ActionTakenBack));
+    expect(changes.count).toBe(1);
+  });
+
+  it('while the tab asks who is signed in, right before the sending, still makes it out of date', async () => {
+    const changes = theServerCountsTheChanges();
+    vi.spyOn(otherTabs, 'canHearTheOtherTabs').mockReturnValue(false);
+    const who = anAnswerHeldBack();
+    server.use(
+      http.get(ME_PATH, async () => {
+        await who.held();
+        return HttpResponse.json(teacher);
+      }),
+    );
+    const { result, requests } = aName();
+    requests.setQueryData(ME_KEY, teacher);
+    act(() => result.current.mutate());
+    await waitFor(() => expect(who.asked()).toBe(1));
+
+    noteAnActionDone('name');
+    who.letItGo();
+
+    await waitFor(() => expect(result.current.error).toBeInstanceOf(ActionTakenBack));
+    expect(changes.count).toBe(0);
+  });
+
+  it('is taken back also while the tab asks who is signed in, right before the sending', async () => {
+    const changes = theServerCountsTheChanges();
+    vi.spyOn(otherTabs, 'canHearTheOtherTabs').mockReturnValue(false);
+    const who = anAnswerHeldBack();
+    server.use(
+      http.get(ME_PATH, async () => {
+        await who.held();
+        return HttpResponse.json(teacher);
+      }),
+    );
+    const { result, requests } = aName();
+    requests.setQueryData(ME_KEY, teacher);
+    act(() => result.current.mutate());
+    await waitFor(() => expect(who.asked()).toBe(1));
+
+    act(() => expect(takeBack('name')).toBe(true));
+    who.letItGo();
+
+    await waitFor(() => expect(result.current.isPending).toBe(false));
+    expect(changes.count).toBe(0);
+  });
+
+  it('is not told when no tab holds such an action back', async () => {
+    theServerCountsTheChanges();
+    const tab = anotherTab();
+    const { result } = renderHook(
+      () =>
+        useMutation(
+          owned((_: void, asked) => request<void>(PATH, { method: 'PATCH' }, asked), {
+            action: 'password',
+          }),
+        ),
+      { wrapper: ({ children }) => withRequests(children, newRequests()) },
+    );
+
+    await act(() => result.current.mutateAsync());
+    await aTurnForTheMessages();
+
+    expect(tab.heard).toEqual([]);
+    tab.close();
+  });
+});
+
+describe('an answer 401 that names no reason of its own', () => {
+  async function refused(known: MeResponse | null | undefined, body: object | null) {
+    const requests = newRequests();
+    requests.setQueryData(ME_KEY, known);
+    document.cookie = 'XSRF-TOKEN=a-token; Path=/';
+    server.use(
+      http.patch(PATH, () =>
+        body === null
+          ? new HttpResponse(null, { status: 401 })
+          : HttpResponse.json(body, { status: 401 }),
+      ),
+    );
+    const link = ofTheLink('password-reset', 'a-refused-link');
+    const { result } = renderHook(
+      () => ({
+        action: useMutation(
+          owned(
+            async (_: void, asked, _client, record) => {
+              try {
+                await request<void>(PATH, { method: 'PATCH' }, asked);
+              } catch (error) {
+                record.fail(error);
+                throw error;
+              }
+            },
+            { action: link },
+          ),
+        ),
+        last: useResultOfTheLink('password-reset', 'a-refused-link'),
+      }),
+      { wrapper: ({ children }) => withRequests(children, requests) },
+    );
+    act(() => result.current.action.mutate());
+    await waitFor(() => expect(result.current.action.isError).toBe(true));
+    return { told: result.current.action.error, kept: result.current.last?.failure };
+  }
+  const ENDED = problem(401, 'auth.unauthenticated');
+
+  it.each([
+    ['a guest, without a body', null, null],
+    ['a guest, as the end of a session', null, ENDED],
+    ['somebody not known yet', undefined, null],
+  ])('is a refusal of the action for %s, also kept with its link', async (_, known, body) => {
+    const { told, kept } = await refused(known, body);
+
+    expect(told).toBeInstanceOf(RefusedToAGuest);
+    expect(isShownByTheForm(told)).toBe(true);
+    expect(kept).toBeInstanceOf(RefusedToAGuest);
+  });
+
+  it('is the end of the session for a signed-in user', async () => {
+    const { told } = await refused(teacher, null);
+
+    expect(told).not.toBeInstanceOf(RefusedToAGuest);
+    expect(isShownByTheForm(told)).toBe(false);
+  });
+
+  it('keeps a reason of its own for a guest', async () => {
+    const { told } = await refused(null, problem(401, 'auth.invalid-credentials'));
+
+    expect(told).toMatchObject({ problem: { code: 'auth.invalid-credentials' } });
+  });
+});
+
+describe('a pause that comes late', () => {
+  function aSignIn(requests = newRequests()) {
+    return renderHook(
+      () => ({
+        signIn: useMutation(
+          owned((_: void, asked) => request<void>(PATH, { method: 'PATCH' }, asked), {
+            action: 'sign-in',
+          }),
+        ),
+        shown: useShownRefusal('sign-in'),
+      }),
+      { wrapper: ({ children }) => withRequests(children, requests) },
+    );
+  }
+
+  function refusedWithAPause() {
+    const held = anAnswerHeldBack();
+    document.cookie = 'XSRF-TOKEN=a-token; Path=/';
+    server.use(
+      http.patch(PATH, async () => {
+        await held.held();
+        return HttpResponse.json(problem(429, 'auth.too-many-attempts'), {
+          status: 429,
+          headers: { 'Retry-After': '600' },
+        });
+      }),
+    );
+    return held;
+  }
+
+  it('does not bring back a pause lifted since the try was sent, and is told without its time', async () => {
+    const held = refusedWithAPause();
+    const { result } = aSignIn();
+    act(() => result.current.signIn.mutate());
+    await waitFor(() => expect(held.asked()).toBe(1));
+
+    act(() => forgetThePauseOf('sign-in'));
+    held.letItGo();
+
+    await waitFor(() => expect(result.current.signIn.isError).toBe(true));
+    expect(result.current.shown.waiting).toBe(false);
+    expect(useToasts.getState().toasts).toEqual([]);
+    expect(result.current.signIn.error).toMatchObject({
+      status: 429,
+      problem: { code: 'auth.too-many-attempts' },
+      retryAfterSeconds: null,
+    });
+  });
+
+  it.each([
+    ['of another action', () => forgetThePauseOf('password-reset-letter')],
+    ['of nothing', () => {}],
+  ])('holds the action after the lift %s', async (_, lift) => {
+    const held = refusedWithAPause();
+    const { result } = aSignIn();
+    act(() => result.current.signIn.mutate());
+    await waitFor(() => expect(held.asked()).toBe(1));
+
+    act(lift);
+    held.letItGo();
+
+    await waitFor(() => expect(result.current.shown.waiting).toBe(true));
+  });
+
+  it('is told nowhere when the action has no form open to tell it', async () => {
+    const held = refusedWithAPause();
+    const { result } = renderHook(
+      () =>
+        useMutation(
+          owned((_: void, asked) => request<void>(PATH, { method: 'PATCH' }, asked), {
+            action: 'confirmation-letter',
+          }),
+        ),
+      { wrapper: ({ children }) => withRequests(children, newRequests()) },
+    );
+    act(() => result.current.mutate());
+    await waitFor(() => expect(held.asked()).toBe(1));
+
+    act(() => forgetThePauseOf('confirmation-letter'));
+    held.letItGo();
+
+    await waitFor(() => expect(result.current.error).toBeInstanceOf(ActionTakenBack));
+  });
+
+  it.each([
+    ['is told nowhere when its form was left', false],
+    ['is told without its time when the form is open again', true],
+  ])('%s', async (_, openAgain) => {
+    const held = refusedWithAPause();
+    const requests = newRequests();
+    const { result, unmount } = aSignIn(requests);
+    act(() => result.current.signIn.mutate());
+    await waitFor(() => expect(held.asked()).toBe(1));
+    const [mutation] = requests.getMutationCache().getAll();
+    unmount();
+    if (openAgain) {
+      aSignIn(requests);
+    }
+
+    act(() => forgetThePauseOf('sign-in'));
+    held.letItGo();
+
+    await waitFor(() => expect(mutation?.state.status).toBe('error'));
+    expect(isActionTakenBack(mutation?.state.error)).toBe(!openAgain);
+  });
+
+  it('holds the action when the token itself was refused with a pause after an earlier lift', async () => {
+    document.cookie = 'XSRF-TOKEN=; Max-Age=0; Path=/';
+    server.use(
+      http.get('/api/v1/languages', () =>
+        HttpResponse.json(problem(429, 'auth.too-many-attempts'), {
+          status: 429,
+          headers: { 'Retry-After': '600' },
+        }),
+      ),
+    );
+    const { result } = aSignIn();
+    act(() => forgetThePauseOf('sign-in'));
+
+    act(() => result.current.signIn.mutate());
+
+    await waitFor(() => expect(result.current.shown.waiting).toBe(true));
+  });
+
+  it('gives a refusal without a pause as it came, also after the lift', async () => {
+    const held = anAnswerHeldBack();
+    const refused = new ApiError(400, null);
+    const { result } = renderHook(
+      () =>
+        useMutation(
+          owned(
+            async () => {
+              await held.held();
+              throw refused;
+            },
+            { action: 'sign-in' },
+          ),
+        ),
+      { wrapper: ({ children }) => withRequests(children, newRequests()) },
+    );
+    act(() => result.current.mutate());
+    await waitFor(() => expect(held.asked()).toBe(1));
+
+    act(() => forgetThePauseOf('sign-in'));
+    held.letItGo();
+
+    await waitFor(() => expect(result.current.error).toBe(refused));
+  });
+
+  it('holds the action when the try pressed before the lift was sent only after it', async () => {
+    const held = refusedWithAPause();
+    const token = anAnswerHeldBack();
+    document.cookie = 'XSRF-TOKEN=; Max-Age=0; Path=/';
+    server.use(
+      http.get('/api/v1/languages', async () => {
+        await token.held();
+        document.cookie = 'XSRF-TOKEN=a-token; Path=/';
+        return HttpResponse.json([]);
+      }),
+    );
+    const { result } = aSignIn();
+    act(() => result.current.signIn.mutate());
+    await waitFor(() => expect(token.asked()).toBe(1));
+
+    act(() => forgetThePauseOf('sign-in'));
+    token.letItGo();
+    await waitFor(() => expect(held.asked()).toBe(1));
+    held.letItGo();
+
+    await waitFor(() => expect(result.current.shown.waiting).toBe(true));
+  });
+});
+
+describe('a try left without an answer', () => {
+  // The server has saved the name, and the tab does not know it: the next press must not take it for a change of another tab.
+  async function pressedAgainAfter(...answers: (() => Response)[]) {
+    const sent: string[] = [];
+    const requests = newRequests();
+    requests.setQueryData(ME_KEY, { ...teacher, displayName: 'First' });
+    vi.spyOn(otherTabs, 'canHearTheOtherTabs').mockReturnValue(false);
+    let saved = 'First';
+    server.use(
+      http.get(ME_PATH, () => HttpResponse.json({ ...teacher, displayName: saved })),
+      http.patch(PATH, async ({ request: received }) => {
+        const name = await received.text();
+        sent.push(name);
+        const answer = answers.shift()?.() ?? new HttpResponse(null, { status: 204 });
+        saved = answer.status === 429 ? saved : name;
+        return answer;
+      }),
+    );
+    const { result } = renderHook(
+      () =>
+        useMutation(
+          owned((body: string, asked) => request<void>(PATH, { method: 'PATCH', body }, asked), {
+            action: 'name',
+            saved: ({ displayName }) => displayName,
+            makes: (displayName) => ({ displayName }),
+          }),
+        ),
+      { wrapper: ({ children }) => withRequests(children, requests) },
+    );
+    await act(() => result.current.mutateAsync('Second').catch(() => undefined));
+    const again = (name: string) =>
+      act(() => result.current.mutateAsync(name).catch((error: unknown) => error));
+    const saveElsewhere = (name: string) => {
+      saved = name;
+    };
+    return { sent, again, saveElsewhere, requests };
+  }
+
+  beforeEach(() => {
+    document.cookie = 'XSRF-TOKEN=a-token; Path=/';
+  });
+
+  it.each([
+    ['lost', () => HttpResponse.error()],
+    ['a failure of the server', () => new HttpResponse(null, { status: 500 })],
+  ])('(%s): the next press goes', async (_, answer) => {
+    const { sent, again } = await pressedAgainAfter(answer);
+
+    await again('Third');
+
+    expect(sent).toEqual(['Second', 'Third']);
+  });
+
+  it.each([
+    ['lost', () => HttpResponse.error()],
+    ['a failure of the server', () => new HttpResponse(null, { status: 503 })],
+  ])('(%s): a later choice of another tab is still seen', async (_, answer) => {
+    const { sent, again, saveElsewhere, requests } = await pressedAgainAfter(answer);
+    saveElsewhere('Later');
+
+    expect(await again('Third')).toBeInstanceOf(ActionTakenBack);
+
+    expect(sent).toEqual(['Second']);
+    expect(requests.getQueryData(ME_KEY)).toMatchObject({ displayName: 'Later' });
+  });
+
+  it('is one of several: the server may have saved any of them, and nothing else', async () => {
+    const { sent, again, saveElsewhere } = await pressedAgainAfter(
+      () => HttpResponse.error(),
+      () => HttpResponse.error(),
+    );
+    await again('Third');
+    saveElsewhere('Second');
+    await again('Fourth');
+    expect(sent).toEqual(['Second', 'Third', 'Fourth']);
+  });
+
+  it('is forgotten with the next answer: a change of another tab is seen again', async () => {
+    const { sent, again } = await pressedAgainAfter(() => HttpResponse.error());
+    await again('Third');
+
+    // The data shown here are still the ones before both tries.
+    expect(await again('Fourth')).toBeInstanceOf(ActionTakenBack);
+    expect(sent).toEqual(['Second', 'Third']);
+  });
+
+  it('(refused): the next press is compared', async () => {
+    const { sent, again } = await pressedAgainAfter(() =>
+      HttpResponse.json(problem(400, 'common.validation'), { status: 400 }),
+    );
+
+    expect(await again('Third')).toBeInstanceOf(ActionTakenBack);
+    expect(sent).toEqual(['Second']);
+  });
+
+  it('is not forgotten with a refusal after it: the server may still have saved the first try', async () => {
+    const { sent, again } = await pressedAgainAfter(
+      () => HttpResponse.error(),
+      () => HttpResponse.json(problem(429, 'common.rate-limited'), { status: 429 }),
+    );
+    await again('Third');
+
+    await again('Fourth');
+
+    expect(sent).toEqual(['Second', 'Third', 'Fourth']);
+  });
+
+  it('is not one whose token never came: the next press is compared', async () => {
+    document.cookie = 'XSRF-TOKEN=; Max-Age=0; Path=/';
+    server.use(http.get('/api/v1/languages', () => new HttpResponse(null, { status: 503 })));
+    const { sent, again, saveElsewhere } = await pressedAgainAfter();
+    expect(sent).toEqual([]);
+    document.cookie = 'XSRF-TOKEN=a-token; Path=/';
+    saveElsewhere('Later');
+
+    expect(await again('Third')).toBeInstanceOf(ActionTakenBack);
+    expect(sent).toEqual([]);
+  });
+
+  it('is of its own session: the next user is compared', async () => {
+    const { sent, again } = await pressedAgainAfter(() => HttpResponse.error());
+    startAnotherSession();
+
+    expect(await again('Third')).toBeInstanceOf(ActionTakenBack);
+    expect(sent).toEqual(['Second']);
+  });
+});
+
 it('does not send an action that waits for the token once its page is left', async () => {
   const changes = theServerCountsTheChanges();
   const token = anAnswerHeldBack();
@@ -524,6 +1106,7 @@ function aRouter() {
   const forget = hearOfEveryLeaving(router);
   return {
     router,
+    forget,
     goes: (to: string) => act(() => void router.navigate(to)),
     close: () => {
       forget();
@@ -671,7 +1254,30 @@ it('leaves alone what waits for the network and is no action of a user', async (
   await waitFor(() => expect(other.result.current.data).toBe('sent'));
 });
 
-it('passes on a refusal with a pause of an action without a name', async () => {
+it('sends what was pressed before anything was known of the user', async () => {
+  const changes = theServerCountsTheChanges();
+  const requests = newRequests();
+  const { result } = renderHook(
+    () =>
+      useMutation(
+        owned((_: void, asked) => request<void>(PATH, { method: 'PATCH' }, asked), {
+          action: 'name',
+          saved: ({ displayName }) => displayName,
+        }),
+      ),
+    { wrapper: ({ children }) => withRequests(children, requests) },
+  );
+  onlineManager.setOnline(false);
+  act(() => result.current.mutate());
+  requests.setQueryData(ME_KEY, teacher);
+
+  act(() => onlineManager.setOnline(true));
+
+  await waitFor(() => expect(result.current.isSuccess).toBe(true));
+  expect(changes.count).toBe(1);
+});
+
+it('passes on the refusal with its pause as the server gave it', async () => {
   theServerCountsTheChanges();
   server.use(
     http.patch(PATH, () =>
@@ -685,7 +1291,9 @@ it('passes on a refusal with a pause of an action without a name', async () => {
 
   act(() => result.current.mutate('Anna'));
 
-  await waitFor(() => expect(result.current.error).toMatchObject({ status: 429 }));
+  await waitFor(() =>
+    expect(result.current.error).toMatchObject({ status: 429, retryAfterSeconds: 120 }),
+  );
 });
 
 it('takes no pause from a failure that is no answer of the server', async () => {
@@ -881,8 +1489,9 @@ it('asks nothing for a user who has changed while the action waited, in a tab th
   const { result } = renderHook(
     () =>
       useMutation(
-        modules.owner.owned((_: void, asked) =>
-          modules.request.request<void>(PATH, { method: 'PATCH' }, asked),
+        modules.owner.owned(
+          (_: void, asked) => modules.request.request<void>(PATH, { method: 'PATCH' }, asked),
+          { action: 'time-zone' },
         ),
       ),
     { wrapper: ({ children }) => withRequests(children, requests) },
@@ -899,22 +1508,27 @@ it('asks nothing for a user who has changed while the action waited, in a tab th
   expect(changes.count).toBe(0);
 });
 
-it('leaves a waiting action without a name alone when a page is left', async () => {
+it('leaves a waiting action of another page alone when a page is left', async () => {
   const changes = theServerCountsTheChanges();
   const requests = newRequests();
-  const nameless = renderHook(
-    () => useMutation(owned((_: void, asked) => request<void>(PATH, { method: 'PATCH' }, asked))),
+  const another = renderHook(
+    () =>
+      useMutation(
+        owned((_: void, asked) => request<void>(PATH, { method: 'PATCH' }, asked), {
+          action: 'leaving-a-group',
+        }),
+      ),
     { wrapper: ({ children }) => withRequests(children, requests) },
   );
   const page = aPageWithAnAction(requests);
   onlineManager.setOnline(false);
-  act(() => nameless.result.current.mutate());
-  await waitFor(() => expect(nameless.result.current.isPaused).toBe(true));
+  act(() => another.result.current.mutate());
+  await waitFor(() => expect(another.result.current.isPaused).toBe(true));
 
   page.unmount();
   onlineManager.setOnline(true);
 
-  await waitFor(() => expect(nameless.result.current.isSuccess).toBe(true));
+  await waitFor(() => expect(another.result.current.isSuccess).toBe(true));
   expect(changes.count).toBe(1);
 });
 
@@ -958,14 +1572,17 @@ function aRefusedAction(settings: { resultKeptAfterAChange?: boolean }, meanwhil
   const view = renderHook(
     () =>
       useMutation({
-        ...owned(async (_: void, asked) => {
-          try {
-            await request<void>(PATH, { method: 'PATCH' }, asked);
-          } catch (error) {
-            meanwhile();
-            throw error;
-          }
-        }, settings),
+        ...owned(
+          async (_: void, asked) => {
+            try {
+              await request<void>(PATH, { method: 'PATCH' }, asked);
+            } catch (error) {
+              meanwhile();
+              throw error;
+            }
+          },
+          { action: 'name', ...settings },
+        ),
         onError,
       }),
     { wrapper: ({ children }) => withRequests(children, requests) },
@@ -1019,8 +1636,9 @@ it('asks who is signed in again before a second try after the token was refused,
   const { result } = renderHook(
     () =>
       useMutation(
-        modules.owner.owned((_: void, asked) =>
-          modules.request.request<void>(PATH, { method: 'PATCH' }, asked),
+        modules.owner.owned(
+          (_: void, asked) => modules.request.request<void>(PATH, { method: 'PATCH' }, asked),
+          { action: 'time-zone' },
         ),
       ),
     { wrapper: ({ children }) => withRequests(children, requests) },
@@ -1031,6 +1649,88 @@ it('asks who is signed in again before a second try after the token was refused,
   expect(error).toBeInstanceOf(modules.request.AnswerOfAnEarlierSession);
   expect(whoAmI).toBe(2);
   expect(tries).toBe(1);
+});
+
+// The server refuses the token of the first try, and the new token comes only when the test lets it.
+describe('an action whose token the server has refused', () => {
+  function theFirstTokenIsRefused() {
+    const answer = anAnswerHeldBack();
+    const token = anAnswerHeldBack();
+    let tries = 0;
+    server.use(
+      http.patch(PATH, async () => {
+        tries += 1;
+        if (tries > 1) {
+          return new HttpResponse(null, { status: 204 });
+        }
+        await answer.held();
+        return HttpResponse.json(problem(403, 'auth.csrf'), { status: 403 });
+      }),
+      http.get('/api/v1/languages', async () => {
+        await token.held();
+        document.cookie = 'XSRF-TOKEN=a-new-token; Path=/';
+        return HttpResponse.json([]);
+      }),
+    );
+    document.cookie = 'XSRF-TOKEN=refused; Path=/';
+    return { answer, token, tries: () => tries };
+  }
+
+  async function sentAndNotAnswered(refused: ReturnType<typeof theFirstTokenIsRefused>) {
+    const requests = newRequests();
+    const page = aPageWithAnAction(requests);
+    act(() => page.result.current.mutate());
+    await waitFor(() => expect(refused.answer.asked()).toBe(1));
+    return {
+      ...page,
+      ends: () =>
+        waitFor(() =>
+          expect(requests.getMutationCache().getAll()[0]?.state.status).not.toBe('pending'),
+        ),
+      error: () => requests.getMutationCache().getAll()[0]?.state.error,
+    };
+  }
+
+  it('waits again until it goes with the new one', async () => {
+    const refused = theFirstTokenIsRefused();
+    const { ends, error } = await sentAndNotAnswered(refused);
+    const { result } = renderHook(() => useSentAlready('sign-in'));
+    expect(result.current).toBe(true);
+
+    act(refused.answer.letItGo);
+    await waitFor(() => expect(refused.token.asked()).toBe(1));
+    expect(result.current).toBe(false);
+    expect(isOnItsWay('sign-in')).toBe(true);
+    refused.token.letItGo();
+
+    await ends();
+    expect(error()).toBeNull();
+    expect(refused.tries()).toBe(2);
+  });
+
+  it.each(['before the refusal', 'while the new token is asked for'])(
+    'is not sent again when its page was left %s',
+    async (when) => {
+      const refused = theFirstTokenIsRefused();
+      const { unmount, ends, error } = await sentAndNotAnswered(refused);
+
+      if (when === 'before the refusal') {
+        unmount();
+        refused.answer.letItGo();
+        await waitFor(() => expect(refused.token.asked()).toBe(1));
+      } else {
+        act(refused.answer.letItGo);
+        await waitFor(() => expect(refused.token.asked()).toBe(1));
+        unmount();
+      }
+      expect(isOnItsWay('sign-in')).toBe(false);
+      refused.token.letItGo();
+
+      await ends();
+      expect(error()).toBeInstanceOf(ActionTakenBack);
+      expect(refused.tries()).toBe(1);
+    },
+  );
 });
 
 it('keeps the pause of the action when the action fails without an answer of the server', async () => {
@@ -1205,13 +1905,32 @@ it('keeps the refusal while the user, not arrived yet, chooses one more page', (
   close();
 });
 
-it('knows where the user goes before the page has come, and nothing once the router is not heard', () => {
-  const { goes, close } = aRouter();
-  expect([openAddress(), chosenAddress()]).toEqual(['/sign-in', '/sign-in']);
+it('knows where the user goes before the page has come, and nothing once the router is not heard', async () => {
+  const { router, goes, forget, close } = aRouter();
+  const { result: chosen } = renderHook(() => useChosenAddress());
+  expect([openAddress(), chosen.current]).toEqual(['/sign-in', '/sign-in']);
 
-  goes('/lessons');
+  act(() => {
+    goes('/lessons');
+  });
 
-  expect([openAddress(), chosenAddress()]).toEqual(['/sign-in', '/lessons']);
+  expect([openAddress(), chosen.current]).toEqual(['/sign-in', '/lessons']);
+  act(() => forget());
+  expect([openAddress(), chosen.current]).toEqual([null, null]);
+  expect(hasLeft('/sign-in')).toBe(false);
+  goes('/today');
+  await waitFor(() => expect(router.state.location.pathname).toBe('/today'));
+  expect([openAddress(), chosen.current]).toEqual([null, null]);
   close();
-  expect([openAddress(), chosenAddress()]).toEqual([null, null]);
+});
+
+it('does not compile for an action whose name is left out or is nothing', () => {
+  const run = () => Promise.resolve();
+
+  // @ts-expect-error The settings of an action name it.
+  owned(run, {});
+  // @ts-expect-error A name that is nothing is no name.
+  const { mutationFn } = owned(run, { action: undefined });
+
+  expect(mutationFn).toBeTypeOf('function');
 });

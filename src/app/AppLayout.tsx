@@ -9,7 +9,9 @@ import { UnderTheHeading } from '../shared/components/PageHeading';
 import { ToastList } from '../shared/components/ToastList';
 import { chooseLanguage } from '../shared/i18n/i18n';
 import { useCurrentRole } from '../shared/services/currentRole';
+import { takeTheChangeOfTheLinks } from '../shared/services/learningLinks';
 import {
+  forgetThePauseOfTheAddressBefore,
   hasMissedAChange,
   noteTheCorrection,
   takeTheChangeOfAnotherTab,
@@ -18,11 +20,14 @@ import {
   useMe,
 } from '../shared/services/me';
 import {
+  listenToTheActionsDone,
+  listenToTheChangesOfTheLinks,
   listenToTheChangesOfTheProfile,
   listenToTheCorrections,
   listenToTheNewPasswords,
   listenToTheOtherTabs,
 } from '../shared/services/otherTabs';
+import { noteAnActionDone } from '../shared/services/laterChoices';
 import { failureKey } from '../shared/services/request';
 import { forgetThePauseOf } from '../shared/services/shownRefusal';
 import { arrivedAfterTheSignOut, SIGN_IN_PATH, useSigningOut } from '../shared/services/session';
@@ -35,9 +40,7 @@ import { MainMenu } from './MainMenu';
 import { StatisticsQuestion } from './StatisticsQuestion';
 import { useOpenedRoute } from './openedRoute';
 import { StartPlaceholder } from './StartPlaceholder';
-import { isThePage } from '../shared/services/thePage';
-
-const CONTENT_ID = 'content';
+import { CONTENT_ID, isThePage } from '../shared/services/thePage';
 
 export function AppLayout() {
   const { t } = useTranslation();
@@ -62,6 +65,16 @@ export function AppLayout() {
   useEffect(
     () => listenToTheChangesOfTheProfile(() => void takeTheChangeOfAnotherTab(client)),
     [client],
+  );
+  // A group left in another tab goes from the list, its open question and the number of the groups here.
+  useEffect(
+    () => listenToTheChangesOfTheLinks(() => void takeTheChangeOfTheLinks(client)),
+    [client],
+  );
+  // An action done in another tab: the same one still waiting here is not sent over it.
+  useEffect(
+    () => listenToTheActionsDone((action) => noteAnActionDone(action.done, action.pressedAt)),
+    [],
   );
   // The server may have lifted the pause of the sign-in, which a guest waits out here, and ended the session.
   useEffect(
@@ -93,6 +106,7 @@ export function AppLayout() {
       listenToTheCorrections((correction) => {
         noteTheCorrection(correction);
         if (correction.state === 'accepted') {
+          forgetThePauseOfTheAddressBefore(client, correction.address);
           void takeTheChangeOfAnotherTab(client);
         }
       }),

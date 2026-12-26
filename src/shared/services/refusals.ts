@@ -1,9 +1,47 @@
 import type { TFunction } from 'i18next';
 import { languageOfTheTexts } from '../i18n/i18n';
-import type { ApiError } from './request';
+import { ApiError } from './request';
 
 const SECONDS_IN_A_MINUTE = 60;
 const SPARE_TEXT = 'errors.unexpected';
+
+const CONFLICT = 409;
+export const CHANGED_ELSEWHERE = 'changed-elsewhere';
+
+// Not sent, because another tab has saved the same data later: told by the form or in a message, as a refusal of the server.
+export class ChangedElsewhere extends ApiError {
+  constructor() {
+    super(CONFLICT, {
+      code: CHANGED_ELSEWHERE,
+      detail: 'Another tab has saved the same data later.',
+      requestId: '',
+      status: CONFLICT,
+      title: 'Not sent',
+    });
+  }
+}
+
+const UNAUTHORIZED = 401;
+export const NO_SESSION_TO_END = 'no-session-to-end';
+
+// A guest has no session that could have ended, so such an answer to a guest is a refusal with no reason named.
+export class RefusedToAGuest extends ApiError {
+  constructor(refused: ApiError) {
+    super(
+      UNAUTHORIZED,
+      {
+        requestId: '',
+        ...refused.problem,
+        code: NO_SESSION_TO_END,
+        detail: 'A guest was answered as a user whose session has ended.',
+        status: UNAUTHORIZED,
+        title: 'Refused',
+      },
+      refused,
+      refused.retryAfterSeconds,
+    );
+  }
+}
 
 // The server may name no reason and still say how long to wait: the time is kept without the reason.
 export type Refusal = {

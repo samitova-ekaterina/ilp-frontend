@@ -13,6 +13,8 @@ export default defineConfig({
     environment: 'jsdom',
     include: ['src/**/*.test.{ts,tsx}'],
     setupFiles: ['src/shared/testing/setup.ts'],
+    // Some tests wait three seconds for the real repeats of a request, too close to the usual five on a busy computer.
+    testTimeout: 10_000,
     reporters: ['default', 'junit'],
     outputFile: { junit: 'reports/tests/junit.xml' },
     coverage: {

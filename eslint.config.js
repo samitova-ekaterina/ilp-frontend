@@ -1,3 +1,4 @@
+import { readdirSync } from 'node:fs';
 import js from '@eslint/js';
 import prettier from 'eslint-config-prettier';
 import boundaries from 'eslint-plugin-boundaries';
@@ -23,6 +24,24 @@ const ACTION_WITHOUT_A_NAME = {
     "CallExpression[callee.name='useMutation']:not(:has(CallExpression[callee.name='owned'] > ObjectExpression > Property[key.name='action']))",
   message:
     'Each action is written through owned() with its name, "action", so e2e/matrix.spec.ts has a row for it.',
+};
+
+const SECTIONS_OF_TEXTS = readdirSync('public/locales/en').map((file) => file.replace('.json', ''));
+
+// A page waits for the texts of its own section and the common ones, named for the whole component, for one text or before a colon in its key.
+const textsOnlyOf = (sections, whereTheKeysAre = '') => {
+  const message = `The texts here are of these sections: ${sections.join(', ')}. No page waits for others.`;
+  const others = SECTIONS_OF_TEXTS.filter((section) => !sections.includes(section)).join('|');
+  return [
+    {
+      selector: `:matches(CallExpression[callee.name='useTranslation'], Property[key.name='ns']) Literal${sections
+        .map((section) => `:not([value='${section}'])`)
+        .join('')}`,
+      message,
+    },
+    { selector: `${whereTheKeysAre} Literal[value=/^(${others}):/]`, message },
+    { selector: `${whereTheKeysAre} TemplateElement[value.raw=/^(${others}):/]`, message },
+  ];
 };
 
 export default tseslint.config(
@@ -90,6 +109,31 @@ export default tseslint.config(
             },
           ],
         },
+      ],
+    },
+  },
+  ...readdirSync('src/features').map((feature) => ({
+    files: [`src/features/${feature}/**/*.{ts,tsx}`],
+    rules: {
+      'no-restricted-syntax': [
+        'error',
+        ...FORBIDDEN_EVERYWHERE,
+        ACTION_WITHOUT_A_NAME,
+        ...textsOnlyOf([feature, 'common']),
+      ],
+    },
+  })),
+  {
+    files: ['src/shared/**/*.{ts,tsx}'],
+    // The terms stand on the second screen of the registration only.
+    ignores: ['src/shared/components/TermsBox.tsx'],
+    rules: {
+      'no-restricted-syntax': [
+        'error',
+        ...FORBIDDEN_EVERYWHERE,
+        ACTION_WITHOUT_A_NAME,
+        // A message is given the whole key of its text, and is read by the one who shows it.
+        ...textsOnlyOf(['common'], 'CallExpression[callee.name=/^(t|common)$/]'),
       ],
     },
   },

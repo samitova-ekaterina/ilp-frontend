@@ -57,7 +57,7 @@ function Regions({ toasts }: { toasts: Shown }) {
         {toasts.map((toast) =>
           toast.kind === 'done' ? (
             <p key={toast.id} className={`${styles.toast} ${styles.done}`}>
-              {toast.text}
+              {t(toast.says)}
             </p>
           ) : null,
         )}

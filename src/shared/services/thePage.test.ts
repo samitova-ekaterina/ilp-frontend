@@ -50,10 +50,13 @@ it('reads a part that is not a valid code as it stands', () => {
 
 it.each([
   ['/sign-in/', '/sign-in', true],
+  ['/profile/name/', '/profile/name', true],
   ['/Sign-In', '/sign-in//', true],
   ['/%73ign-in', '/sign-in', true],
   ['/', '/', true],
   ['/', '/sign-in', false],
+  // Its first letter is another one, though its capital is the same.
+  ['/sign-in', '/%C5%BFign-in', false],
   ['/profile', '/profile/name', false],
 ])('says of the addresses %s and %s whether they are of one page: %s', (one, other, same) => {
   expect(isTheSameAddress(one, other)).toBe(same);

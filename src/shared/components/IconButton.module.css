@@ -23,9 +23,9 @@
   background: var(--color-surface-muted);
 }
 
-/* A button that is on, as the current role: a light fill of the main colour and a thin line. */
+/* A button that is on, as the current role: a light fill and a line of the main colour. */
 .button[aria-pressed='true'] {
-  border-color: var(--color-tint-line);
+  border-color: var(--color-primary);
   background: var(--color-tint);
   color: var(--color-primary);
 }
