@@ -8,6 +8,8 @@ const PAGE_PADDING = 40;
 const MESSAGE_WIDTH = 480;
 // The column of a guest on a computer is 400 px wide, as on the frame SignInDesktop.
 const COLUMN_WIDTH = 400;
+// The words of a wait change after ten seconds, so a bar of waiting is known by either of them.
+const WAITING = /^(Loading…|The app is starting\. This takes a few minutes\.)$/;
 
 async function placesOnThePage(page: Page) {
   await page.goto('/lessons');
@@ -83,7 +85,7 @@ test('writes the text in the font of the design, which the site gives itself', a
 test.describe('a guest while the server wakes up', () => {
   test.use({ user: GUEST });
 
-  test('sees one bar of waiting, and the page does not move when the languages come', async ({
+  test('sees one bar of waiting, and the page does not move when two languages come', async ({
     page,
   }) => {
     const user = heldBack();
@@ -98,10 +100,11 @@ test.describe('a guest while the server wakes up', () => {
     });
     await page.goto('/sign-in');
     // The start page, shown before the frame, has one bar at any time: the bars are counted once the frame stands.
-    await expect(page.getByRole('main').getByText('Loading…')).toBeVisible();
+    const inTheFrame = page.getByRole('main').getByRole('status').filter({ hasText: WAITING });
+    await expect(inTheFrame).toBeVisible();
 
     // A bar whose words are only for a screen reader is counted too.
-    await expect(page.getByRole('status').filter({ hasText: 'Loading…' })).toHaveCount(1);
+    await expect(page.getByRole('status').filter({ hasText: WAITING })).toHaveCount(1);
 
     user.letGo();
     const heading = page.getByRole('heading', { level: 1, name: 'Sign in' });
