@@ -12,6 +12,7 @@ import { Button } from '../../src/shared/components/Button';
 import { ButtonLink } from '../../src/shared/components/ButtonLink';
 import { Checkbox } from '../../src/shared/components/Checkbox';
 import { EmptyText } from '../../src/shared/components/EmptyText';
+import { HintButton } from '../../src/shared/components/HintButton';
 import { IconButton } from '../../src/shared/components/IconButton';
 import { FormRefusal } from '../../src/shared/components/FormRefusal';
 import { LanguageSwitcher } from '../../src/shared/components/LanguageSwitcher';
@@ -259,6 +260,8 @@ function Checkboxes() {
   );
 }
 
+const HINT = 'PDF with selectable text, up to 30 pages and 50 MB';
+
 function Showcase() {
   return (
     <main data-showcase={SHOWCASE_MARK} className={styles.page}>
@@ -310,6 +313,7 @@ function Showcase() {
           A cloud that adds to the name
         </h2>
         <div className={styles.row}>
+          <HintButton label="About the file" text={HINT} />
           <Tooltip text="Not parsed. Parsing took too long." describes>
             {(describedBy) => (
               <button
@@ -608,6 +612,7 @@ function CloudInABlock() {
         {LINES.slice(0, 12).map((line) => (
           <p key={line}>{line}</p>
         ))}
+        <HintButton label="About the file" text={HINT} />
         <Tooltip text="Not parsed. Parsing took too long." describes>
           {(describedBy) => (
             <button
@@ -633,6 +638,24 @@ function CloudInABlock() {
   );
 }
 
+// Both kinds of a cloud in every corner of the screen: there each side of a cloud can go out of it.
+function CloudsAtTheEdges() {
+  return (
+    <main data-showcase={SHOWCASE_MARK} className={styles.corners}>
+      {['the top left', 'the top right', 'the bottom left', 'the bottom right'].map((corner) => (
+        <div key={corner} className={styles.corner}>
+          <HintButton label={`A hint at ${corner}`} text={HINT} />
+          <IconButton
+            label={`Sort by the level of the material at ${corner}`}
+            icon={ArrowDownUp}
+            onClick={nothing}
+          />
+        </div>
+      ))}
+    </main>
+  );
+}
+
 // Terms shorter than their box: the checkboxes open at once, with nothing to scroll.
 function ShortTerms() {
   return (
@@ -652,6 +675,7 @@ const SAMPLES: Record<string, () => JSX.Element> = {
   'long-texts': LongTexts,
   'hidden-outline': HiddenOutline,
   'cloud-in-a-block': CloudInABlock,
+  'clouds-at-the-edges': CloudsAtTheEdges,
 };
 
 const root = document.getElementById('root')!;

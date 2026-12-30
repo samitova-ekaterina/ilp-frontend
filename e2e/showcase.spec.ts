@@ -451,6 +451,63 @@ test('a cloud waits unseen while its element is out of the block and shows again
   await expect(cloud).toBeHidden();
 });
 
+// Every cloud of the showcase, also one added later: the check finds them itself, by their role.
+for (const [where, sample, atLeast] of [
+  ['on the showcase', undefined, 5],
+  ['in a block that scrolls', 'cloud-in-a-block', 2],
+  ['at the edges of the screen', 'clouds-at-the-edges', 8],
+] as const) {
+  test(`every cloud ${where} is seen whole or hidden together with its element`, async ({
+    page,
+  }) => {
+    await openTheShowcase(page, sample);
+    const owners = page.locator(':has(> [role="tooltip"])');
+    const count = await owners.count();
+    expect(count).toBeGreaterThanOrEqual(atLeast);
+
+    for (let index = 0; index < count; index += 1) {
+      const element = owners.nth(index).locator('button');
+      const cloud = owners.nth(index).locator('[role="tooltip"] > span');
+      const name = (await element.getAttribute('aria-label')) ?? '';
+      const opensByAPress = (await element.getAttribute('aria-expanded')) !== null;
+      for (const block of ['start', 'end'] as const) {
+        await element.evaluate((shown, block) => shown.scrollIntoView({ block }), block);
+        if (opensByAPress) {
+          await element.click();
+        } else {
+          await element.hover();
+        }
+        await expect(cloud, `${name}, ${block}`).toBeInViewport({ ratio: 1 });
+        await page.keyboard.press('Escape');
+        await expect(cloud, `${name} after Esc`).toBeHidden();
+        await page.mouse.move(0, 0);
+      }
+    }
+  });
+}
+
+test('a hint opened by a press waits unseen while its button is out of the block and shows again', async ({
+  page,
+}) => {
+  await openTheShowcase(page, 'cloud-in-a-block');
+  const block = page.getByTestId('block');
+  const button = page.getByRole('button', { name: 'About the file' });
+  const hint = page.getByText('PDF with selectable text, up to 30 pages and 50 MB');
+  await button.click();
+  await expect(hint).toBeInViewport({ ratio: 1 });
+  const before = await block.evaluate((element) => element.scrollTop);
+
+  await block.evaluate((element) => element.scrollTo(0, 0));
+
+  await expect(button).not.toBeInViewport();
+  await expect(hint).toBeHidden();
+  await expect(button).toHaveAttribute('aria-expanded', 'true');
+
+  await block.evaluate((element, top) => element.scrollTo(0, top), before);
+
+  await expect(hint).toBeInViewport({ ratio: 1 });
+});
+
 test('the icon of the current role is pressed: a light fill, a line and an icon of the main colour', async ({
   page,
 }) => {

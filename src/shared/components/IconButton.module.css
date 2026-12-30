@@ -19,7 +19,8 @@
 
 .button:hover,
 .button:focus-visible,
-.button:active {
+.button:active,
+.button[aria-expanded='true'] {
   background: var(--color-surface-muted);
 }
 
