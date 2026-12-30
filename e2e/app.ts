@@ -2,11 +2,14 @@ import { test as base, expect, type Page } from '@playwright/test';
 import { keepTheAnswers } from './answers.ts';
 import { countThePresses, repeatThePressesLost } from './presses.ts';
 import type {
+  CefrLevelResponse,
   CountryResponse,
   FindAllResponse,
+  LanguageResponse,
   MeResponse,
   PolicyVersionResponse,
   Problem,
+  UploadLimitsResponse,
 } from '../src/shared/models/api/index.ts';
 
 const languages: FindAllResponse = [
@@ -18,6 +21,14 @@ export const countries: CountryResponse[] = [
   { code: 'LT', consentAge: 14, name: 'Lithuania' },
   { code: 'PL', consentAge: 16, name: 'Poland' },
 ];
+
+const cefrLevels: CefrLevelResponse[] = ['A1', 'A2', 'B1', 'B2', 'C1', 'C2'].map((name) => ({
+  name,
+}));
+
+const studyLanguages: LanguageResponse[] = [{ code: 'en', name: 'English' }];
+
+const uploadLimits: UploadLimitsResponse = { maxFileSizeBytes: 50 * 1024 * 1024, maxPageCount: 30 };
 
 // Long enough to scroll in its box on a phone and on a computer.
 export const policy: PolicyVersionResponse = {
@@ -87,6 +98,11 @@ export const test = base.extend<Fixtures>({
       await page.route('**/api/v1/policy-versions/current', (route) =>
         route.fulfill({ json: policy }),
       );
+      await page.route('**/api/v1/cefr-levels', (route) => route.fulfill({ json: cefrLevels }));
+      await page.route('**/api/v1/study-languages', (route) =>
+        route.fulfill({ json: studyLanguages }),
+      );
+      await page.route('**/api/v1/upload-limits', (route) => route.fulfill({ json: uploadLimits }));
       await page.route('**/api/v1/users/me', (route) =>
         user === GUEST
           ? route.fulfill({ status: 401, json: nobodySignedIn })

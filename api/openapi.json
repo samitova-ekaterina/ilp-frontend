@@ -1,6 +1,15 @@
 {
   "components" : {
     "schemas" : {
+      "CefrLevelResponse" : {
+        "properties" : {
+          "name" : {
+            "type" : "string"
+          }
+        },
+        "required" : [ "name" ],
+        "type" : "object"
+      },
       "CountryResponse" : {
         "properties" : {
           "code" : {
@@ -229,6 +238,71 @@
           }
         },
         "required" : [ "id", "name" ],
+        "type" : "object"
+      },
+      "MaterialResponse" : {
+        "properties" : {
+          "audience" : {
+            "description" : "Whom the material is for, students or self.",
+            "type" : "string"
+          },
+          "id" : {
+            "type" : "string"
+          },
+          "level" : {
+            "type" : "string"
+          },
+          "name" : {
+            "type" : "string"
+          },
+          "pageCount" : {
+            "format" : "int32",
+            "type" : "integer"
+          },
+          "sizeBytes" : {
+            "format" : "int32",
+            "type" : "integer"
+          },
+          "status" : {
+            "description" : "One of the words processing, parsed, text_not_extracted and not_parsed.",
+            "type" : "string"
+          },
+          "studyLanguage" : {
+            "type" : "string"
+          },
+          "uploadedAt" : {
+            "format" : "date-time",
+            "type" : "string"
+          }
+        },
+        "required" : [ "audience", "id", "level", "name", "pageCount", "sizeBytes", "status", "studyLanguage", "uploadedAt" ],
+        "type" : "object"
+      },
+      "MaterialUploadRequest" : {
+        "properties" : {
+          "audience" : {
+            "description" : "Whom the material is for, students or self, and self when the field is not sent.",
+            "type" : "string"
+          },
+          "file" : {
+            "description" : "A PDF within the limits of an upload, and its name becomes the name of the material.",
+            "format" : "binary",
+            "type" : "string"
+          },
+          "level" : {
+            "description" : "The name of a level from the list of levels.",
+            "type" : "string"
+          },
+          "rightsConfirmed" : {
+            "description" : "Must be true, the user confirms the right to upload the file.",
+            "type" : "string"
+          },
+          "studyLanguage" : {
+            "description" : "The code of a language from the list of languages of materials.",
+            "type" : "string"
+          }
+        },
+        "required" : [ "file", "level", "rightsConfirmed", "studyLanguage" ],
         "type" : "object"
       },
       "MeResponse" : {
@@ -535,6 +609,20 @@
         },
         "required" : [ "given" ],
         "type" : "object"
+      },
+      "UploadLimitsResponse" : {
+        "properties" : {
+          "maxFileSizeBytes" : {
+            "format" : "int32",
+            "type" : "integer"
+          },
+          "maxPageCount" : {
+            "format" : "int32",
+            "type" : "integer"
+          }
+        },
+        "required" : [ "maxFileSizeBytes", "maxPageCount" ],
+        "type" : "object"
       }
     }
   },
@@ -545,6 +633,95 @@
   },
   "openapi" : "3.1.0",
   "paths" : {
+    "/api/v1/cefr-levels" : {
+      "get" : {
+        "description" : "Returns the levels of language proficiency a material may have.",
+        "operationId" : "cefrLevels",
+        "responses" : {
+          "200" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "items" : {
+                    "$ref" : "#/components/schemas/CefrLevelResponse"
+                  },
+                  "type" : "array"
+                }
+              }
+            },
+            "description" : "The list of levels, from the lowest to the highest.",
+            "headers" : {
+              "X-Request-Id" : {
+                "description" : "The number the server gave to this request.",
+                "required" : true,
+                "schema" : {
+                  "type" : "string"
+                }
+              }
+            }
+          },
+          "401" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "auth.unauthenticated: Sign in to continue.",
+            "headers" : {
+              "X-Request-Id" : {
+                "description" : "The number the server gave to this request.",
+                "required" : true,
+                "schema" : {
+                  "type" : "string"
+                }
+              }
+            }
+          },
+          "403" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "auth.forbidden: This action is not allowed for the account.",
+            "headers" : {
+              "X-Request-Id" : {
+                "description" : "The number the server gave to this request.",
+                "required" : true,
+                "schema" : {
+                  "type" : "string"
+                }
+              }
+            }
+          },
+          "default" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "Any error, with the same body for every status.",
+            "headers" : {
+              "X-Request-Id" : {
+                "description" : "The number the server gave to this request.",
+                "required" : true,
+                "schema" : {
+                  "type" : "string"
+                }
+              }
+            }
+          }
+        },
+        "summary" : "List the levels",
+        "tags" : [ "Levels" ]
+      }
+    },
     "/api/v1/countries" : {
       "get" : {
         "description" : "Returns the countries to choose from at registration.",
@@ -1033,6 +1210,25 @@
               }
             }
           },
+          "406" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "The client does not take JSON. common.bad-request: The request cannot be processed as it was sent.",
+            "headers" : {
+              "X-Request-Id" : {
+                "description" : "The number the server gave to this request.",
+                "required" : true,
+                "schema" : {
+                  "type" : "string"
+                }
+              }
+            }
+          },
           "default" : {
             "content" : {
               "application/problem+json" : {
@@ -1401,6 +1597,25 @@
               }
             },
             "description" : "common.not-found: The requested address does not exist.",
+            "headers" : {
+              "X-Request-Id" : {
+                "description" : "The number the server gave to this request.",
+                "required" : true,
+                "schema" : {
+                  "type" : "string"
+                }
+              }
+            }
+          },
+          "406" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "The client does not take JSON. common.bad-request: The request cannot be processed as it was sent.",
             "headers" : {
               "X-Request-Id" : {
                 "description" : "The number the server gave to this request.",
@@ -1888,6 +2103,25 @@
               }
             }
           },
+          "406" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "The client does not take JSON. common.bad-request: The request cannot be processed as it was sent.",
+            "headers" : {
+              "X-Request-Id" : {
+                "description" : "The number the server gave to this request.",
+                "required" : true,
+                "schema" : {
+                  "type" : "string"
+                }
+              }
+            }
+          },
           "409" : {
             "content" : {
               "application/problem+json" : {
@@ -2097,6 +2331,196 @@
         "tags" : [ "Learning links" ]
       }
     },
+    "/api/v1/materials" : {
+      "post" : {
+        "description" : "Saves a PDF as a material of the signed-in user. Its name is the name of the file without the path and the ending .pdf, cut to 100 characters. The answer comes before the material is parsed. Only teachers may upload for students, only learners for themselves. The first own material in a language opens an own course.",
+        "operationId" : "upload",
+        "parameters" : [ {
+          "description" : "The anti-forgery token, the value of the XSRF-TOKEN cookie that the server has given.",
+          "in" : "header",
+          "name" : "X-XSRF-TOKEN",
+          "required" : true,
+          "schema" : {
+            "type" : "string"
+          }
+        } ],
+        "requestBody" : {
+          "content" : {
+            "multipart/form-data" : {
+              "schema" : {
+                "$ref" : "#/components/schemas/MaterialUploadRequest"
+              }
+            }
+          },
+          "required" : true
+        },
+        "responses" : {
+          "201" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/MaterialResponse"
+                }
+              }
+            },
+            "description" : "The material is saved and waits for parsing.",
+            "headers" : {
+              "Location" : {
+                "description" : "The address of the new material.",
+                "required" : true,
+                "schema" : {
+                  "format" : "uri-reference",
+                  "type" : "string"
+                },
+                "style" : "simple"
+              },
+              "X-Request-Id" : {
+                "description" : "The number the server gave to this request.",
+                "required" : true,
+                "schema" : {
+                  "type" : "string"
+                }
+              }
+            }
+          },
+          "400" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "common.bad-request: The request cannot be processed as it was sent. material.password-protected: The file opens only with a password or a certificate. material.extraction-not-allowed: The owner of the file does not allow taking its text. material.too-many-pages: The file has more pages than allowed. material.no-text-layer: The file has no text that can be read.",
+            "headers" : {
+              "X-Request-Id" : {
+                "description" : "The number the server gave to this request.",
+                "required" : true,
+                "schema" : {
+                  "type" : "string"
+                }
+              }
+            }
+          },
+          "401" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "auth.unauthenticated: Sign in to continue.",
+            "headers" : {
+              "X-Request-Id" : {
+                "description" : "The number the server gave to this request.",
+                "required" : true,
+                "schema" : {
+                  "type" : "string"
+                }
+              }
+            }
+          },
+          "403" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "auth.forbidden: This action is not allowed for the account. auth.csrf: The request has no valid anti-forgery token.",
+            "headers" : {
+              "X-Request-Id" : {
+                "description" : "The number the server gave to this request.",
+                "required" : true,
+                "schema" : {
+                  "type" : "string"
+                }
+              }
+            }
+          },
+          "406" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "The client does not take JSON. common.bad-request: The request cannot be processed as it was sent.",
+            "headers" : {
+              "X-Request-Id" : {
+                "description" : "The number the server gave to this request.",
+                "required" : true,
+                "schema" : {
+                  "type" : "string"
+                }
+              }
+            }
+          },
+          "413" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "material.file-too-large: The file, or the form it is sent in, is larger than allowed.",
+            "headers" : {
+              "X-Request-Id" : {
+                "description" : "The number the server gave to this request.",
+                "required" : true,
+                "schema" : {
+                  "type" : "string"
+                }
+              }
+            }
+          },
+          "415" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "common.unsupported-media-type: The type of the sent data is not supported. material.unreadable-file: The file is not a PDF, is damaged or is too complex to read.",
+            "headers" : {
+              "X-Request-Id" : {
+                "description" : "The number the server gave to this request.",
+                "required" : true,
+                "schema" : {
+                  "type" : "string"
+                }
+              }
+            }
+          },
+          "default" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "Any error, with the same body for every status.",
+            "headers" : {
+              "X-Request-Id" : {
+                "description" : "The number the server gave to this request.",
+                "required" : true,
+                "schema" : {
+                  "type" : "string"
+                }
+              }
+            }
+          }
+        },
+        "summary" : "Upload a material",
+        "tags" : [ "Materials" ]
+      }
+    },
     "/api/v1/memberships" : {
       "post" : {
         "description" : "Joins the group of the invitation and makes the user a learner. A user who comes back to the teacher goes on with the same learning link. This session gets the role at once, and the other sessions at their next request. A name sent in the form is saved to the account.",
@@ -2206,6 +2630,25 @@
               }
             },
             "description" : "auth.forbidden: This action is not allowed for the account. auth.csrf: The request has no valid anti-forgery token.",
+            "headers" : {
+              "X-Request-Id" : {
+                "description" : "The number the server gave to this request.",
+                "required" : true,
+                "schema" : {
+                  "type" : "string"
+                }
+              }
+            }
+          },
+          "406" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "The client does not take JSON. common.bad-request: The request cannot be processed as it was sent.",
             "headers" : {
               "X-Request-Id" : {
                 "description" : "The number the server gave to this request.",
@@ -2803,6 +3246,181 @@
         },
         "summary" : "Sign out",
         "tags" : [ "Sessions" ]
+      }
+    },
+    "/api/v1/study-languages" : {
+      "get" : {
+        "description" : "Returns the languages a material may be uploaded in.",
+        "operationId" : "studyLanguages",
+        "responses" : {
+          "200" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "items" : {
+                    "$ref" : "#/components/schemas/LanguageResponse"
+                  },
+                  "type" : "array"
+                }
+              }
+            },
+            "description" : "The list of languages, sorted by name.",
+            "headers" : {
+              "X-Request-Id" : {
+                "description" : "The number the server gave to this request.",
+                "required" : true,
+                "schema" : {
+                  "type" : "string"
+                }
+              }
+            }
+          },
+          "401" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "auth.unauthenticated: Sign in to continue.",
+            "headers" : {
+              "X-Request-Id" : {
+                "description" : "The number the server gave to this request.",
+                "required" : true,
+                "schema" : {
+                  "type" : "string"
+                }
+              }
+            }
+          },
+          "403" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "auth.forbidden: This action is not allowed for the account.",
+            "headers" : {
+              "X-Request-Id" : {
+                "description" : "The number the server gave to this request.",
+                "required" : true,
+                "schema" : {
+                  "type" : "string"
+                }
+              }
+            }
+          },
+          "default" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "Any error, with the same body for every status.",
+            "headers" : {
+              "X-Request-Id" : {
+                "description" : "The number the server gave to this request.",
+                "required" : true,
+                "schema" : {
+                  "type" : "string"
+                }
+              }
+            }
+          }
+        },
+        "summary" : "List the languages of materials",
+        "tags" : [ "Languages" ]
+      }
+    },
+    "/api/v1/upload-limits" : {
+      "get" : {
+        "description" : "Returns how large the file of a material may be and how many pages it may have.",
+        "operationId" : "uploadLimits",
+        "responses" : {
+          "200" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/UploadLimitsResponse"
+                }
+              }
+            },
+            "description" : "The size of a file and the number of its pages.",
+            "headers" : {
+              "X-Request-Id" : {
+                "description" : "The number the server gave to this request.",
+                "required" : true,
+                "schema" : {
+                  "type" : "string"
+                }
+              }
+            }
+          },
+          "401" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "auth.unauthenticated: Sign in to continue.",
+            "headers" : {
+              "X-Request-Id" : {
+                "description" : "The number the server gave to this request.",
+                "required" : true,
+                "schema" : {
+                  "type" : "string"
+                }
+              }
+            }
+          },
+          "403" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "auth.forbidden: This action is not allowed for the account.",
+            "headers" : {
+              "X-Request-Id" : {
+                "description" : "The number the server gave to this request.",
+                "required" : true,
+                "schema" : {
+                  "type" : "string"
+                }
+              }
+            }
+          },
+          "default" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "Any error, with the same body for every status.",
+            "headers" : {
+              "X-Request-Id" : {
+                "description" : "The number the server gave to this request.",
+                "required" : true,
+                "schema" : {
+                  "type" : "string"
+                }
+              }
+            }
+          }
+        },
+        "summary" : "Show the limits of an upload",
+        "tags" : [ "Materials" ]
       }
     },
     "/api/v1/users" : {
