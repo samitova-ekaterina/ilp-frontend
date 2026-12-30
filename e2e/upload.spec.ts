@@ -175,6 +175,66 @@ test('the address of the upload opens the same page whatever its letters and its
   await expect(page.getByRole('button', { name: 'Choose a file' })).toBeVisible();
 });
 
+// What a user meets at the middle of each place of the menu: the menu itself, or something drawn over it.
+async function coveredPlacesOfTheMenu(page: Page): Promise<string[]> {
+  return page
+    .getByRole('navigation', { name: 'Sections' })
+    .getByRole('link')
+    .evaluateAll((links) =>
+      links
+        .filter((link) => {
+          const { left, top, width, height } = link.getBoundingClientRect();
+          const met = document.elementFromPoint(left + width / 2, top + height / 2);
+          return !link.contains(met);
+        })
+        .map((link) => link.textContent ?? ''),
+    );
+}
+
+// A phone on its side and a small window: the form is higher than the screen and goes under the menu.
+for (const [width, height] of [
+  [667, 375],
+  [360, 420],
+]) {
+  test(`the form goes under the menu of the sections on a screen ${width} by ${height}`, async ({
+    page,
+  }) => {
+    await page.setViewportSize({ width, height });
+    await openTheUpload(page);
+    await choose(page, 'Choose a file', PDF);
+
+    for (let top = 0; top <= 400; top += 20) {
+      await page.evaluate((top) => window.scrollTo(0, top), top);
+      expect(await coveredPlacesOfTheMenu(page), `scrolled by ${top}`).toEqual([]);
+    }
+  });
+}
+
+test('the open hint is drawn over the menu on a very low screen', async ({ page }) => {
+  await page.setViewportSize({ width: 360, height: 420 });
+  await openTheUpload(page);
+  await page.getByRole('button', { name: 'About the file' }).click();
+  const hint = page.getByText('PDF with selectable text, up to 30 pages and 50 MB');
+  const menu = page.getByRole('navigation', { name: 'Sections' });
+  await expect(hint).toBeVisible();
+
+  // The window becomes as low as brings the menu under the middle of the hint.
+  const { y, height } = (await hint.boundingBox())!;
+  const high = (await menu.boundingBox())!.height;
+  await page.setViewportSize({ width: 360, height: Math.round(y + height / 2 + high) });
+
+  const met = await hint.evaluate((words) => {
+    const box = words.getBoundingClientRect();
+    const nav = document.querySelector('nav')!.getBoundingClientRect();
+    const [x, y] = [box.left + box.width / 2, box.bottom - 4];
+    return {
+      overlap: nav.top < y && box.bottom > nav.top,
+      hint: words.contains(document.elementFromPoint(x, y)),
+    };
+  });
+  expect(met).toEqual({ overlap: true, hint: true });
+});
+
 test('a file and a level stay chosen in a busy browser', async ({ page }) => {
   await inABusyBrowser(page);
   await openTheUpload(page);

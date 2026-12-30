@@ -6,7 +6,7 @@
 /* The space above the cloud belongs to it: the pointer crosses it to the cloud and the cloud stays. */
 .cloud {
   position: absolute;
-  z-index: 1;
+  z-index: 2;
   inset-block-start: 100%;
   inset-inline-end: 0;
   padding-block-start: var(--space-4);
