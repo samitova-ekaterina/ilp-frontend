@@ -1,5 +1,6 @@
 import type { Page } from '@playwright/test';
 import { expect, GUEST, test } from './app.ts';
+import { heldBack } from './twoUsers.ts';
 
 // On a computer the design puts a message 20 px from the top, at the padding of the page from the edge of the content, 480 px wide.
 const MESSAGE_TOP = 20;
@@ -7,6 +8,8 @@ const PAGE_PADDING = 40;
 const MESSAGE_WIDTH = 480;
 // The column of a guest on a computer is 400 px wide, as on the frame SignInDesktop.
 const COLUMN_WIDTH = 400;
+// The words of a wait change after ten seconds, so a bar of waiting is known by either of them.
+const WAITING = /^(Loading…|The app is starting\. This takes a few minutes\.)$/;
 
 async function placesOnThePage(page: Page) {
   await page.goto('/lessons');
@@ -77,6 +80,42 @@ test('writes the text in the font of the design, which the site gives itself', a
     everyLetter: true,
   }));
   expect(written).toEqual([...right, ...right]);
+});
+
+test.describe('a guest while the server wakes up', () => {
+  test.use({ user: GUEST });
+
+  test('sees one bar of waiting, and the page does not move when two languages come', async ({
+    page,
+  }) => {
+    const user = heldBack();
+    const languages = heldBack();
+    await page.route('**/api/v1/users/me', async (route) => {
+      await user.done;
+      return route.fallback();
+    });
+    await page.route('**/api/v1/languages', async (route) => {
+      await languages.done;
+      return route.fallback();
+    });
+    await page.goto('/sign-in');
+    // The start page, shown before the frame, has one bar at any time: the bars are counted once the frame stands.
+    const inTheFrame = page.getByRole('main').getByRole('status').filter({ hasText: WAITING });
+    await expect(inTheFrame).toBeVisible();
+
+    // A bar whose words are only for a screen reader is counted too.
+    await expect(page.getByRole('status').filter({ hasText: WAITING })).toHaveCount(1);
+
+    user.letGo();
+    const heading = page.getByRole('heading', { level: 1, name: 'Sign in' });
+    await expect(heading).toBeVisible();
+    // The font of the design changes the size of the heading when it comes.
+    await page.evaluate(() => document.fonts.ready);
+    const before = await heading.boundingBox();
+    languages.letGo();
+    await expect(page.getByRole('button', { name: 'Русский' })).toBeVisible();
+    expect(await heading.boundingBox()).toEqual(before);
+  });
 });
 
 test.describe('a window 767 px wide, one pixel narrower than the boundary', () => {

@@ -5,7 +5,6 @@ import { chooseLanguage, languageOfTheTexts } from '../i18n/i18n';
 import { useOnItsWay } from '../services/actions';
 import { useLanguages } from '../services/languages';
 import styles from './LanguageSwitcher.module.css';
-import { LoadingPlaceholder } from './LoadingPlaceholder';
 import { TextButton } from './TextButton';
 
 function ownName(language: Language): string {
@@ -21,10 +20,8 @@ export function LanguageSwitcher() {
   // The account is being created in the language of the screen: another one chosen now would not reach it.
   const closed = useOnItsWay('registration');
 
-  if (languages.isPending) {
-    return <LoadingPlaceholder shape="control" />;
-  }
-  if (languages.isError || languages.data.length < 2) {
+  // Until the list comes the place stays empty: the page tells of the wait itself, with one bar.
+  if (languages.isPending || languages.isError || languages.data.length < 2) {
     return null;
   }
   const shown = languageOfTheTexts();
