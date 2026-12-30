@@ -1,4 +1,4 @@
-import { type ReactNode, useEffect, useId, useLayoutEffect, useRef, useState } from 'react';
+import { type ReactNode, useId, useLayoutEffect, useRef, useState } from 'react';
 import styles from './Tooltip.module.css';
 
 // The design keeps a cloud at least this far from the edges of the screen, as --space-16.
@@ -91,7 +91,8 @@ export function Tooltip({
   const [pressed, setPressed] = useState(false);
   const open = opensWhen === 'pressed' ? pressed : (pointerOver || keyboardFocus) && !dismissed;
 
-  useEffect(() => {
+  // Before the cloud is seen: a key or a press at the very moment it shows must not be lost.
+  useLayoutEffect(() => {
     if (!open) {
       return;
     }

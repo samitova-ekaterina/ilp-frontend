@@ -486,6 +486,35 @@ for (const [where, sample, atLeast] of [
   });
 }
 
+// The key comes with the very change that shows the cloud, sooner than any user or test could press it.
+for (const [how, name, open] of [
+  ['under the pointer', 'Sort by the level of the material at the top right', 'hover'],
+  ['opened by a press', 'A hint at the top right', 'click'],
+] as const) {
+  test(`Esc hides a cloud ${how} also at the moment it shows`, async ({ page }) => {
+    await openTheShowcase(page, 'clouds-at-the-edges');
+    const button = page.getByRole('button', { name });
+    const cloud = button.locator('xpath=..').locator('[role="tooltip"]');
+    await cloud.evaluate((shown) => {
+      const pressed = new MutationObserver(() => {
+        if (!shown.hasAttribute('hidden')) {
+          pressed.disconnect();
+          shown.setAttribute('data-seen', '');
+          document.body.dispatchEvent(
+            new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }),
+          );
+        }
+      });
+      pressed.observe(shown, { attributes: true, attributeFilter: ['hidden'] });
+    });
+
+    await button[open]();
+
+    await expect(cloud).toHaveAttribute('data-seen');
+    await expect(cloud).toBeHidden();
+  });
+}
+
 test('a hint opened by a press waits unseen while its button is out of the block and shows again', async ({
   page,
 }) => {
