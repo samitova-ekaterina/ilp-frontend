@@ -1,6 +1,7 @@
 import { defineConfig } from '@playwright/test';
 
 const PORT = 4173;
+const SHOWCASE_HOST = '127.0.0.1';
 const SHOWCASE_PORT = 4174;
 const PHONE = { width: 360, height: 740 };
 const COMPUTER = { width: 1280, height: 800 };
@@ -51,8 +52,9 @@ export default defineConfig({
     },
     {
       // The showcase of the common components exists for the tests only and is not a part of the build.
-      command: 'npm run showcase',
-      url: `http://localhost:${SHOWCASE_PORT}`,
+      // One exact address: the name localhost has two on Windows, the server answers at one, and a browser under load tries the other.
+      command: `npm run showcase -- --host ${SHOWCASE_HOST}`,
+      url: `http://${SHOWCASE_HOST}:${SHOWCASE_PORT}`,
       reuseExistingServer: false,
     },
   ],

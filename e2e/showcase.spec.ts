@@ -5,7 +5,7 @@ import { expect, test } from './app.ts';
 import { problemsOn } from './axe.ts';
 import { SHOWCASE_MARK } from './showcase/mark.ts';
 
-const SHOWCASE = 'http://localhost:4174/';
+const SHOWCASE = 'http://127.0.0.1:4174/';
 // The design gives a user 48 by 48 to press and 8 between separate places, more than WCAG 2.2 asks at level AA.
 const PLACE_TO_PRESS = 48;
 const GAP_BETWEEN = 8;
