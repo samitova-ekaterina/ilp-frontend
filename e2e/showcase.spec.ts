@@ -457,33 +457,34 @@ for (const [where, sample, atLeast] of [
   ['in a block that scrolls', 'cloud-in-a-block', 2],
   ['at the edges of the screen', 'clouds-at-the-edges', 8],
 ] as const) {
-  test(`every cloud ${where} is seen whole or hidden together with its element`, async ({
-    page,
-  }) => {
-    await openTheShowcase(page, sample);
-    const owners = page.locator(':has(> [role="tooltip"])');
-    const count = await owners.count();
-    expect(count).toBeGreaterThanOrEqual(atLeast);
+  // The element stands at the top of its block or at the bottom: a test for each, so that none comes near the limit of time.
+  for (const block of ['start', 'end'] as const) {
+    test(`every cloud ${where} is seen whole or hidden together with its element, at the ${block}`, async ({
+      page,
+    }) => {
+      await openTheShowcase(page, sample);
+      const owners = page.locator(':has(> [role="tooltip"])');
+      const count = await owners.count();
+      expect(count).toBeGreaterThanOrEqual(atLeast);
 
-    for (let index = 0; index < count; index += 1) {
-      const element = owners.nth(index).locator('button');
-      const cloud = owners.nth(index).locator('[role="tooltip"] > span');
-      const name = (await element.getAttribute('aria-label')) ?? '';
-      const opensByAPress = (await element.getAttribute('aria-expanded')) !== null;
-      for (const block of ['start', 'end'] as const) {
+      for (let index = 0; index < count; index += 1) {
+        const element = owners.nth(index).locator('button');
+        const cloud = owners.nth(index).locator('[role="tooltip"] > span');
+        const name = (await element.getAttribute('aria-label')) ?? '';
+        const opensByAPress = (await element.getAttribute('aria-expanded')) !== null;
         await element.evaluate((shown, block) => shown.scrollIntoView({ block }), block);
         if (opensByAPress) {
           await element.click();
         } else {
           await element.hover();
         }
-        await expect(cloud, `${name}, ${block}`).toBeInViewport({ ratio: 1 });
+        await expect(cloud, name).toBeInViewport({ ratio: 1 });
         await page.keyboard.press('Escape');
         await expect(cloud, `${name} after Esc`).toBeHidden();
         await page.mouse.move(0, 0);
       }
-    }
-  });
+    });
+  }
 }
 
 // The key comes with the very change that shows the cloud, sooner than any user or test could press it.
