@@ -1,0 +1,27 @@
+.field {
+  display: grid;
+  gap: var(--space-6);
+}
+
+.row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-8);
+  min-height: var(--control-height);
+}
+
+/* A name of a file may be long and have no place to break. */
+.name {
+  min-width: 0;
+  margin: 0;
+  font-size: var(--font-size-card-title);
+  font-weight: var(--font-weight-semibold);
+  line-height: var(--line-height-title);
+  overflow-wrap: anywhere;
+}
+
+/* 8 px stand between two places to press, the ? above and this button. */
+.another {
+  margin-block-start: var(--space-2);
+}

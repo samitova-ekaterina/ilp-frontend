@@ -172,7 +172,7 @@ export const PAGES = [
   { path: '/students/7/proposals/3', heading: 'Adaptation proposal with rationale' },
   { path: '/students/7/homework/new', heading: 'Homework assignment' },
   { path: '/library', heading: 'Library' },
-  { path: '/library/upload', heading: 'Material upload' },
+  { path: '/library/upload', heading: 'Upload material' },
   { path: '/library/materials/2/split', heading: 'Document split' },
   { path: '/library/materials/2/report', heading: 'Parsing report' },
   { path: '/library/materials/2/flagged', heading: 'Confirmation of flagged items' },
