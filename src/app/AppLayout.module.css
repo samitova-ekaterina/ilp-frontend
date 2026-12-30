@@ -48,6 +48,8 @@
 .language {
   display: flex;
   justify-content: flex-end;
+  /* The empty place is as high as the button: the page does not move when the languages come. */
+  min-height: calc(var(--space-8) + var(--control-height));
   padding: var(--space-8) var(--page-padding-inline) 0;
 }
 
@@ -77,6 +79,7 @@
     position: absolute;
     inset-block-start: var(--page-padding-block);
     inset-inline-end: var(--page-padding-inline);
+    min-height: 0;
     padding: 0;
   }
 
