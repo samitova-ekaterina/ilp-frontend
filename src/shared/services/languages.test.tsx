@@ -3,7 +3,7 @@ import { http, HttpResponse } from 'msw';
 import { expect, it } from 'vitest';
 import { LANGUAGES_PATH, problem, server } from '../testing/server';
 import { newRequests, withRequests } from '../testing/render';
-import { useLanguages } from './languages';
+import { languageName, useLanguages } from './languages';
 
 function renderLanguages() {
   return renderHook(() => useLanguages(), { wrapper: ({ children }) => withRequests(children) });
@@ -60,3 +60,13 @@ it.each([
     });
   },
 );
+
+it.each([
+  ['en', 'English', 'en', 'English'],
+  ['en', 'English', 'ru', 'Английский'],
+  ['lt', 'Lithuanian', 'ru', 'Литовский'],
+  // A code the browser has no name for: better the name of the server than the bare code.
+  ['qaa', 'A language of the server', 'ru', 'A language of the server'],
+])('names the language %s (%s) on a screen in "%s" as %s', (code, name, screen, shown) => {
+  expect(languageName({ code, name }, screen)).toBe(shown);
+});

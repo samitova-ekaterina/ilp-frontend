@@ -64,6 +64,11 @@
     "user": {
       "email-already-confirmed": "Your e-mail is already confirmed.",
       "email-taken": "An account with this e-mail already exists."
+    },
+    "material": {
+      "file-too-large": "The file is larger than {{size}} MB. Split it and upload the parts.",
+      "file-too-large_no-limit": "The file is too large. Split it and upload the parts.",
+      "unreadable-file": "The file is not a PDF or is damaged. Upload another PDF file."
     }
   },
   "busy": {

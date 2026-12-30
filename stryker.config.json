@@ -40,7 +40,11 @@
     "src/shared/services/thePage.ts",
     "src/app/openedRoute.ts",
     "src/app/queryClient.ts",
-    "src/shared/services/emailAddress.ts"
+    "src/shared/services/emailAddress.ts",
+    "src/features/library/services/uploadLimits.ts",
+    "src/features/library/services/cefrLevels.ts",
+    "src/features/library/services/studyLanguages.ts",
+    "src/features/library/services/fileCheck.ts"
   ],
   "coverageAnalysis": "perTest",
   "reporters": ["clear-text", "progress", "html", "json"],
