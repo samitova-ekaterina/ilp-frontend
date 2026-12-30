@@ -16,6 +16,12 @@ const DOCUMENT = {
 // As long as a file system lets a name be, with no place to break.
 const LONG_NAME = `${'worksheet_'.repeat(20)}.pdf`;
 
+// Playwright catches the window of files only while somebody listens, and does not wait until the browser begins to:
+// a quick press could come before that.
+test.beforeEach(({ page }) => {
+  page.on('filechooser', () => undefined);
+});
+
 async function openTheUpload(page: Page) {
   await page.goto(UPLOAD);
   await expect(page.getByRole('combobox', { name: 'Material level' })).toBeVisible();
