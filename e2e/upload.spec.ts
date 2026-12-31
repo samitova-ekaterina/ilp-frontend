@@ -516,7 +516,7 @@ test('the session ends with the answer: the sign-in leads back to the upload', a
   const sent = await takeTheUploads(page);
   await page.route('**/api/v1/sessions', async (route) => {
     await page.route('**/api/v1/users/me', (me) => me.fulfill({ json: teacherAndLearner }));
-    await route.fulfill({ status: 204 });
+    await route.fulfill({ status: 201 });
   });
   await page.getByLabel('E-mail').fill('both@example.com');
   await page.getByLabel('Password', { exact: true }).fill('a long secret password');

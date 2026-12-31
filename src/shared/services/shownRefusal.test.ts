@@ -104,6 +104,21 @@ it('keeps a pause for the form of the same action opened again, until its end', 
   expect(again.result.current.waiting).toBe(false);
 });
 
+it('counts a pause on for the form opened again, and not anew', () => {
+  const first = renderHook(() => useShownRefusal('sign-in'));
+  act(() => first.result.current.show({ code: 'auth.too-many-attempts', waitSeconds: 4 }));
+  first.unmount();
+  vi.advanceTimersByTime(2000);
+
+  const again = renderHook(() => useShownRefusal('sign-in'));
+
+  expect(again.result.current.refusal?.waitSeconds).toBe(2);
+  act(() => vi.advanceTimersByTime(1000));
+  expect(again.result.current.waiting).toBe(true);
+  act(() => vi.advanceTimersByTime(1000));
+  expect(again.result.current.waiting).toBe(false);
+});
+
 it('holds no other action and no other user with a pause', () => {
   const { result } = renderHook(() => useShownRefusal('sign-in'));
   act(() => result.current.show({ code: 'auth.too-many-attempts', waitSeconds: 60 }));

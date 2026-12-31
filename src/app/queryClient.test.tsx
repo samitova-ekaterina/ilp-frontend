@@ -797,6 +797,22 @@ describe('a refusal of a form', () => {
     form.unmount();
     rememberTheAddresses(null, null);
   });
+  it('of a server that asks for no pause stays when the user stays: the form does not show it', async () => {
+    rememberTheAddresses('/profile/name', '/profile/name');
+    const held = theAnswerIsHeldBack(() =>
+      HttpResponse.json(problem(500, 'common.internal'), { status: 500 }),
+    );
+    const form = await asked(held);
+    rememberTheAddresses('/today', '/today');
+    await answered(held);
+
+    rememberTheAddresses('/profile/name', '/profile/name');
+    letTheOpenFormsTell();
+
+    expect(said()).toEqual([`Name: ${i18n.t('errors.server')}`]);
+    form.unmount();
+    rememberTheAddresses(null, null);
+  });
 
   it('goes when the action is asked for once more', async () => {
     const held = theAnswerIsHeldBack(refusedField);

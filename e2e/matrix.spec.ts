@@ -46,7 +46,8 @@ type Row = {
   // The message at the top of the screen in Russian, or nothing for a result shown by the page itself.
   saidInRussian: string | null;
   refusal: Answer;
-  refused: (page: Page) => Locator;
+  // What is said of the refusal: the form shows the reason alone, and a message puts the name of the form before it.
+  refused: { form?: string; reason: string };
   // The place of the action counts a pause of the server itself: its button is the one of a form, or closes for it.
   countsThePause?: (page: Page) => Promise<unknown>;
   // The result waits on the page of its own letter; any other is told wherever the user is by then.
@@ -96,6 +97,12 @@ async function closeTheWindow(page: Page): Promise<void> {
   }
 }
 
+// As a message says it, wherever the user is by then.
+const toldRefusal =
+  ({ refused: { form, reason } }: Row) =>
+  (page: Page) =>
+    text(form === undefined ? reason : `${form}: ${reason}`)(page);
+
 // A row of the profile with a screen of its own.
 const ofTheProfile = (row: RegExp) => ({
   user: unconfirmed,
@@ -118,7 +125,7 @@ const onTheProfile = {
   notSentYet: 'goes' as const,
   doneInAnotherTab: 'not sent' as const,
   refusal: NOT_DONE,
-  refused: text('It did not work.'),
+  refused: { reason: 'It did not work.' },
 };
 
 const consent = {
@@ -175,7 +182,7 @@ const ROWS: Record<OnceAtATime | LetterAction, Row | Record<string, Row>> = {
     done: text('Name saved.'),
     saidInRussian: 'Имя сохранено.',
     refusal: refusedField('displayName', 'size'),
-    refused: text('Name: At most 100 characters.'),
+    refused: { form: 'Name', reason: 'At most 100 characters.' },
     seenInAnotherTab: text('Nina'),
   },
   'time-zone': {
@@ -189,7 +196,7 @@ const ROWS: Record<OnceAtATime | LetterAction, Row | Record<string, Row>> = {
     done: text('Time zone saved.'),
     saidInRussian: 'Часовой пояс сохранён.',
     refusal: refusedField('timeZone', 'unknown'),
-    refused: text('Time zone: Check this field.'),
+    refused: { form: 'Time zone', reason: 'Check this field.' },
     seenInAnotherTab: text('Europe/Paris'),
   },
   language: {
@@ -204,7 +211,7 @@ const ROWS: Record<OnceAtATime | LetterAction, Row | Record<string, Row>> = {
     // It is the change of the language itself.
     saidInRussian: null,
     refusal: refusedField('interfaceLanguage', 'unknown'),
-    refused: text('Language: Check this field.'),
+    refused: { form: 'Language', reason: 'Check this field.' },
     seenInAnotherTab: heading('Профиль'),
   },
   email: {
@@ -221,7 +228,7 @@ const ROWS: Record<OnceAtATime | LetterAction, Row | Record<string, Row>> = {
     done: text('E-mail changed.'),
     saidInRussian: 'Почта изменена. Подтвердите её по ссылке из нового письма.',
     refusal: refusedField('currentPassword', 'incorrect'),
-    refused: text('E-mail: Current password is incorrect.'),
+    refused: { form: 'E-mail', reason: 'Current password is incorrect.' },
     seenInAnotherTab: text('new@example.com'),
   },
   password: {
@@ -239,7 +246,7 @@ const ROWS: Record<OnceAtATime | LetterAction, Row | Record<string, Row>> = {
     done: text('Password changed. Other devices are signed out.'),
     saidInRussian: 'Пароль изменён. На других устройствах выполнен выход.',
     refusal: refusedField('currentPassword', 'incorrect'),
-    refused: text('Change password: Current password is incorrect.'),
+    refused: { form: 'Change password', reason: 'Current password is incorrect.' },
   },
   'statistics-consent': {
     'by the switch of the profile': {
@@ -316,13 +323,15 @@ const ROWS: Record<OnceAtATime | LetterAction, Row | Record<string, Row>> = {
     button: submit,
     leave: inTheMenu('Create account'),
     comeBack: inTheMenu('Sign in'),
+    // Answered with no body: the session is in the cookie.
+    accepted: { status: 201 },
     apply: () => learner,
     notSentYet: 'taken back',
     doneInAnotherTab: 'no data',
     done: heading('Today'),
     saidInRussian: null,
     refusal: { status: 401, json: problem('auth.invalid-credentials') },
-    refused: text('Sign in: Incorrect e-mail or password.'),
+    refused: { form: 'Sign in', reason: 'Incorrect e-mail or password.' },
     readsTheProfile: true,
     ofAnyUser: true,
   },
@@ -345,13 +354,15 @@ const ROWS: Record<OnceAtATime | LetterAction, Row | Record<string, Row>> = {
     button: submit,
     leave: inTheMenu('Sign in'),
     comeBack: inTheMenu('Create account'),
+    // Answered with no body: the session is in the cookie.
+    accepted: { status: 201 },
     apply: () => learner,
     notSentYet: 'taken back',
     doneInAnotherTab: 'no data',
     done: heading('Today'),
     saidInRussian: null,
     refusal: { status: 409, json: problem('user.email-taken') },
-    refused: text('Create account: An account with this e-mail already exists.'),
+    refused: { form: 'Create account', reason: 'An account with this e-mail already exists.' },
     readsTheProfile: true,
     ofAnyUser: true,
   },
@@ -369,7 +380,7 @@ const ROWS: Record<OnceAtATime | LetterAction, Row | Record<string, Row>> = {
     done: text('If an account with this e-mail exists'),
     saidInRussian: 'Если аккаунт с этой почтой есть, письмо со ссылкой уже в пути.',
     refusal: NOT_DONE,
-    refused: text('Forgot password: It did not work.'),
+    refused: { form: 'Forgot password', reason: 'It did not work.' },
   },
   'password-reset': {
     user: GUEST,
@@ -386,7 +397,7 @@ const ROWS: Record<OnceAtATime | LetterAction, Row | Record<string, Row>> = {
     done: text('Password changed. Sign in with the new password.'),
     saidInRussian: null,
     refusal: refusedField('password', 'compromised'),
-    refused: text('Found among leaked passwords'),
+    refused: { reason: 'Found among leaked passwords' },
     toldOnItsPage: true,
     ofAnyUser: true,
   },
@@ -416,9 +427,10 @@ const ROWS: Record<OnceAtATime | LetterAction, Row | Record<string, Row>> = {
     done: text('Material uploaded.'),
     saidInRussian: 'Материал загружен.',
     refusal: { status: 400, json: problem('material.too-many-pages') },
-    refused: text(
-      'Upload material: The file has more than 30 pages. Split it and upload the parts.',
-    ),
+    refused: {
+      form: 'Upload material',
+      reason: 'The file has more than 30 pages. Split it and upload the parts.',
+    },
   },
   'email-confirmation': {
     user: GUEST,
@@ -433,7 +445,7 @@ const ROWS: Record<OnceAtATime | LetterAction, Row | Record<string, Row>> = {
     done: text('Your e-mail is confirmed.'),
     saidInRussian: null,
     refusal: { status: 409, json: problem('auth.link-expired') },
-    refused: text('The link has expired.'),
+    refused: { reason: 'The link has expired.' },
     toldOnItsPage: true,
     readsTheProfile: true,
     ofAnyUser: true,
@@ -469,6 +481,7 @@ class TheServer {
   heldToken: Held | null = null;
   askedForTheHeldToken = 0;
   heldProfile: Held | null = null;
+  askedForTheHeldProfile = 0;
   profileFails = 0;
   // The first request is refused with its token, and the new one comes once it is let go.
   newToken: Held | null = null;
@@ -521,6 +534,7 @@ class TheServer {
       if (fails) {
         this.profileFails -= 1;
       }
+      this.askedForTheHeldProfile += this.heldProfile === null ? 0 : 1;
       await this.heldProfile?.done;
       return route
         .fulfill(
@@ -598,7 +612,7 @@ async function expectPressed(page: Page, row: Row): Promise<void> {
   await expect(row.button!(page)).toBeDisabled();
 }
 
-// A closed button does not tell it yet: the file of a material is looked at before the token is asked for.
+// A closed button tells only that the press was taken: that the token is asked for is told by the request itself.
 async function untilItWaitsForTheToken(server: TheServer): Promise<void> {
   await expect.poll(() => server.askedForTheHeldToken).toBeGreaterThan(0);
 }
@@ -674,7 +688,7 @@ for (const { name, row } of rows) {
         if (own || (row.toldOnItsPage && row.user === GUEST)) {
           await row.comeBack(page);
         }
-        await expect(row[what](page)).toBeVisible();
+        await expect((what === 'done' ? row.done : toldRefusal(row))(page)).toBeVisible();
         expect(server.sent).toBe(1);
       });
     }
@@ -860,24 +874,31 @@ for (const { name, row } of rows) {
           const other = await page.context().newPage();
           await other.goto('/');
           server.user = { ...bob, emailConfirmed: false };
+          // What is shown before the profile is read, and what is told after it.
+          const profile = heldBack();
+          server.heldProfile = profile;
+          server.askedForTheHeldProfile = 0;
           await other.evaluate(() => new BroadcastChannel('ilp.user').postMessage('user-changed'));
-          await expect(page.getByRole('dialog')).toBeHidden();
+          // Only the question "who am I" tells that this tab has heard of the change.
+          await expect.poll(() => server.askedForTheHeldProfile).toBeGreaterThan(0);
+          const nothingOfTheUserBefore = async () => {
+            await expect(page.getByRole('dialog')).toHaveCount(0);
+            await expect(row.done(page)).toHaveCount(0);
+            await expect(page.getByText(row.refused.reason)).toHaveCount(0);
+          };
+          await nothingOfTheUserBefore();
           const answered = page.waitForResponse(row.api);
 
           // The server has carried it out for the user who asked, not for the one signed in now.
           server.apply = undefined;
-          // What is shown before the profile is read, and what is told after it.
-          const profile = heldBack();
-          server.heldProfile = profile;
           server.held.letGo();
           await answered;
           await everythingHasGone(page, /\/users\/me$/);
-          await expect(row.done(page)).toHaveCount(0);
-          profile.letGo();
+          await nothingOfTheUserBefore();
+          await untilUsed(page, '/api/v1/users/me', profile.letGo);
           await everythingHasGone(page);
 
-          await expect(row.done(page)).toHaveCount(0);
-          await expect(row.refused(page)).toHaveCount(0);
+          await nothingOfTheUserBefore();
         });
       }
     }
