@@ -5,6 +5,7 @@ import { useTranslation } from 'react-i18next';
 import { refusalText } from '../services/refusals';
 import { useToasts } from '../services/toasts';
 import styles from './ToastList.module.css';
+import { leadToTheContent } from '../services/lostFocus';
 import { useToastHost } from '../services/toastHost';
 
 type Shown = ReturnType<typeof useToasts.getState>['toasts'];
@@ -16,9 +17,14 @@ function CloseButton({ label, onClose }: { label: string; onClose: () => void })
   useLayoutEffect(() => {
     const own = button.current;
     return () => {
-      if (own !== null && own === document.activeElement) {
-        const window = own.closest('dialog');
-        (window ?? document).querySelector<HTMLElement>(window ? 'button' : 'main')?.focus();
+      const content = document.querySelector('main');
+      const { activeElement: now } = document;
+      const window = own?.closest('dialog');
+      // Pressed with the mouse in Safari, the button has no focus, and the content has it already.
+      if (!window && (now === own || now === content)) {
+        leadToTheContent(content);
+      } else if (window && now === own) {
+        window.querySelector('button')?.focus();
       }
     };
   }, []);

@@ -1,9 +1,10 @@
-import { act, render, screen, within } from '@testing-library/react';
+import { act, fireEvent, render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import i18n from 'i18next';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { DONE_SHOWN_MS, useToasts } from '../services/toasts';
 import { QuestionDialog } from './QuestionDialog';
+import { takeTheLostFocus } from '../services/lostFocus';
 import { useToastHost } from '../services/toastHost';
 import { ToastList } from './ToastList';
 
@@ -180,6 +181,28 @@ it('shows the messages of the window on the page once the window is closed', () 
 });
 
 describe('the focus on the button of a message that goes', () => {
+  it.each([
+    ['its button had it', (close: HTMLElement) => close.focus()],
+    ['the content had it, as after the mouse in Safari', () => screen.getByRole('main').focus()],
+  ])('stays on the content when the page is drawn anew: %s', (_, before) => {
+    useToasts.getState().show('errors.network');
+    render(
+      <>
+        <ToastList />
+        <main tabIndex={-1}>
+          <h1 tabIndex={-1}>Today</h1>
+        </main>
+      </>,
+    );
+    const close = screen.getByRole('button', { name: 'Close the message' });
+    before(close);
+
+    fireEvent.click(close, { detail: 1 });
+    takeTheLostFocus(screen.getByRole('heading'));
+
+    expect(screen.getByRole('main')).toHaveFocus();
+  });
+
   it('goes to the content of the page', () => {
     render(
       <>

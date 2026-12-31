@@ -308,34 +308,38 @@ async function goesForwardTo(page: Page, path: string) {
 
 const yes = (page: Page) => page.getByRole('button', { name: 'Yes, upload' });
 
-test('a user confirms the rights, and the file goes with the form to the library', async ({
-  page,
-}) => {
-  const sent = await takeTheUploads(page);
-  // From the keyboard: a press with the mouse puts the focus in Safari on the content of the page, and it stays there.
-  const withTheKeyboard = (button: Locator) => button.press('Enter');
-  await askAboutTheRights(page, PDF, withTheKeyboard);
-  await expect(page.getByRole('button', { name: 'Cancel' })).toBeFocused();
-  expect(await problemsOn(page)).toEqual([]);
+// Safari gives a pressed button no focus: with the mouse it stands on the content of the page, and not in the window.
+for (const [how, press] of [
+  ['from the keyboard', (button: Locator) => button.press('Enter')],
+  ['with the mouse', (button: Locator) => button.click()],
+] as const) {
+  test(`a user confirms the rights ${how}, and the file goes with the form to the library`, async ({
+    page,
+  }) => {
+    const sent = await takeTheUploads(page);
+    await askAboutTheRights(page, PDF, press);
+    await expect(page.getByRole('button', { name: 'Cancel' })).toBeFocused();
+    expect(await problemsOn(page)).toEqual([]);
 
-  await withTheKeyboard(yes(page));
+    await press(yes(page));
 
-  // The window closes and the next page opens at the same moment: the keyboard goes on from its heading.
-  const library = page.getByRole('heading', { level: 1, name: 'Library' });
-  await expect(library).toBeFocused();
-  await expect(page).toHaveURL(/\/library$/);
-  await expect(page.getByText('Material uploaded.')).toBeVisible();
-  expect(sent).toHaveLength(1);
-  expect(sent[0]).toContain('name="file"; filename="Clothes worksheet.pdf"');
-  for (const [name, value] of [
-    ['level', 'A2'],
-    ['studyLanguage', 'en'],
-    ['audience', 'students'],
-    ['rightsConfirmed', 'true'],
-  ]) {
-    expect(sent[0]).toContain(`name="${name}"\r\n\r\n${value}\r\n`);
-  }
-});
+    // The window closes and the next page opens at the same moment: the user goes on from its heading.
+    const library = page.getByRole('heading', { level: 1, name: 'Library' });
+    await expect(library).toBeFocused();
+    await expect(page).toHaveURL(/\/library$/);
+    await expect(page.getByText('Material uploaded.')).toBeVisible();
+    expect(sent).toHaveLength(1);
+    expect(sent[0]).toContain('name="file"; filename="Clothes worksheet.pdf"');
+    for (const [name, value] of [
+      ['level', 'A2'],
+      ['studyLanguage', 'en'],
+      ['audience', 'students'],
+      ['rightsConfirmed', 'true'],
+    ]) {
+      expect(sent[0]).toContain(`name="${name}"\r\n\r\n${value}\r\n`);
+    }
+  });
+}
 
 test('Cancel and Esc send nothing and give the focus back to the button', async ({ page }) => {
   const sent = await takeTheUploads(page);
