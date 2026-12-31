@@ -405,6 +405,26 @@ it.each([
   expect(screen.getByRole('heading', { level: 1 })).toHaveFocus();
 });
 
+it.each([
+  ['levels', CEFR_LEVELS_PATH],
+  ['study languages', STUDY_LANGUAGES_PATH],
+])(
+  'asks again for a list of %s that has come empty: nothing can be chosen from it',
+  async (_, path) => {
+    server.use(http.get(path, () => HttpResponse.json([])));
+    const user = openTheUpload();
+
+    expect(await screen.findByRole('alert')).toHaveTextContent(
+      'This page failed to openIt did not work.',
+    );
+
+    server.resetHandlers();
+    await user.click(button('Try again'));
+
+    expect(await screen.findByRole('button', { name: 'Choose a file' })).toBeVisible();
+  },
+);
+
 it('asks again for each list that has not come, and says so when the new attempt fails too', async () => {
   silenceTheErrorLog();
   const asked = { levels: 0, languages: 0 };

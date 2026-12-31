@@ -32,7 +32,10 @@ export default function MaterialUploadPage() {
   const studyLanguages = useStudyLanguages();
   // Asked for together with the lists, but not waited for.
   const limits = useUploadLimits();
-  const failed = [levels, studyLanguages].filter((list) => list.isError && !list.data);
+  // An empty list is of no use either: a field nothing can be chosen in closes the form for good.
+  const failed = [levels, studyLanguages].filter(({ isError, data }) =>
+    data ? data.length === 0 : isError,
+  );
   if (failed.length > 0) {
     return (
       <>
