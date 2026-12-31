@@ -13,6 +13,7 @@ import { availableParallelism, tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { after, beforeEach, test } from 'node:test';
 import { fileURLToPath } from 'node:url';
+import { JSDOM } from 'jsdom';
 import { HtmlReporter } from '../node_modules/@stryker-mutator/core/dist/src/reporters/html-reporter.js';
 import {
   ANOTHER_PART,
@@ -90,6 +91,14 @@ function report(files, tests = ONE_TEST, { part, parts } = { part: 1, parts: 1 }
       },
     },
   };
+}
+
+/** Joins the reports as the script does it: each one goes with the name of its file. */
+function joinAll(reports, settings) {
+  return joinReports(
+    reports.map((content, index) => [`part-${index + 1}.json`, content]),
+    settings,
+  );
 }
 
 /** The reports of all the parts of one run, each with its own numbers of the tests. */
@@ -224,7 +233,7 @@ test('the joined report takes every result from the part that has tested the cha
     'b.ts': ['Timeout', 'RuntimeError'],
   };
   for (const tests of [[ONE_TEST], [ONE_TEST, ONE_TEST], Array(5).fill(ONE_TEST)]) {
-    const joined = joinReports(reportsOf(files, ...tests), whole('a.ts', 'b.ts'));
+    const joined = joinAll(reportsOf(files, ...tests), whole('a.ts', 'b.ts'));
     const statuses = Object.entries(joined.files).map(([name, { mutants }]) => [
       name,
       mutants.map(({ status }) => status),
@@ -239,7 +248,7 @@ test('the joined report takes every result from the part that has tested the cha
 test('a file and a change keep all that Stryker wrote about them', () => {
   const parts = twoOf({ 'a.ts': ['Killed'], 'b.ts': ['Survived'] });
   Object.assign(parts[1].files['b.ts'].mutants[0], { static: true, duration: 12 });
-  const joined = joinReports(parts, whole('a.ts', 'b.ts'));
+  const joined = joinAll(parts, whole('a.ts', 'b.ts'));
   assert.equal(joined.files['b.ts'].source, 'b.ts');
   assert.deepEqual(joined.files['b.ts'].mutants, [
     {
@@ -257,7 +266,7 @@ test('a file and a change keep all that Stryker wrote about them', () => {
 });
 
 test('a test of two parts is one test of the whole, whatever its number in each part is', () => {
-  const joined = joinReports(
+  const joined = joinAll(
     reportsOf(
       { 'a.ts': ['Killed'], 'b.ts': ['Killed'] },
       [
@@ -294,7 +303,7 @@ test('tests that differ in the name, in its capital letters, in the line or only
     ['0', 'sends GET', 6],
     ['1', 'sends get', 5],
   ];
-  const joined = joinReports(
+  const joined = joinAll(
     reportsOf({ 'a.ts': ['Killed'], 'b.ts': ['Killed'] }, rows, some),
     whole('a.ts', 'b.ts'),
   );
@@ -309,7 +318,7 @@ test('tests that differ in the name, in its capital letters, in the line or only
 test('tests of two files with the same name and line stay apart', () => {
   const parts = twoOf({ 'a.ts': ['Killed'], 'b.ts': ['Killed'] });
   parts[1].testFiles = { 'b.test.ts': parts[1].testFiles['a.test.ts'] };
-  const joined = joinReports(parts, whole('a.ts', 'b.ts'));
+  const joined = joinAll(parts, whole('a.ts', 'b.ts'));
   assert.equal(joined.testFiles['a.test.ts'].tests[0].id, '0');
   assert.equal(joined.testFiles['b.test.ts'].tests[0].id, '1');
   assert.deepEqual(joined.files['b.ts'].mutants[0].killedBy, ['1']);
@@ -318,31 +327,46 @@ test('tests of two files with the same name and line stay apart', () => {
 test('a test outside the list, renamed by the change itself, keeps its name', () => {
   const part = report({ 'a.ts': ['Killed'] });
   part.files['a.ts'].mutants[0].killedBy = ['a.test.ts#limit 0'];
-  const { mutants } = joinReports([part], whole('a.ts')).files['a.ts'];
+  const { mutants } = joinAll([part], whole('a.ts')).files['a.ts'];
   assert.deepEqual(mutants[0].killedBy, ['a.test.ts#limit 0']);
+});
+
+test('a number of a test that the list of its part does not have fails the join: in the whole it would name another test', () => {
+  for (const key of ['coveredBy', 'killedBy']) {
+    for (const list of [{ 'a.test.ts': { source: 'the tests', tests: [] } }, undefined]) {
+      const parts = twoOf({ 'a.ts': ['Killed', 'Killed'] });
+      parts[1].testFiles = list;
+      const other = { coveredBy: 'killedBy', killedBy: 'coveredBy' }[key];
+      delete parts[1].files['a.ts'].mutants[1][other];
+      assert.throws(
+        () => joinAll(parts, whole('a.ts')),
+        /A change of the report part-2\.json names the test 0, and its list/,
+      );
+    }
+  }
 });
 
 test('a mutant that no test covers stays without tests', () => {
   const part = report({ 'a.ts': ['NoCoverage'] });
   part.files['a.ts'].mutants = [{ id: '0', status: 'NoCoverage' }];
-  const { mutants } = joinReports([part], whole('a.ts')).files['a.ts'];
+  const { mutants } = joinAll([part], whole('a.ts')).files['a.ts'];
   assert.deepEqual(mutants, [{ id: '0', status: 'NoCoverage' }]);
 });
 
 test('a file that is missing or not in the settings fails the join by its name', () => {
   const parts = twoOf({ 'a.ts': ['Killed', 'Killed'] });
   assert.throws(
-    () => joinReports(parts, whole('a.ts', 'b.ts')),
+    () => joinAll(parts, whole('a.ts', 'b.ts')),
     /nothing to change: b\.ts; not expected: none/,
   );
-  assert.throws(() => joinReports(parts, whole()), /nothing to change: none; not expected: a\.ts/);
-  assert.throws(() => joinReports([], whole('a.ts')), /nothing to change: a\.ts/);
+  assert.throws(() => joinAll(parts, whole()), /nothing to change: none; not expected: a\.ts/);
+  assert.throws(() => joinAll([], whole('a.ts')), /nothing to change: a\.ts/);
 });
 
 test('a change that no part or more than one has tested fails the join and is named', () => {
   const files = { 'a.ts': ['Killed', 'Killed', 'Killed'], 'b.ts': ['Killed', 'Survived'] };
   const parts = () => reportsOf(files, ONE_TEST, ONE_TEST, ONE_TEST);
-  const join = (reports) => () => joinReports(reports, whole('a.ts', 'b.ts'));
+  const join = (reports) => () => joinAll(reports, whole('a.ts', 'b.ts'));
   assert.doesNotThrow(join(parts()));
   const [first, , third] = parts();
   assert.throws(
@@ -372,24 +396,57 @@ test('the parts must name the same changes: another number, place or text of one
     for (const index of [0, 1]) {
       const parts = twoOf({ 'a.ts': ['Killed', 'Killed'] });
       spoil(parts[index].files['a.ts'].mutants[1]);
-      assert.throws(() => joinReports(parts, whole('a.ts')), /unknown to a part: 2, as \["/);
+      assert.throws(() => joinAll(parts, whole('a.ts')), /unknown to a part: 2, as \["/);
     }
   }
   const parts = twoOf({ 'a.ts': ['Killed', 'Killed'] });
   parts[1].files['b.ts'] = parts[1].files['a.ts'];
   delete parts[1].files['a.ts'];
-  assert.throws(() => joinReports(parts, whole('a.ts')), /Of the 4 changes unknown to a part: 4/);
+  assert.throws(() => joinAll(parts, whole('a.ts')), /Of the 4 changes unknown to a part: 4/);
 });
 
-test('a change that the code asks to leave out is left out in every part', () => {
-  const parts = twoOf({ 'a.ts': ['Killed', 'Killed'] });
-  const leaveOut = (report) =>
-    Object.assign(report.files['a.ts'].mutants[1], { status: 'Ignored', statusReason: 'why' });
-  leaveOut(parts[1]);
-  assert.equal(joinReports(parts, whole('a.ts')).files['a.ts'].mutants[1].status, 'Ignored');
-  leaveOut(parts[0]);
-  const { status, statusReason } = joinReports(parts, whole('a.ts')).files['a.ts'].mutants[1];
-  assert.deepEqual([status, statusReason], ['Ignored', 'why']);
+test('the parts must have changed the same code, also when the changes themselves look alike', () => {
+  for (const index of [0, 1]) {
+    const parts = twoOf({ 'a.ts': ['Killed', 'Killed'], 'b.ts': ['Killed'] });
+    parts[index].files['b.ts'].source = 'another text';
+    assert.throws(
+      () => joinAll(parts, whole('a.ts', 'b.ts')),
+      /The report part-2\.json is about another version of b\.ts/,
+    );
+    for (const report of parts) {
+      delete report.files['b.ts'].source;
+    }
+    assert.throws(() => joinAll(parts, whole('a.ts', 'b.ts')), /do not show the code of b\.ts/);
+  }
+});
+
+test('a change that is left out, in one part or in all of them, fails the join: the score would not show it', () => {
+  // The words of Stryker for the setting ignoreStatic and the words of a comment in the code.
+  for (const statusReason of ['Static mutant (and "ignoreStatic" was enabled)', 'not needed']) {
+    for (const those of [[0], [1], [0, 1]]) {
+      const parts = twoOf({ 'a.ts': ['Killed', 'Survived'] });
+      for (const index of those) {
+        Object.assign(parts[index].files['a.ts'].mutants[1], { status: 'Ignored', statusReason });
+      }
+      assert.throws(() => joinAll(parts, whole('a.ts')), /Of the 2 changes left out: 1, as \["1",/);
+    }
+  }
+});
+
+test('only an error with the words about another part is no answer; one of the two alone is a second result', () => {
+  for (const [status, statusReason] of [
+    ['Killed', ANOTHER_PART],
+    ['Survived', ANOTHER_PART],
+    ['Unknown', ANOTHER_PART],
+    ['CompileError', 'another reason'],
+    ['CompileError', undefined],
+  ]) {
+    for (const index of [0, 1]) {
+      const parts = twoOf({ 'a.ts': ['Killed', 'Killed'] });
+      Object.assign(parts[index].files['a.ts'].mutants[1 - index], { status, statusReason });
+      assert.throws(() => joinAll(parts, whole('a.ts')), /changes tested more than once: 1, as/);
+    }
+  }
 });
 
 test('a number that is missing, no text or repeated in a part fails the join', () => {
@@ -398,27 +455,27 @@ test('a number that is missing, no text or repeated in a part fails the join', (
     ['1', 'two', 2],
   ];
   const parts = () => reportsOf({ 'a.ts': ['Killed', 'Killed'] }, ONE_TEST, two);
-  joinReports(parts(), whole('a.ts'));
+  joinAll(parts(), whole('a.ts'));
   for (const id of [undefined, null, '', ' ', false, 0, {}, '1']) {
     const mutant = parts();
     mutant[0].files['a.ts'].mutants[0].id = id;
-    assert.throws(() => joinReports(mutant, whole('a.ts')), /no number of its own/);
+    assert.throws(() => joinAll(mutant, whole('a.ts')), /no number of its own/);
     const one = parts();
     one[1].testFiles['a.test.ts'].tests[0].id = id;
-    assert.throws(() => joinReports(one, whole('a.ts')), /A test of the report 2 has no/);
+    assert.throws(() => joinAll(one, whole('a.ts')), /A test of the report part-2\.json has no/);
   }
   // The same number in another spelling is not one more change.
   for (const id of ['1 ', ' 1', '01', '+1', '1.0', '1e0', 'one']) {
     const mutant = parts();
     mutant[0].files['a.ts'].mutants[0].id = id;
-    assert.throws(() => joinReports(mutant, whole('a.ts')), /report 1 has a wrong number/);
+    assert.throws(() => joinAll(mutant, whole('a.ts')), /report part-1\.json has a wrong number/);
   }
   // Two files of one part share the numbers of the part.
   const both = report({ 'a.ts': ['Killed'], 'b.ts': ['Survived'] });
   both.files['b.ts'].mutants[0].id = '0';
   assert.throws(
-    () => joinReports([both], whole('a.ts', 'b.ts')),
-    /A change of the report 1 has no/,
+    () => joinAll([both], whole('a.ts', 'b.ts')),
+    /A change of the report part-1\.json has no/,
   );
 });
 
@@ -426,7 +483,7 @@ test('a file in which no change was tried fails the join and has no score', () =
   for (const mutants of [[], undefined]) {
     const part = report({ 'a.ts': ['Killed'], 'b.ts': [] });
     part.files['b.ts'].mutants = mutants;
-    assert.throws(() => joinReports([part], whole('a.ts', 'b.ts')), /No change was tried in b\.ts/);
+    assert.throws(() => joinAll([part], whole('a.ts', 'b.ts')), /No change was tried in b\.ts/);
     assert.throws(() => score(part), /No change was tried in b\.ts/);
   }
   assert.throws(() => score({ files: {} }), /There is no file/);
@@ -438,7 +495,7 @@ test('one test is known in every part, in whatever order its place is written; a
   const parts = twoOf({ 'a.ts': ['Killed'], 'b.ts': ['Killed'] });
   parts[0].testFiles['a.test.ts'].tests[0].location = place;
   parts[1].testFiles['a.test.ts'].tests[0].location = turned;
-  const joined = joinReports(parts, whole('a.ts', 'b.ts'));
+  const joined = joinAll(parts, whole('a.ts', 'b.ts'));
   assert.equal(joined.testFiles['a.test.ts'].tests.length, 1);
   for (const [side, name] of [
     ['start', 'line'],
@@ -448,11 +505,11 @@ test('one test is known in every part, in whatever order its place is written; a
   ]) {
     const other = structuredClone(parts);
     other[1].testFiles['a.test.ts'].tests[0].location[side][name] = 9;
-    const { tests } = joinReports(other, whole('a.ts', 'b.ts')).testFiles['a.test.ts'];
+    const { tests } = joinAll(other, whole('a.ts', 'b.ts')).testFiles['a.test.ts'];
     assert.equal(tests.length, 2, `${side} ${name}`);
   }
   parts[1].testFiles['a.test.ts'].source = 'other tests';
-  assert.throws(() => joinReports(parts, whole('a.ts', 'b.ts')), /different versions of the tests/);
+  assert.throws(() => joinAll(parts, whole('a.ts', 'b.ts')), /different versions of the tests/);
 });
 
 test('the score is the share of the detected mutants; without mutants it is 0', () => {
@@ -476,6 +533,15 @@ async function pageOf(content) {
   return readFileSync(fileName, 'utf8');
 }
 
+/** The report that the element of the page gets from its script. The first script, which draws the element, needs a real browser and is left out. */
+function shownBy(page) {
+  const { window } = new JSDOM(page.replace(/<script>[^]*?<\/script>/, ''), {
+    runScripts: 'dangerously',
+  });
+  const { report: shown } = window.document.querySelector('mutation-test-report-app');
+  return JSON.parse(JSON.stringify(shown));
+}
+
 /** The report inside a page, read back as the browser reads it. */
 function reportIn(page) {
   const [, text, ...more] = page.split(/\n *app\.report = ([^\n]*);\n/);
@@ -483,26 +549,46 @@ function reportIn(page) {
   return JSON.parse(text);
 }
 
-test('the page of the whole is the page of a part with the joined report in it', async () => {
+test('the page of the whole is the page of a part with the joined report in it, and it shows that report', async () => {
   const joined = report({ 'b.ts': ['Killed'] });
   joined.files['b.ts'].source = "1 < 2 '</script><!--' $& $1 \u2028 \napp.report = 1;";
-  const page = await pageOf(report({ 'a.ts': ['Killed'] }));
-  const written = wholePage(page, joined);
+  const pages = [];
+  for (const part of twoOf({ 'a.ts': ['Killed', 'Survived'] })) {
+    pages.push(await pageOf(part));
+  }
+  const written = wholePage(pages, joined);
   assert.deepEqual(reportIn(written), joined);
   assert.doesNotMatch(written, /a\.ts/);
   // Only the page itself ends its scripts, as before.
-  assert.equal(written.split('</script>').length, page.split('</script>').length);
-  assert.deepEqual(reportIn(wholePage(written, joined)), joined);
+  assert.equal(written.split('</script>').length, pages[0].split('</script>').length);
+  assert.equal(wholePage([written], joined), written);
+  assert.deepEqual(shownBy(written), joined);
+  // Without the element, or cut anywhere in one of the pages, the page would stay empty or miss a part of itself.
+  const [first, second] = pages;
+  const place = second.indexOf('app.report = ');
+  assert.throws(
+    () => wholePage([second.slice(second.lastIndexOf('<script>', place))], joined),
+    /has nothing that shows the report/,
+  );
+  for (const damaged of [
+    second.slice(100),
+    second.slice(0, second.indexOf('\n', place) + 1),
+    second.replace('<mutation-test-report-app', '<mutation-test-report-app hidden'),
+  ]) {
+    assert.throws(() => wholePage([first, damaged], joined), /not alike: one of them is damaged/);
+    assert.throws(() => wholePage([damaged, first], joined), /not alike: one of them is damaged/);
+  }
 });
 
 test('a page without the place for the report, or with two, is refused', () => {
+  const element = '<mutation-test-report-app>';
   const place = '\n      app.report = {};';
   assert.equal(
-    wholePage(`<script>${place}\n</script>`, 1),
-    '<script>\n      app.report = 1;\n</script>',
+    wholePage([`${element}<script>${place}\n</script>`], 1),
+    `${element}<script>\n      app.report = 1;\n</script>`,
   );
-  for (const page of ['', '<html></html>', `${place}${place}`, 'let app.report = {};']) {
-    assert.throws(() => wholePage(page, {}), /no place for the report, or more than one/);
+  for (const page of ['', element, `${element}${place}${place}`, `${element} app.report = {};`]) {
+    assert.throws(() => wholePage([page], {}), /no place for the report, or more than one/);
   }
 });
 
@@ -530,7 +616,10 @@ function putParts(reports) {
   reports.forEach((content, index) => {
     const text = JSON.stringify(content);
     put(`reports/mutation-parts/part-${index + 1}.json`, text);
-    put(`reports/mutation-parts/part-${index + 1}.html`, `<script>\n app.report = ${text};\n`);
+    put(
+      `reports/mutation-parts/part-${index + 1}.html`,
+      `<mutation-test-report-app><script>\n app.report = ${text};\n`,
+    );
   });
 }
 
@@ -565,7 +654,7 @@ test('changes that have no result are counted, and more than one of a hundred fa
   for (const [statuses, code, all = 100] of [
     [['RuntimeError'], 0],
     [['RuntimeError', 'RuntimeError'], 0, 200],
-    [['Ignored', 'Survived', 'NoCoverage', 'Timeout', 'CompileError'], 0],
+    [['Survived', 'NoCoverage', 'Timeout', 'CompileError'], 0],
     [['RuntimeError', 'RuntimeError'], 1],
     [['RuntimeError', 'CompileError'], 1],
   ]) {
@@ -585,25 +674,28 @@ test('changes that have no result are counted, and more than one of a hundred fa
 
 test('a page that cannot be made leaves no report', () => {
   put('stryker.config.json', JSON.stringify({ mutate: ['a.ts'], thresholds: { break: 80 } }));
-  putParts([report({ 'a.ts': ['Killed'] })]);
-  put('reports/mutation-parts/part-1.html', '<html></html>');
-  const { status, stderr } = run('join-mutation.mjs');
-  assert.equal(status, 1);
-  assert.match(stderr, /no place for the report/);
-  assert.equal(existsSync(join(folder, 'reports/mutation')), false);
+  for (const damaged of [1, 2]) {
+    putParts(twoOf({ 'a.ts': ['Killed', 'Killed'] }));
+    put(`reports/mutation-parts/part-${damaged}.html`, '<html></html>');
+    const { status, stderr } = run('join-mutation.mjs');
+    assert.equal(status, 1);
+    assert.match(stderr, /no place for the report/);
+    assert.equal(existsSync(join(folder, 'reports/mutation')), false);
+  }
 });
 
-test('a mistake in a report is told with the number of the part, also when there are more than nine parts', () => {
+test('a mistake in a report is told with the name of its file, also when there are more than nine parts or one is missing', () => {
   put('stryker.config.json', JSON.stringify({ mutate: ['a.ts'], thresholds: { break: 80 } }));
   const parts = reportsOf({ 'a.ts': Array(22).fill('Killed') }, ...Array(11).fill(ONE_TEST));
   putParts(parts);
   assert.equal(run('join-mutation.mjs').status, 0);
   parts[9].files['a.ts'].mutants[0].id = 'x';
   putParts(parts);
-  assert.match(
-    run('join-mutation.mjs').stderr,
-    /A change of the report 10 has a wrong number: 'x'\./,
-  );
+  const wrong = /A change of the report part-10\.json has a wrong number: 'x'\./;
+  assert.match(run('join-mutation.mjs').stderr, wrong);
+  // A part that is missing in the middle does not move the others.
+  rmSync(join(folder, 'reports/mutation-parts/part-2.json'));
+  assert.match(run('join-mutation.mjs').stderr, wrong);
 });
 
 test('a report that cannot be counted is not saved as the whole one', () => {

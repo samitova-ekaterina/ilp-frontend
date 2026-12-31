@@ -13,14 +13,17 @@ const names = (existsSync(parts) ? readdirSync(parts) : [])
   .filter((name) => /^part-\d+\.json$/.test(name))
   // By the number: as a text 10 comes before 2.
   .sort((a, b) => a.localeCompare(b, 'en', { numeric: true }));
-const reports = names.map((name) => readJson(readFileSync(`${parts}/${name}`, 'utf8')));
-const joined = joinReports(reports, settings);
+const read = (name) => readFileSync(`${parts}/${name}`, 'utf8');
+const joined = joinReports(
+  names.map((name) => [name, readJson(read(name))]),
+  settings,
+);
 
 const least = settings.thresholds.break;
 // A report that cannot be counted or shown is not saved as the whole one.
 const detected = score(joined);
 const page = wholePage(
-  readFileSync(`${parts}/${names[0].replace('.json', '.html')}`, 'utf8'),
+  names.map((name) => read(name.replace('.json', '.html'))),
   joined,
 );
 mkdirSync(folder, { recursive: true });
