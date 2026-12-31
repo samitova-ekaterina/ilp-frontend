@@ -80,7 +80,8 @@
     "save": "Saving…",
     "start": "Starting…",
     "leave": "Leaving…",
-    "create": "Creating…"
+    "create": "Creating…",
+    "upload": "Uploading…"
   },
   "guestMenu": {
     "label": "Account",

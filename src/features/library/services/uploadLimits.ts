@@ -4,7 +4,7 @@ import type { UploadLimitsResponse } from '../../../shared/models/api';
 import type { ValuesOfTheTexts } from '../../../shared/services/refusals';
 import { request } from '../../../shared/services/request';
 
-const UPLOAD_LIMITS_KEY = ['upload-limits'];
+export const UPLOAD_LIMITS_KEY = ['upload-limits'];
 const MEGABYTE = 1024 * 1024;
 
 // Without the limits the form works all the same: its words name no numbers and the server decides.

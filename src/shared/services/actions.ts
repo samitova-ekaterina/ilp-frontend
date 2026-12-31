@@ -16,7 +16,8 @@ export type OnceAtATime =
   | 'sign-out'
   | 'sign-in'
   | 'registration'
-  | 'password-reset-letter';
+  | 'password-reset-letter'
+  | 'material-upload';
 
 export type LetterAction = 'email-confirmation' | 'password-reset';
 

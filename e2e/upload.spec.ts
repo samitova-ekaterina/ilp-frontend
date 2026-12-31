@@ -1,6 +1,8 @@
-import type { Page } from '@playwright/test';
-import { expect, inABusyBrowser, learner, teacherAndLearner, test } from './app.ts';
+import type { Locator, Page } from '@playwright/test';
+import { everythingHasGone } from './answers.ts';
+import { expect, inABusyBrowser, learner, teacherAndLearner, test, withTheToken } from './app.ts';
 import { problemsOn } from './axe.ts';
+import { bob, heldBack } from './twoUsers.ts';
 
 const UPLOAD = '/library/upload';
 const PDF = {
@@ -254,4 +256,380 @@ test('a file and a level stay chosen in a busy browser', async ({ page }) => {
   await expect(page.getByText(PDF.name)).toBeVisible();
   await expect(page.locator('form').getByRole('alert')).toHaveCount(0);
   await expect(page.getByRole('combobox', { name: 'Material level' })).toHaveValue('A2');
+});
+
+const QUESTION = 'Do you have the rights to this material?';
+const question = (page: Page) => page.getByRole('dialog', { name: QUESTION });
+const mainButton = (page: Page) => page.locator('form button[type=submit]');
+
+// The server that takes the uploads, or refuses them, and keeps what it has been sent.
+async function takeTheUploads(page: Page, status = 201, until: Promise<void> = Promise.resolve()) {
+  const sent: string[] = [];
+  await withTheToken(page);
+  await page.route('**/api/v1/materials', async (route) => {
+    sent.push(route.request().postDataBuffer()?.toString('latin1') ?? '');
+    await until;
+    await route.fulfill({ status, json: { code: 'prepared', requestId: 'prepared' } });
+  });
+  return sent;
+}
+
+async function askAboutTheRights(
+  page: Page,
+  file = PDF,
+  press = (button: Locator) => button.click(),
+) {
+  await openTheUpload(page);
+  await choose(page, 'Choose a file', file);
+  await page.getByRole('combobox', { name: 'Material level' }).selectOption('A2');
+  await press(mainButton(page));
+  await expect(question(page)).toBeVisible();
+}
+
+// The code of a page not opened yet comes when the test lets it: until then the user is on the way to it.
+async function holdThePage(page: Page, name: string) {
+  const code = heldBack();
+  let asked = false;
+  await page.route(`**/assets/${name}-*.js`, async (route) => {
+    asked = true;
+    await code.done;
+    await route.continue();
+  });
+  return { letGo: code.letGo, asked: () => asked };
+}
+
+// The history has the next page at once, as after "Forward", while its code is still loading.
+async function goesForwardTo(page: Page, path: string) {
+  await page.evaluate((to) => {
+    window.history.pushState({ idx: 100, key: 'next', usr: null }, '', to);
+    window.dispatchEvent(new PopStateEvent('popstate', { state: window.history.state }));
+  }, path);
+}
+
+const yes = (page: Page) => page.getByRole('button', { name: 'Yes, upload' });
+
+test('a user confirms the rights, and the file goes with the form to the library', async ({
+  page,
+}) => {
+  const sent = await takeTheUploads(page);
+  // From the keyboard: a press with the mouse puts the focus in Safari on the content of the page, and it stays there.
+  const withTheKeyboard = (button: Locator) => button.press('Enter');
+  await askAboutTheRights(page, PDF, withTheKeyboard);
+  await expect(page.getByRole('button', { name: 'Cancel' })).toBeFocused();
+  expect(await problemsOn(page)).toEqual([]);
+
+  await withTheKeyboard(yes(page));
+
+  // The window closes and the next page opens at the same moment: the keyboard goes on from its heading.
+  const library = page.getByRole('heading', { level: 1, name: 'Library' });
+  await expect(library).toBeFocused();
+  await expect(page).toHaveURL(/\/library$/);
+  await expect(page.getByText('Material uploaded.')).toBeVisible();
+  expect(sent).toHaveLength(1);
+  expect(sent[0]).toContain('name="file"; filename="Clothes worksheet.pdf"');
+  for (const [name, value] of [
+    ['level', 'A2'],
+    ['studyLanguage', 'en'],
+    ['audience', 'students'],
+    ['rightsConfirmed', 'true'],
+  ]) {
+    expect(sent[0]).toContain(`name="${name}"\r\n\r\n${value}\r\n`);
+  }
+});
+
+test('Cancel and Esc send nothing and give the focus back to the button', async ({ page }) => {
+  const sent = await takeTheUploads(page);
+  await askAboutTheRights(page);
+  await page.getByRole('button', { name: 'Cancel' }).click();
+  await expect(question(page)).toBeHidden();
+
+  // From the keyboard: Safari puts no focus on a button pressed with the mouse, so a window has none to give back.
+  await mainButton(page).focus();
+  await page.keyboard.press('Enter');
+  await expect(question(page)).toBeVisible();
+  await page.keyboard.press('Enter');
+  await expect(question(page)).toBeHidden();
+  await expect(mainButton(page)).toBeFocused();
+
+  await page.keyboard.press('Enter');
+  await expect(question(page)).toBeVisible();
+  await page.keyboard.press('Escape');
+  await expect(question(page)).toBeHidden();
+  await expect(mainButton(page)).toBeFocused();
+
+  await expect(page.getByText(PDF.name)).toBeVisible();
+  await everythingHasGone(page);
+  expect(sent).toHaveLength(0);
+});
+
+test('the terms open in the window, also on a low screen, and the buttons stay in reach', async ({
+  page,
+}) => {
+  await askAboutTheRights(page);
+  const terms = page.getByRole('button', { name: 'Terms' });
+  const row = (await terms.boundingBox())!;
+  const window = (await question(page).boundingBox())!;
+  expect(row.height).toBeGreaterThanOrEqual(48);
+  expect(row.width).toBeGreaterThan(window.width - 44);
+
+  await terms.click();
+
+  await expect(page.getByRole('region', { name: 'Terms and policy' })).toBeVisible();
+  expect(await problemsOn(page)).toEqual([]);
+
+  await page.setViewportSize({ width: 667, height: 320 });
+  await yes(page).scrollIntoViewIfNeeded();
+  await expect(yes(page)).toBeInViewport({ ratio: 1 });
+  await terms.scrollIntoViewIfNeeded();
+  await expect(terms).toBeInViewport({ ratio: 1 });
+});
+
+test('a long name of a file breaks inside the window about the rights', async ({ page }) => {
+  await askAboutTheRights(page, { ...PDF, name: LONG_NAME });
+
+  const window = question(page);
+  await expect(window.getByText(LONG_NAME)).toBeVisible();
+  const { scrollWidth, clientWidth } = await window.evaluate((dialog) => ({
+    scrollWidth: dialog.scrollWidth,
+    clientWidth: dialog.clientWidth,
+  }));
+  expect(scrollWidth).toBeLessThanOrEqual(clientWidth);
+});
+
+test('while the file is on its way the form is closed, and the look has no accessibility errors', async ({
+  page,
+}) => {
+  const answer = heldBack();
+  const sent = await takeTheUploads(page, 503, answer.done);
+  await askAboutTheRights(page);
+
+  await yes(page).click();
+
+  await expect(mainButton(page)).toHaveText('Uploading…');
+  await expect(mainButton(page)).toBeDisabled();
+  await expect(page.getByRole('combobox', { name: 'Material level' })).toBeDisabled();
+  await expect(page.getByRole('button', { name: 'Choose another file' })).toBeDisabled();
+  expect(await problemsOn(page)).toEqual([]);
+
+  answer.letGo();
+
+  await expect(mainButton(page)).toBeEnabled();
+  await expect(page.getByRole('combobox', { name: 'Material level' })).toHaveValue('A2');
+  await expect(page.getByText(PDF.name)).toBeVisible();
+  expect(sent).toHaveLength(1);
+});
+
+test('without the network the file waits, says so, and goes when the network is back', async ({
+  page,
+}) => {
+  const sent = await takeTheUploads(page);
+  await askAboutTheRights(page);
+  await page.evaluate(() => window.dispatchEvent(new Event('offline')));
+
+  await yes(page).click();
+
+  await expect(page.getByText('No connection. Check your internet connection.')).toBeVisible();
+  await expect(mainButton(page)).toHaveText('Uploading…');
+  expect(sent).toHaveLength(0);
+
+  await page.evaluate(() => window.dispatchEvent(new Event('online')));
+
+  await expect(page.getByRole('heading', { level: 1, name: 'Library' })).toBeVisible();
+  expect(sent).toHaveLength(1);
+});
+
+test('a user who goes away and changes the mind while the file waits finds the form open', async ({
+  page,
+}) => {
+  const sent = await takeTheUploads(page);
+  const next = await holdThePage(page, 'LessonsPage');
+  await askAboutTheRights(page);
+  await page.evaluate(() => window.dispatchEvent(new Event('offline')));
+  await yes(page).click();
+  await expect(mainButton(page)).toHaveText('Uploading…');
+  await goesForwardTo(page, '/lessons');
+  await expect.poll(next.asked).toBe(true);
+
+  await page.goBack();
+
+  await expect(mainButton(page)).toHaveText('Upload');
+  await expect(mainButton(page)).toBeEnabled();
+  await expect(page.getByText(PDF.name)).toBeVisible();
+  await expect(page.getByRole('combobox', { name: 'Material level' })).toHaveValue('A2');
+  await expect(page.getByRole('combobox', { name: 'Material level' })).toBeEnabled();
+  await page.evaluate(() => window.dispatchEvent(new Event('online')));
+  await everythingHasGone(page);
+  expect(sent).toHaveLength(0);
+  next.letGo();
+});
+
+test('the file that waits does not go for another user who has signed in, and is not shown to him', async ({
+  page,
+}) => {
+  const sent = await takeTheUploads(page);
+  await askAboutTheRights(page);
+  await page.evaluate(() => window.dispatchEvent(new Event('offline')));
+  await yes(page).click();
+  await expect(mainButton(page)).toHaveText('Uploading…');
+  await page.route('**/api/v1/users/me', (route) => route.fulfill({ json: bob }));
+  const other = await page.context().newPage();
+  await other.goto('/');
+
+  await other.evaluate(() => new BroadcastChannel('ilp.user').postMessage('user-changed'));
+  await page.evaluate(() => window.dispatchEvent(new Event('online')));
+
+  await expect(page.getByText(PDF.name)).toHaveCount(0);
+  await everythingHasGone(page);
+  expect(sent).toHaveLength(0);
+});
+
+test('the session ends with the answer: the sign-in leads back to the upload', async ({ page }) => {
+  await askAboutTheRights(page);
+  await withTheToken(page);
+  const nobody = { status: 401, json: { code: 'auth.unauthenticated', requestId: 'prepared' } };
+  await page.route('**/api/v1/materials', (route) => route.fulfill(nobody));
+  await page.route('**/api/v1/users/me', (route) => route.fulfill(nobody));
+
+  await yes(page).click();
+
+  await expect(page).toHaveURL(/\/sign-in\?.*library%2Fupload/);
+  await expect(page.getByText('Your session has ended.')).toBeVisible();
+});
+
+test('a file is uploaded once in a busy browser', async ({ page }) => {
+  await inABusyBrowser(page);
+  const sent = await takeTheUploads(page);
+  await askAboutTheRights(page);
+
+  // The second press of a double click falls on the form behind the window, already closed.
+  await yes(page).dblclick();
+
+  await expect(page.getByRole('heading', { level: 1, name: 'Library' })).toBeVisible();
+  await expect(page.getByText('Material uploaded.')).toBeVisible();
+  expect(sent).toHaveLength(1);
+});
+
+// The window opens over the main button on a phone on its side, so the second half of a double press falls on it.
+test('a double press on "Upload" does not answer the question about the rights', async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 667, height: 375 });
+  const sent = await takeTheUploads(page);
+  await askAboutTheRights(page);
+  const confirm = (await yes(page).boundingBox())!;
+  await page.getByRole('button', { name: 'Cancel' }).click();
+  await mainButton(page).scrollIntoViewIfNeeded();
+  const main = (await mainButton(page).boundingBox())!;
+  const left = Math.max(confirm.x, main.x);
+  const right = Math.min(confirm.x + confirm.width, main.x + main.width);
+  const top = Math.max(confirm.y, main.y);
+  const bottom = Math.min(confirm.y + confirm.height, main.y + main.height);
+  const over = right > left && bottom > top;
+  test.skip(!over, 'the window does not open over the button here');
+
+  await page.mouse.dblclick((left + right) / 2, (top + bottom) / 2, { delay: 40 });
+
+  await expect(question(page)).toBeVisible();
+  await everythingHasGone(page);
+  expect(sent).toHaveLength(0);
+
+  await page.waitForTimeout(500);
+  await yes(page).click();
+  await expect.poll(() => sent.length).toBe(1);
+});
+
+test('the form stays closed after the answer until the library opens', async ({ page }) => {
+  const sent = await takeTheUploads(page);
+  const library = await holdThePage(page, 'AuthorLibraryPage');
+  await askAboutTheRights(page);
+  await yes(page).click();
+  await expect(page.getByText('Material uploaded.')).toBeVisible();
+  await expect.poll(library.asked).toBe(true);
+
+  await expect(mainButton(page)).toHaveText('Uploading…');
+  await expect(mainButton(page)).toBeDisabled();
+  await expect(page.getByRole('combobox', { name: 'Material level' })).toBeDisabled();
+
+  // Each change of the page is looked at: the form must not open for a moment before the library.
+  await page.evaluate(() => {
+    const seen = { open: false };
+    Object.assign(window, { theForm: seen });
+    new MutationObserver(() => {
+      seen.open ||= document.querySelector('form button[type=submit]:enabled') !== null;
+    }).observe(document.body, { subtree: true, childList: true, attributes: true });
+  });
+  library.letGo();
+
+  await expect(page.getByRole('heading', { level: 1, name: 'Library' })).toBeVisible();
+  expect(await page.evaluate(() => (window as unknown as { theForm: object }).theForm)).toEqual({
+    open: false,
+  });
+  expect(sent).toHaveLength(1);
+});
+
+test('a user on the way to another page is not taken to the library, and one who stays finds the form empty', async ({
+  page,
+}) => {
+  const answer = heldBack();
+  const sent = await takeTheUploads(page, 201, answer.done);
+  const next = await holdThePage(page, 'LessonsPage');
+  await askAboutTheRights(page);
+  await yes(page).click();
+  await expect.poll(() => sent.length).toBe(1);
+  await goesForwardTo(page, '/lessons');
+  await expect.poll(next.asked).toBe(true);
+
+  answer.letGo();
+  await expect(page.getByText('Material uploaded.')).toBeVisible();
+  await page.goBack();
+
+  await expect(page.getByRole('heading', { level: 1, name: 'Upload material' })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Choose a file' })).toBeEnabled();
+  await expect(page.getByText(PDF.name)).toHaveCount(0);
+  await expect(page.getByRole('combobox', { name: 'Material level' })).toHaveValue('');
+  await expect(page).toHaveURL(/\/library\/upload$/);
+
+  await goesForwardTo(page, '/lessons');
+  next.letGo();
+  await expect(page.getByRole('heading', { level: 1, name: 'Lessons' })).toBeVisible();
+  expect(sent).toHaveLength(1);
+});
+
+test('a user who leaves before the answer stays on the page chosen', async ({ page }) => {
+  const answer = heldBack();
+  const sent = await takeTheUploads(page, 201, answer.done);
+  const next = await holdThePage(page, 'LessonsPage');
+  await askAboutTheRights(page);
+  await yes(page).click();
+  await expect.poll(() => sent.length).toBe(1);
+  await goesForwardTo(page, '/lessons');
+  await expect.poll(next.asked).toBe(true);
+
+  answer.letGo();
+  await expect(page.getByText('Material uploaded.')).toBeVisible();
+  next.letGo();
+
+  await expect(page.getByRole('heading', { level: 1, name: 'Lessons' })).toBeVisible();
+  await everythingHasGone(page);
+  await expect(page).toHaveURL(/\/lessons$/);
+});
+
+test('a refusal is told once, by the form', async ({ page }) => {
+  await withTheToken(page);
+  await page.route('**/api/v1/materials', (route) =>
+    route.fulfill({
+      status: 400,
+      json: { code: 'material.too-many-pages', requestId: 'prepared' },
+    }),
+  );
+  await askAboutTheRights(page);
+
+  await yes(page).click();
+
+  const reason = page.getByText('The file has more than 30 pages. Split it and upload the parts.');
+  await expect(page.locator('form').filter({ has: reason })).toBeVisible();
+  await everythingHasGone(page);
+  // A message at the top would be a second telling, in whatever words.
+  await expect(page.getByRole('region', { name: 'Messages' }).getByRole('alert')).toBeEmpty();
+  expect(await problemsOn(page)).toEqual([]);
 });

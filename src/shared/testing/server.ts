@@ -6,6 +6,7 @@ import type {
   CountryResponse,
   FindAllResponse,
   LanguageResponse,
+  MaterialResponse,
   MeResponse,
   PolicyVersionResponse,
   Problem,
@@ -20,6 +21,7 @@ export const POLICY_PATH = '/api/v1/policy-versions/current';
 export const CEFR_LEVELS_PATH = '/api/v1/cefr-levels';
 export const STUDY_LANGUAGES_PATH = '/api/v1/study-languages';
 export const UPLOAD_LIMITS_PATH = '/api/v1/upload-limits';
+export const MATERIALS_PATH = '/api/v1/materials';
 
 export const languages: FindAllResponse = [
   { code: 'en', name: 'English' },
@@ -40,6 +42,18 @@ export const studyLanguages: LanguageResponse[] = [{ code: 'en', name: 'English'
 export const uploadLimits: UploadLimitsResponse = {
   maxFileSizeBytes: 50 * 1024 * 1024,
   maxPageCount: 30,
+};
+
+export const material: MaterialResponse = {
+  id: 'material-1',
+  name: 'Travel',
+  audience: 'students',
+  level: 'A2',
+  studyLanguage: 'en',
+  status: 'processing',
+  pageCount: 2,
+  sizeBytes: 1000,
+  uploadedAt: '2026-12-30T10:00:00Z',
 };
 
 export const policy: PolicyVersionResponse = {
@@ -139,4 +153,5 @@ export const server = setupServer(
   http.get(CEFR_LEVELS_PATH, () => HttpResponse.json(cefrLevels)),
   http.get(STUDY_LANGUAGES_PATH, () => HttpResponse.json(studyLanguages)),
   http.get(UPLOAD_LIMITS_PATH, () => HttpResponse.json(uploadLimits)),
+  http.post(MATERIALS_PATH, () => HttpResponse.json(material, { status: 201 })),
 );

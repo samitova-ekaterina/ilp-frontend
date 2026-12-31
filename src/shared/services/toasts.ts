@@ -13,7 +13,8 @@ export type DoneMessage =
   | `profile:saved.${'name' | 'timeZone' | 'language'}`
   | `profile:${'email' | 'password'}.saved`
   | `profile:${'teach' | 'learn'}.done`
-  | 'profile:groups.left';
+  | 'profile:groups.left'
+  | 'library:upload.done';
 
 // A refusal the server has named a reason for is shown with the text of that reason, the message is its spare text.
 type ErrorToast = {

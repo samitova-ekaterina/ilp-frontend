@@ -2,8 +2,11 @@ import { zodResolver } from '@hookform/resolvers/zod';
 import { useId, useLayoutEffect, useRef, useState } from 'react';
 import { useController, useForm } from 'react-hook-form';
 import { useTranslation } from 'react-i18next';
+import { useLocation, useNavigate } from 'react-router';
 import { z } from 'zod';
 import { Button } from '../../../shared/components/Button';
+import { ClosedFields } from '../../../shared/components/ClosedFields';
+import { FormRefusal } from '../../../shared/components/FormRefusal';
 import { MainActions } from '../../../shared/components/MainActions';
 import { Select } from '../../../shared/components/Select';
 import { languageOfTheTexts } from '../../../shared/i18n/i18n';
@@ -12,13 +15,23 @@ import type {
   LanguageResponse,
   UploadLimitsResponse,
 } from '../../../shared/models/api';
-import { fieldErrorText } from '../../../shared/services/formRefusals';
+import type { Role } from '../../../shared/models/role';
+import { askOnce, useOnItsWay } from '../../../shared/services/actions';
+import { useClosedWhileSending } from '../../../shared/services/closedWhileSending';
+import { applyRefusal, fieldErrorText } from '../../../shared/services/formRefusals';
 import { languageName } from '../../../shared/services/languages';
 import { takeTheLostFocus } from '../../../shared/services/lostFocus';
+import { openAddress } from '../../../shared/services/openAddress';
+import { hasLeft, useNotSentAfterLeaving } from '../../../shared/services/owner';
+import { refusalText } from '../../../shared/services/refusals';
+import { useShownRefusal } from '../../../shared/services/shownRefusal';
+import { LIBRARY_PATH } from '../paths';
 import { ACCEPTED_FILES, fileFault } from '../services/fileCheck';
+import { useUploadMaterial } from '../services/materialUpload';
 import { firstStudyLanguage } from '../services/studyLanguages';
 import { valuesOfTheLimits } from '../services/uploadLimits';
 import { FileField } from './FileField';
+import { RightsQuestion } from './RightsQuestion';
 import styles from './UploadForm.module.css';
 
 // The fields are named as the fields of the request, so a refused field gets its error with no table between them.
@@ -28,23 +41,31 @@ const rules = z.object({
   studyLanguage: z.string().min(1, { error: 'not-blank' }),
 });
 
+const FIELDS = ['file', 'level', 'studyLanguage'] as const;
+
 // Until a file is chosen there is none; what is sent always has one.
 type Values = z.input<typeof rules>;
 type Sent = z.output<typeof rules>;
+// The rules let no form without a file through.
+type Chosen = Sent & { file: File };
 
 type UploadFormProps = {
   levels: CefrLevelResponse[];
   studyLanguages: LanguageResponse[];
   // None until they come, or when they have not come at all.
   limits: UploadLimitsResponse | undefined;
+  // The current role says whom the material is for: there is no such choice on the screen.
+  role: Role | null;
 };
 
-export function UploadForm({ levels, studyLanguages, limits }: UploadFormProps) {
-  const { t } = useTranslation(['library', 'common']);
+export function UploadForm({ levels, studyLanguages, limits, role }: UploadFormProps) {
+  const { t, i18n } = useTranslation(['library', 'common']);
   const {
     register,
     control,
     handleSubmit,
+    setError,
+    reset,
     formState: { errors },
   } = useForm<Values, unknown, Sent>({
     resolver: zodResolver(rules),
@@ -52,8 +73,52 @@ export function UploadForm({ levels, studyLanguages, limits }: UploadFormProps) 
   });
   const { field: chosen } = useController({ name: 'file', control });
   const file = chosen.value;
-  // Looked at in each drawing: the limits may come after the file has been chosen.
-  const fault = file && fileFault(file, limits);
+  const navigate = useNavigate();
+  const { pathname } = useLocation();
+  const upload = useUploadMaterial();
+  const onItsWay = useOnItsWay('material-upload') || upload.isPending;
+  const shown = useShownRefusal('material-upload');
+  const fields = useClosedWhileSending();
+  useNotSentAfterLeaving('material-upload', () => {
+    upload.reset();
+    fields.openWithoutAnAnswer();
+  });
+  // Looked at in each drawing: the limits may come after the file has been chosen. A file on its way is left to the server.
+  const fault = file && !fields.closed ? fileFault(file, limits) : null;
+  // What the user is asked about the rights to, and what goes after "Yes, upload".
+  const [asked, setAsked] = useState<Chosen | null>(null);
+
+  const send = () => {
+    setAsked(null);
+    // An upload from this form opened earlier is still on its way: one goes at a time.
+    if (asked === null || !askOnce('material-upload')) {
+      return;
+    }
+    shown.clear();
+    fields.close();
+    upload.mutate(
+      { ...asked, role },
+      {
+        onSuccess: async () => {
+          if (!hasLeft(pathname)) {
+            await navigate(LIBRARY_PATH);
+          }
+          // Closed until the library is drawn. A user who stays after all finds the form without the uploaded file.
+          if (openAddress() !== LIBRARY_PATH) {
+            reset({ file: null, level: '', studyLanguage: asked.studyLanguage });
+            fields.openWithoutAnAnswer();
+          }
+        },
+        onError: (error) => {
+          fields.open();
+          const refusal = applyRefusal(error, setError, FIELDS);
+          if (refusal !== null) {
+            shown.show(refusal);
+          }
+        },
+      },
+    );
+  };
 
   const nameId = useId();
   const errorId = useId();
@@ -85,6 +150,8 @@ export function UploadForm({ levels, studyLanguages, limits }: UploadFormProps) 
     : file === null
       ? textOf('file')
       : undefined;
+  const line = shown.refusal && refusalText(shown.refusal, i18n.getFixedT(null, 'common'), values);
+  const sending = onItsWay || fields.closed;
   const level = register('level');
   const studyLanguage = register('studyLanguage');
 
@@ -92,61 +159,64 @@ export function UploadForm({ levels, studyLanguages, limits }: UploadFormProps) 
     <form
       noValidate
       className={styles.form}
-      onSubmit={(event) =>
-        void handleSubmit(() => {
-          // The question about the rights and the sending come with the next part.
-        })(event)
-      }
+      onSubmit={(event) => void handleSubmit((form) => setAsked(form as Chosen))(event)}
     >
       <div className={styles.fields}>
-        <input
-          ref={input}
-          type="file"
-          accept={ACCEPTED_FILES}
-          hidden
-          onChange={({ target }) => {
-            const next = target.files?.[0];
-            if (next) {
-              justChosen.current = true;
-              setChoices((count) => count + 1);
-              chosen.onChange(next);
-            }
-            // Emptied, so that the same file can be chosen again, as after it was changed on the disk.
-            target.value = '';
-          }}
-        />
-        <FileField
-          file={file}
-          hint={t('upload.hint', values)}
-          error={fileError}
-          nameId={nameId}
-          errorId={errorId}
-          choice={choices}
-          refused={fault !== null}
-          chooser={(button) => {
-            chooser.current = button;
-            chosen.ref(button);
-          }}
-          onChoose={openTheWindowOfFiles}
-        />
-        <Select
-          label={t('upload.level')}
-          options={[
-            { value: '', label: t('upload.notChosen') },
-            ...levels.map(({ name }) => ({ value: name, label: name })),
-          ]}
-          error={textOf('level')}
-          {...level}
-        />
-        <Select
-          label={t('upload.studyLanguage')}
-          options={studyLanguages.map((language) => ({
-            value: language.code,
-            label: languageName(language, languageOfTheTexts()),
-          }))}
-          error={textOf('studyLanguage')}
-          {...studyLanguage}
-        />
+        <ClosedFields closed={fields.closed}>
+          <input
+            ref={input}
+            type="file"
+            accept={ACCEPTED_FILES}
+            hidden
+            onChange={({ target }) => {
+              const next = target.files?.[0];
+              if (next) {
+                justChosen.current = true;
+                setChoices((count) => count + 1);
+                // A file refused in the open window by late limits has closed it: the next one is asked about anew.
+                setAsked(null);
+                // What the server has said was about the file before; a pause goes on.
+                shown.clear();
+                chosen.onChange(next);
+              }
+              // Emptied, so that the same file can be chosen again, as after it was changed on the disk.
+              target.value = '';
+            }}
+          />
+          <FileField
+            file={file}
+            hint={t('upload.hint', values)}
+            error={fileError}
+            nameId={nameId}
+            errorId={errorId}
+            choice={choices}
+            refused={fault !== null}
+            chooser={(button) => {
+              chooser.current = button;
+              chosen.ref(button);
+            }}
+            onChoose={openTheWindowOfFiles}
+          />
+          <Select
+            label={t('upload.level')}
+            options={[
+              { value: '', label: t('upload.notChosen') },
+              ...levels.map(({ name }) => ({ value: name, label: name })),
+            ]}
+            error={textOf('level')}
+            {...level}
+          />
+          <Select
+            label={t('upload.studyLanguage')}
+            options={studyLanguages.map((language) => ({
+              value: language.code,
+              label: languageName(language, languageOfTheTexts()),
+            }))}
+            error={textOf('studyLanguage')}
+            {...studyLanguage}
+          />
+        </ClosedFields>
+        {line ? <FormRefusal text={line} /> : null}
       </div>
       <MainActions>
         {fault ? (
@@ -159,11 +229,16 @@ export function UploadForm({ levels, studyLanguages, limits }: UploadFormProps) 
             {t('upload.chooseAnother')}
           </Button>
         ) : (
-          <Button ref={mainButton} variant="main" type="submit">
-            {t('upload.submit')}
+          <Button ref={mainButton} variant="main" type="submit" disabled={sending || shown.waiting}>
+            {sending ? t('common:busy.upload') : t('upload.submit')}
           </Button>
         )}
       </MainActions>
+      <RightsQuestion
+        file={asked !== null && !fault ? asked.file.name : null}
+        onConfirm={send}
+        onCancel={() => setAsked(null)}
+      />
     </form>
   );
 }

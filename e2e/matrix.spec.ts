@@ -1,7 +1,15 @@
 import type { Locator, Page } from '@playwright/test';
 import type { MeResponse } from '../src/shared/models/api/index.ts';
 import type { LetterAction, OnceAtATime } from '../src/shared/services/actions.ts';
-import { expect, GUEST, learner, teacherAndLearner, test, withTheToken } from './app.ts';
+import {
+  expect,
+  GUEST,
+  learner,
+  teacherAndLearner,
+  test,
+  withTheListsOfTheUpload,
+  withTheToken,
+} from './app.ts';
 import { countTheMessages, everythingHasGone, untilUsed } from './answers.ts';
 import { aLink, bob, type Held, heldBack } from './twoUsers.ts';
 
@@ -377,6 +385,34 @@ const ROWS: Record<OnceAtATime | LetterAction, Row | Record<string, Row>> = {
     toldOnItsPage: true,
     ofAnyUser: true,
   },
+  'material-upload': {
+    user: teacherAndLearner,
+    path: '/library/upload',
+    method: 'POST',
+    api: '**/api/v1/materials',
+    prepare: async (page) => {
+      await page.locator('input[type=file]').setInputFiles({
+        name: 'Travel.pdf',
+        mimeType: 'application/pdf',
+        buffer: Buffer.from('%PDF'),
+      });
+      await page.getByLabel('Material level').selectOption('A2');
+      await page.getByRole('button', { name: 'Upload', exact: true }).click();
+    },
+    // The question closes with the press, and the button of the form says from then on that the file is on its way.
+    button: (page) => page.getByRole('button', { name: /^(Yes, upload|Uploading…)$/ }),
+    leave: inTheMenu('Lessons'),
+    comeBack: (page) => page.goBack(),
+    notSentYet: 'taken back',
+    // Another tab uploads a material of its own.
+    doneInAnotherTab: 'goes',
+    done: text('Material uploaded.'),
+    saidInRussian: 'Материал загружен.',
+    refusal: { status: 400, json: problem('material.too-many-pages') },
+    refused: text(
+      'Upload material: The file has more than 30 pages. Split it and upload the parts.',
+    ),
+  },
   'email-confirmation': {
     user: GUEST,
     path: '/email-confirmation#of-the-letter',
@@ -445,6 +481,7 @@ class TheServer {
 
   async serve(page: Page): Promise<void> {
     await withTheToken(page);
+    await withTheListsOfTheUpload(page);
     await page.route('**/api/v1/languages', async (route) => {
       if (this.heldToken !== null) {
         await this.heldToken.done;

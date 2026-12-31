@@ -1,9 +1,10 @@
+import { onlineManager } from '@tanstack/react-query';
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent, { type UserEvent } from '@testing-library/user-event';
 import i18n from 'i18next';
 import { http, HttpResponse } from 'msw';
 import { MemoryRouter } from 'react-router';
-import { expect, it, vi } from 'vitest';
+import { afterEach, expect, it, vi } from 'vitest';
 import type { MeResponse } from '../../../shared/models/api';
 import { useCurrentRole } from '../../../shared/services/currentRole';
 import { anAnswerHeldBack } from '../../../shared/testing/heldAnswer';
@@ -14,7 +15,10 @@ import {
   CEFR_LEVELS_PATH,
   cefrLevels,
   liza,
+  MATERIALS_PATH,
+  material,
   nobodySignedIn,
+  problem,
   server,
   signedInAs,
   STUDY_LANGUAGES_PATH,
@@ -30,9 +34,11 @@ const TOO_LARGE = 'The file is larger than 50 MB. Split it and upload the parts.
 const NOT_A_PDF = 'The file is not a PDF or is damaged. Upload another PDF file.';
 
 function openTheUpload(user: MeResponse = teacher) {
-  openPageAt('/library/upload', MaterialUploadPage, user, '/lessons');
+  openPageAt('/library/upload', MaterialUploadPage, user, '/library');
   return userEvent.setup({ applyAccept: false });
 }
+
+afterEach(() => onlineManager.setOnline(true));
 
 const button = (name: string) => screen.getByRole('button', { name });
 const level = () => screen.getByRole('combobox', { name: 'Material level' });
@@ -468,4 +474,316 @@ it('keeps the file and the level when the language of the screen changes', async
 
   expect(screen.getByText('Файл не PDF или повреждён. Загрузите другой файл PDF.')).toBeVisible();
   expect(screen.getByRole('combobox', { name: 'Уровень материала' })).toHaveValue('A2');
+});
+
+const QUESTION = 'Do you have the rights to this material?';
+
+// From the page just opened to the question about the rights.
+async function askAboutTheRights(user: UserEvent, file = aFile('Travel.pdf')) {
+  await screen.findByRole('button', { name: 'Choose a file' });
+  await choose(user, 'Choose a file', file);
+  await user.selectOptions(level(), 'A2');
+  await user.click(button('Upload'));
+  return screen.findByRole('dialog', { name: QUESTION });
+}
+
+// The server with its answer to the upload held back or not; what it has been sent is counted.
+function takeTheUploads(answer: () => Response | Promise<Response>) {
+  const forms: FormData[] = [];
+  server.use(
+    http.post(MATERIALS_PATH, async ({ request }) => {
+      forms.push(await request.formData());
+      return answer();
+    }),
+  );
+  return forms;
+}
+const taken = () => HttpResponse.json(material, { status: 201 });
+
+it('asks about the rights to the named file before anything is sent', async () => {
+  const forms = takeTheUploads(taken);
+  const user = openTheUpload();
+
+  const question = await askAboutTheRights(user);
+
+  expect(within(question).getByText('Travel.pdf')).toBeVisible();
+  expect(within(question).getByRole('button', { name: 'Cancel' })).toHaveFocus();
+  expect(forms).toHaveLength(0);
+});
+
+it.each([
+  ['Cancel', (user: UserEvent) => user.click(button('Cancel'))],
+  [
+    'Esc',
+    (_: UserEvent, question: HTMLElement) =>
+      Promise.resolve(fireEvent(question, new Event('cancel', { cancelable: true }))),
+  ],
+])('sends nothing after %s and keeps the form for another try', async (_, close) => {
+  const forms = takeTheUploads(taken);
+  const user = openTheUpload();
+  const question = await askAboutTheRights(user);
+
+  await close(user, question);
+
+  expect(screen.queryByRole('dialog')).toBeNull();
+  expect(screen.getByText('Travel.pdf')).toBeVisible();
+  expect(level()).toHaveValue('A2');
+  expect(button('Upload')).toBeEnabled();
+  expect(forms).toHaveLength(0);
+
+  await user.click(button('Upload'));
+  expect(await screen.findByRole('dialog', { name: QUESTION })).toBeVisible();
+});
+
+it('opens and closes the terms in the window, and starts with them closed each time', async () => {
+  const user = openTheUpload();
+  const question = await askAboutTheRights(user);
+  const terms = within(question).getByRole('button', { name: 'Terms' });
+  expect(terms).toHaveAttribute('aria-expanded', 'false');
+
+  await user.click(terms);
+  expect(await within(question).findByRole('region', { name: 'Terms and policy' })).toBeVisible();
+  expect(terms).toHaveAttribute('aria-expanded', 'true');
+
+  await user.click(terms);
+  expect(within(question).queryByRole('region')).toBeNull();
+
+  await user.click(terms);
+  await user.click(button('Cancel'));
+  await user.click(button('Upload'));
+  await screen.findByRole('dialog', { name: QUESTION });
+  expect(button('Terms')).toHaveAttribute('aria-expanded', 'false');
+  expect(screen.queryByRole('region', { name: 'Terms and policy' })).toBeNull();
+});
+
+it('sends the form once after "Yes, upload", closed until the answer, and opens the library', async () => {
+  const answer = anAnswerHeldBack();
+  const forms = takeTheUploads(async () => {
+    await answer.held();
+    return taken();
+  });
+  const user = openTheUpload();
+  await askAboutTheRights(user);
+
+  await user.dblClick(button('Yes, upload'));
+
+  expect(screen.queryByRole('dialog')).toBeNull();
+  await waitFor(() => expect(forms).toHaveLength(1));
+  expect(button('Uploading…')).toBeDisabled();
+  expect(button('Choose another file')).toBeDisabled();
+  expect(level()).toBeDisabled();
+  expect(screen.getByRole('combobox', { name: 'Study language' })).toBeDisabled();
+  expect(screen.getByText('Travel.pdf')).toBeVisible();
+
+  answer.letItGo();
+
+  expect(await screen.findByRole('heading', { name: 'The page behind Back' })).toBeVisible();
+  expect(forms).toHaveLength(1);
+});
+
+it.each([
+  ['a teacher', teacher, null, 'students'],
+  ['a learner', liza, null, 'self'],
+  ['a user of both roles who learns now', teacherAndLearner, 'learner' as const, 'self'],
+  ['a user of both roles who teaches now', teacherAndLearner, 'teacher' as const, 'students'],
+])('uploads for whom the current role says: %s', async (_, user, role, audience) => {
+  useCurrentRole.setState({ role });
+  const forms = takeTheUploads(taken);
+  const pressing = openTheUpload(user);
+  await askAboutTheRights(pressing);
+
+  await pressing.click(button('Yes, upload'));
+
+  await waitFor(() => expect(forms).toHaveLength(1));
+  expect(forms[0].get('audience')).toBe(audience);
+  expect(forms[0].get('level')).toBe('A2');
+});
+
+it('takes the question back when the limits refuse its file, and asks anew about the next one', async () => {
+  const limits = anAnswerHeldBack();
+  server.use(
+    http.get(UPLOAD_LIMITS_PATH, async () => {
+      await limits.held();
+      return HttpResponse.json(uploadLimits);
+    }),
+  );
+  const forms = takeTheUploads(taken);
+  const user = openTheUpload();
+  await askAboutTheRights(user, aFile('book.pdf', uploadLimits.maxFileSizeBytes + 1));
+
+  limits.letItGo();
+
+  expect(await screen.findByText(TOO_LARGE)).toBeVisible();
+  expect(screen.queryByRole('dialog')).toBeNull();
+  await choose(user, 'Choose another file', aFile('Travel.pdf'));
+  expect(screen.queryByRole('dialog')).toBeNull();
+  await user.click(button('Upload'));
+  expect(
+    within(await screen.findByRole('dialog', { name: QUESTION })).getByText('Travel.pdf'),
+  ).toBeVisible();
+  expect(forms).toHaveLength(0);
+});
+
+it('says why the server has refused, keeps the form and forgets the reason at the next try', async () => {
+  silenceTheErrorLog();
+  const second = anAnswerHeldBack();
+  let answers = 0;
+  takeTheUploads(async () => {
+    answers += 1;
+    if (answers === 2) {
+      await second.held();
+      return taken();
+    }
+    return HttpResponse.json(problem(400, 'material.too-many-pages'), { status: 400 });
+  });
+  const user = openTheUpload();
+  await askAboutTheRights(user);
+
+  await user.click(button('Yes, upload'));
+
+  const reason = 'The file has more than 30 pages. Split it and upload the parts.';
+  expect(await screen.findByText(reason)).toBeVisible();
+  expect(level()).toBeEnabled();
+  expect(level()).toHaveValue('A2');
+  expect(screen.getByText('Travel.pdf')).toBeVisible();
+
+  await user.click(button('Upload'));
+  await user.click(button('Yes, upload'));
+  expect(screen.queryByText(reason)).toBeNull();
+  second.letItGo();
+  expect(await screen.findByRole('heading', { name: 'The page behind Back' })).toBeVisible();
+});
+
+it('keeps the button closed while the server asks to wait', async () => {
+  silenceTheErrorLog();
+  takeTheUploads(() =>
+    HttpResponse.json(problem(429, 'auth.too-many-attempts'), {
+      status: 429,
+      headers: { 'Retry-After': '60' },
+    }),
+  );
+  const user = openTheUpload();
+  await askAboutTheRights(user);
+
+  await user.click(button('Yes, upload'));
+
+  expect(await screen.findByText(/^Too many attempts\. Try again in/)).toBeVisible();
+  expect(button('Upload')).toBeDisabled();
+});
+
+it('waits without the network with the form closed, and goes by itself when it is back', async () => {
+  const forms = takeTheUploads(taken);
+  const user = openTheUpload();
+  await askAboutTheRights(user);
+  act(() => onlineManager.setOnline(false));
+
+  await user.click(button('Yes, upload'));
+
+  expect(button('Uploading…')).toBeDisabled();
+  expect(level()).toBeDisabled();
+  expect(forms).toHaveLength(0);
+
+  act(() => onlineManager.setOnline(true));
+
+  expect(await screen.findByRole('heading', { name: 'The page behind Back' })).toBeVisible();
+  expect(forms).toHaveLength(1);
+});
+
+it('goes once also when both presses come before the next drawing', async () => {
+  const forms = takeTheUploads(taken);
+  const user = openTheUpload();
+  await askAboutTheRights(user);
+  const yes = button('Yes, upload');
+
+  act(() => {
+    yes.click();
+    yes.click();
+  });
+
+  expect(await screen.findByRole('heading', { name: 'The page behind Back' })).toBeVisible();
+  expect(forms).toHaveLength(1);
+});
+
+it('takes the reason of the server away with its file, and says only what is wrong with the next one', async () => {
+  silenceTheErrorLog();
+  takeTheUploads(() => HttpResponse.json(problem(400, 'material.too-many-pages'), { status: 400 }));
+  const user = openTheUpload();
+  await askAboutTheRights(user);
+  await user.click(button('Yes, upload'));
+  expect(await screen.findByText(/more than 30 pages/)).toBeVisible();
+
+  await choose(user, 'Choose another file', aFile('notes.docx'));
+
+  expect(screen.queryByText(/more than 30 pages/)).toBeNull();
+  expect(screen.getAllByRole('alert')).toHaveLength(1);
+  expect(screen.getByText(NOT_A_PDF)).toBeVisible();
+});
+
+it('keeps counting a pause of the server when another file is chosen', async () => {
+  silenceTheErrorLog();
+  takeTheUploads(() =>
+    HttpResponse.json(problem(429, 'auth.too-many-attempts'), {
+      status: 429,
+      headers: { 'Retry-After': '60' },
+    }),
+  );
+  const user = openTheUpload();
+  await askAboutTheRights(user);
+  await user.click(button('Yes, upload'));
+  await screen.findByText(/^Too many attempts/);
+
+  await choose(user, 'Choose another file', aFile('Other.pdf'));
+
+  expect(screen.getByText(/^Too many attempts/)).toBeVisible();
+  expect(button('Upload')).toBeDisabled();
+});
+
+it('shows a refusal of a field at that field and puts the focus there', async () => {
+  silenceTheErrorLog();
+  takeTheUploads(() =>
+    HttpResponse.json(
+      { ...problem(400, 'common.validation'), errors: [{ field: 'level', code: 'unknown' }] },
+      { status: 400 },
+    ),
+  );
+  const user = openTheUpload();
+  await askAboutTheRights(user);
+
+  await user.click(button('Yes, upload'));
+
+  await waitFor(() => expect(level()).toBeInvalid());
+  expect(level()).toHaveAccessibleDescription('Check this field');
+  expect(level()).toHaveFocus();
+  expect(screen.queryByText('It did not work.')).toBeNull();
+});
+
+it('leaves a file on its way to the server when the limits come only then', async () => {
+  const limits = anAnswerHeldBack();
+  const answer = anAnswerHeldBack();
+  server.use(
+    http.get(UPLOAD_LIMITS_PATH, async () => {
+      await limits.held();
+      return HttpResponse.json({ ...uploadLimits, maxPageCount: 7 });
+    }),
+  );
+  silenceTheErrorLog();
+  takeTheUploads(async () => {
+    await answer.held();
+    return new HttpResponse(null, { status: 500 });
+  });
+  const user = openTheUpload();
+  await askAboutTheRights(user, aFile('book.pdf', uploadLimits.maxFileSizeBytes + 1));
+  await user.click(button('Yes, upload'));
+
+  limits.letItGo();
+
+  // The hint shows that the limits have come.
+  expect(await screen.findByText(/up to 7 pages and 50 MB/)).toBeInTheDocument();
+  expect(button('Uploading…')).toBeDisabled();
+  expect(screen.queryByText(TOO_LARGE)).toBeNull();
+
+  answer.letItGo();
+
+  expect(await screen.findByText(TOO_LARGE)).toBeVisible();
+  expect(button('Choose another file')).toBeEnabled();
 });

@@ -71,6 +71,13 @@ type Fixtures = {
   preparedServer: void;
 };
 
+// What the page Upload material asks for as it opens; another tab of a test needs the answers too.
+export async function withTheListsOfTheUpload(page: Page): Promise<void> {
+  await page.route('**/api/v1/cefr-levels', (route) => route.fulfill({ json: cefrLevels }));
+  await page.route('**/api/v1/study-languages', (route) => route.fulfill({ json: studyLanguages }));
+  await page.route('**/api/v1/upload-limits', (route) => route.fulfill({ json: uploadLimits }));
+}
+
 // The repository holds no server, so the tests answer the requests of the application themselves.
 export const test = base.extend<Fixtures>({
   user: [teacherAndLearner, { option: true }],
@@ -98,11 +105,7 @@ export const test = base.extend<Fixtures>({
       await page.route('**/api/v1/policy-versions/current', (route) =>
         route.fulfill({ json: policy }),
       );
-      await page.route('**/api/v1/cefr-levels', (route) => route.fulfill({ json: cefrLevels }));
-      await page.route('**/api/v1/study-languages', (route) =>
-        route.fulfill({ json: studyLanguages }),
-      );
-      await page.route('**/api/v1/upload-limits', (route) => route.fulfill({ json: uploadLimits }));
+      await withTheListsOfTheUpload(page);
       await page.route('**/api/v1/users/me', (route) =>
         user === GUEST
           ? route.fulfill({ status: 401, json: nobodySignedIn })

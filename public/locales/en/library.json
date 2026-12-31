@@ -10,7 +10,13 @@
     "level": "Material level",
     "notChosen": "Not chosen",
     "studyLanguage": "Study language",
-    "submit": "Upload"
+    "submit": "Upload",
+    "rights": {
+      "question": "Do you have the rights to this material?",
+      "terms": "Terms",
+      "confirm": "Yes, upload"
+    },
+    "done": "Material uploaded."
   },
   "split": {
     "title": "Document split"
