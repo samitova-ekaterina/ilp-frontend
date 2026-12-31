@@ -52,7 +52,7 @@ it('leaves a file on its way to the server, whatever the limits say meanwhile', 
 
 it('names the limit known by now before what the server has said of the same file', () => {
   const refused = refusedFile(anotherFile(null, pdf), {
-    reason: 'material.too-large-on-the-way',
+    reason: 'material.size-refused',
   });
 
   expect(refusalOfTheFile(refused, large, false)).toEqual({ reason: 'material.file-too-large' });

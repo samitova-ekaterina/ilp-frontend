@@ -769,13 +769,14 @@ it('leaves a file on its way to the server when the limits come only then', asyn
     }),
   );
   silenceTheErrorLog();
-  takeTheUploads(async () => {
+  const forms = takeTheUploads(async () => {
     await answer.held();
     return new HttpResponse(null, { status: 500 });
   });
   const user = openTheUpload();
   await askAboutTheRights(user, aFile('book.pdf', uploadLimits.maxFileSizeBytes + 1));
   await user.click(button('Yes, upload'));
+  await waitFor(() => expect(forms).toHaveLength(1));
 
   limits.letItGo();
 
@@ -800,13 +801,14 @@ it('gives the focus to the button of the file when the limits come before its re
       return HttpResponse.json(uploadLimits);
     }),
   );
-  takeTheUploads(async () => {
+  const forms = takeTheUploads(async () => {
     await answer.held();
     return refusedWith(413, 'material.file-too-large');
   });
   const user = openTheUpload();
   await askAboutTheRights(user, aFile('book.pdf', uploadLimits.maxFileSizeBytes + 1));
   await user.click(button('Yes, upload'));
+  await waitFor(() => expect(forms).toHaveLength(1));
   limits.letItGo();
   await screen.findByText(/up to 30 pages and 50 MB/);
 
@@ -818,6 +820,34 @@ it('gives the focus to the button of the file when the limits come before its re
 
 const refusedWith = (status: number, code: string, errors?: { field: string; code: string }[]) =>
   HttpResponse.json({ ...problem(status, code), errors }, { status });
+
+it.each([
+  ['one byte under the limit', -1, 'The file is too large.'],
+  ['exactly at it', 0, 'The file is too large.'],
+  ['one byte over it', 1, 'The file is larger than 50 MB.'],
+])(
+  'names the limit that comes after a refused size only where it is the reason: %s',
+  async (_, over, reason) => {
+    silenceTheErrorLog();
+    const limits = anAnswerHeldBack();
+    server.use(
+      http.get(UPLOAD_LIMITS_PATH, async () => {
+        await limits.held();
+        return HttpResponse.json(uploadLimits);
+      }),
+    );
+    takeTheUploads(() => refusedWith(413, 'material.file-too-large'));
+    const user = openTheUpload();
+    await askAboutTheRights(user, aFile('book.pdf', uploadLimits.maxFileSizeBytes + over));
+    await user.click(button('Yes, upload'));
+    expect(await screen.findByRole('alert')).toHaveTextContent(/^The file is too large\./);
+
+    limits.letItGo();
+    await screen.findByText(/up to 30 pages and 50 MB/);
+
+    expect(screen.getByRole('alert')).toHaveTextContent(reason);
+  },
+);
 
 it.each([
   [

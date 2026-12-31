@@ -38,34 +38,23 @@ const limitsKnown = (client: QueryClient) =>
   client.getQueryData<UploadLimitsResponse>(UPLOAD_LIMITS_KEY);
 
 const TOO_LARGE = 413;
-const FORBIDDEN = 403;
 
 // The name this screen has the words for, where the server gives none or a general one.
-function nameOfTheRefusal(
-  { status, problem }: ApiError,
-  file: File,
-  limits: UploadLimitsResponse | undefined,
-): string | null {
+function nameOfTheRefusal({ status, problem }: ApiError): string | null {
   if (status === TOO_LARGE) {
-    // Within the limit known here, and still too large: for a server on the way, which has a limit of its own and
-    // may name no reason, or by a limit changed since. The known number would be wrong.
-    return limits !== undefined && file.size <= limits.maxFileSizeBytes
-      ? 'material.too-large-on-the-way'
-      : 'material.file-too-large';
+    // No number is named: the limit may be of a server on the way or changed since. A file over the limit known
+    // here is told so by the form itself, whenever that limit comes.
+    return 'material.size-refused';
   }
-  if (status === FORBIDDEN && problem?.code === 'auth.forbidden') {
+  if (problem?.code === 'auth.forbidden') {
     return 'upload.role-refused';
   }
   // The general words speak of a hidden character in a text, and no text is typed here.
   return problem?.code === 'common.bad-request' ? 'upload.refused' : null;
 }
 
-function inTheWordsOfTheUpload(
-  error: unknown,
-  file: File,
-  limits: UploadLimitsResponse | undefined,
-): unknown {
-  const code = isApiError(error) ? nameOfTheRefusal(error, file, limits) : null;
+function inTheWordsOfTheUpload(error: unknown): unknown {
+  const code = isApiError(error) ? nameOfTheRefusal(error) : null;
   if (!isApiError(error) || code === null) {
     return error;
   }
@@ -101,7 +90,7 @@ export function useUploadMaterial() {
             asked,
           );
         } catch (error) {
-          throw inTheWordsOfTheUpload(error, upload.file, limitsKnown(client));
+          throw inTheWordsOfTheUpload(error);
         }
         rememberTheStudyLanguage(upload.studyLanguage);
         // The material is saved: what is read after it neither holds the success back nor takes it away.

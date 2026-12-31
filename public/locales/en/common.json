@@ -67,7 +67,6 @@
     },
     "material": {
       "file-too-large": "The file is larger than {{size}} MB. Split it and upload the parts.",
-      "file-too-large_no-limit": "The file is too large. Split it and upload the parts.",
       "unreadable-file": "The file is not a PDF or is damaged. Upload another PDF file.",
       "too-many-pages_one": "The file has more than {{count}} page. Split it and upload the parts.",
       "too-many-pages_other": "The file has more than {{count}} pages. Split it and upload the parts.",
@@ -76,7 +75,7 @@
       "extraction-not-allowed": "The file forbids copying text. Upload a file without this restriction.",
       "no-text-layer": "The file has no text: it is a scan or photos. Upload a PDF with selectable text.",
       "file-changed": "The file was changed or deleted. Choose it again.",
-      "too-large-on-the-way": "The file is too large. Split it and upload the parts."
+      "size-refused": "The file is too large. Split it and upload the parts."
     },
     "upload": {
       "role-refused": "Uploading is not available in your current role. Refresh the page."

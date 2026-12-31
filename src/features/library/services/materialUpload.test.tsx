@@ -13,7 +13,13 @@ import { silenceTheErrorLog } from '../../../shared/testing/log';
 import { shownMessages } from '../../../shared/testing/messages';
 import { anotherTab, aTurnForTheMessages } from '../../../shared/testing/otherTab';
 import { newRequests, withRequests } from '../../../shared/testing/render';
-import { MATERIALS_PATH, problem, server, uploadLimits } from '../../../shared/testing/server';
+import {
+  material,
+  MATERIALS_PATH,
+  problem,
+  server,
+  uploadLimits,
+} from '../../../shared/testing/server';
 import { sentForTheNextUser } from '../../../shared/testing/waitingAction';
 import { MATERIALS_KEY, type Upload, useUploadMaterial } from './materialUpload';
 import { firstStudyLanguage } from './studyLanguages';
@@ -49,7 +55,7 @@ it.each([
   server.use(
     http.post(MATERIALS_PATH, async ({ request }) => {
       forms.push(await request.formData());
-      return HttpResponse.json({}, { status: 201 });
+      return HttpResponse.json(material, { status: 201 });
     }),
   );
   const { result } = renderTheUpload();
@@ -179,7 +185,7 @@ it.each([
   [403, 'auth.forbidden', 'upload.role-refused'],
   [403, 'auth.csrf', 'auth.csrf'],
   [400, 'common.bad-request', 'upload.refused'],
-  [413, 'material.file-too-large', 'material.file-too-large'],
+  [413, 'material.file-too-large', 'material.size-refused'],
   [415, 'material.unreadable-file', 'material.unreadable-file'],
   [409, 'common.conflict', 'common.conflict'],
 ])('gives the refusal %i %s the name %s', async (status, code, name) => {
@@ -201,7 +207,7 @@ it('names a file that can no longer be read as found here, and asks the server n
   server.use(
     http.post(MATERIALS_PATH, () => {
       asked += 1;
-      return HttpResponse.json({}, { status: 201 });
+      return HttpResponse.json(material, { status: 201 });
     }),
   );
   const { result } = renderTheUpload();
@@ -216,23 +222,14 @@ it('names a file that can no longer be read as found here, and asks the server n
   expect(asked).toBe(0);
 });
 
-it.each([
-  ['over the limit known by now', 3, 'material.file-too-large'],
-  ['exactly at it, so another server has refused', 4, 'material.too-large-on-the-way'],
-  ['with no limit known', undefined, 'material.file-too-large'],
-])('names a refused size of a file %s', async (_, maxFileSizeBytes, code) => {
+it('names a refused size also when the server on the way says nothing of it', async () => {
   silenceTheErrorLog();
   server.use(http.post(MATERIALS_PATH, () => new HttpResponse(null, { status: 413 })));
-  const requests = newRequests();
-  requests.setQueryData(
-    UPLOAD_LIMITS_KEY,
-    maxFileSizeBytes && { ...uploadLimits, maxFileSizeBytes },
-  );
-  const { result } = renderTheUpload(requests);
+  const { result } = renderTheUpload();
 
   const refused = await act(() => result.current.mutateAsync(upload).catch((error) => error));
 
-  expect(refused).toMatchObject({ status: 413, problem: { code } });
+  expect(refused).toMatchObject({ status: 413, problem: { code: 'material.size-refused' } });
 });
 
 it.each([
