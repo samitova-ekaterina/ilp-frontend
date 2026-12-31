@@ -25,3 +25,16 @@ console.log(
 if (!reaches(detected, least)) {
   process.exitCode = 1;
 }
+// For the comparison: the time of every file, and the machine of its part. A change that broke the run has no time.
+for (const [name, { mutants }] of Object.entries(joined.files)) {
+  const [part] = mutants[0].id.split('-');
+  const machine = `${folder}/machine-${part}.txt`;
+  const known = mutants.filter(({ duration }) => typeof duration === 'number');
+  const time = (some) => Math.round(some.reduce((sum, { duration }) => sum + duration, 0));
+  // A static change is tried with all the tests, because it is made while the file is loaded.
+  const loaded = known.filter((mutant) => mutant.static);
+  const words = existsSync(machine) ? readFileSync(machine, 'utf8') : 'unknown';
+  console.log(
+    `TIME part=${part} file=${name} ms=${time(known)} changes=${mutants.length} untimed=${mutants.length - known.length} static=${loaded.length} staticMs=${time(loaded)} machine=${words}`,
+  );
+}

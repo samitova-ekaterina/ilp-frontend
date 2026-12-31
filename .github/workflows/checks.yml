@@ -1,4 +1,6 @@
+# A branch for a measurement only: three ways to divide the mutation tests on the same code. It is not merged.
 name: Checks
+run-name: 'Compare the parts: variant ${{ inputs.variant }}, series ${{ inputs.series }}'
 
 on:
   # A working branch is checked by its pull request, a draft one included: one commit, one run.
@@ -7,6 +9,16 @@ on:
   pull_request:
     branches: [develop, main]
   workflow_dispatch:
+    inputs:
+      variant:
+        description: 'a: eleven parts by the length of the files, b: eight by their time, c: eleven by their time'
+        type: choice
+        options: [a, b, c]
+        required: true
+      series:
+        description: 'The number of the series'
+        type: string
+        required: true
 
 permissions:
   contents: read
@@ -247,8 +259,7 @@ jobs:
       # The other parts go on when one has failed, so only the failed one has to run again.
       fail-fast: false
       matrix:
-        # Eleven parts: together with the other jobs that wait for the build they need twenty machines at once, as many as a free account of GitHub has.
-        part: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11]
+        part: ${{ fromJSON(inputs.variant == 'b' && '[1, 2, 3, 4, 5, 6, 7, 8]' || '[1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11]') }}
     steps:
       - name: Check out the code
         uses: actions/checkout@v6
@@ -260,7 +271,7 @@ jobs:
       - name: Install the libraries
         run: npm ci
       - name: Choose the files of this part
-        run: node scripts/mutation-part.mjs ${{ matrix.part }} ${{ strategy.job-total }}
+        run: node scripts/mutation-part.mjs ${{ matrix.part }} ${{ strategy.job-total }} ${{ inputs.variant }}
       - name: Run the mutation tests of these files
         run: npm run test:mutation -- reports/stryker-part.json
       - name: Save the report of this part

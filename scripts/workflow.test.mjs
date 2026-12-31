@@ -27,7 +27,7 @@ test('the checks start for develop and main and for every pull request into them
     assert.deepEqual(rest, {});
   }
   assert.ok('workflow_dispatch' in workflow.on);
-  assert.deepEqual([byHand ?? {}, more], [{}, {}]);
+  assert.deepEqual([Object.keys(byHand.inputs), more], [['variant', 'series'], {}]);
   assert.deepEqual(workflow.permissions, { contents: 'read' });
   // A job with rights of its own would not have these.
   for (const [name, job] of Object.entries(jobs)) {
@@ -182,7 +182,10 @@ test('every job waits for its own ones, and the parts do not stop each other', (
   });
   const parts = { 'e2e-parts': 6, 'mutation-parts': 11 };
   for (const [name, { strategy }] of Object.entries(jobs)) {
-    const part = Array.from({ length: parts[name] ?? 0 }, (_, index) => index + 1);
+    const part =
+      name === 'mutation-parts'
+        ? "${{ fromJSON(inputs.variant == 'b' && '[1, 2, 3, 4, 5, 6, 7, 8]' || '[1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11]') }}"
+        : Array.from({ length: parts[name] ?? 0 }, (_, index) => index + 1);
     const divided = { 'fail-fast': false, matrix: { part } };
     assert.deepEqual(strategy, parts[name] ? divided : undefined, name);
   }
@@ -357,7 +360,7 @@ test('every job takes exactly its steps, in their order: what is saved or joined
     'mutation-parts': [
       ...start,
       ['npm ci'],
-      [`node scripts/mutation-part.mjs ${part} ${parts}`],
+      [`node scripts/mutation-part.mjs ${part} ${parts} \${{ inputs.variant }}`],
       ['npm run test:mutation -- reports/stryker-part.json'],
       'upload-artifact',
     ],
