@@ -278,14 +278,37 @@ it('names a file that can no longer be read as found here, and asks the server n
   expect(asked).toBe(0);
 });
 
-it('names a refused size also when the server on the way says nothing of it', async () => {
+const NO_NUMBER = 'Upload material: The file is too large. Split it and upload the parts.';
+
+it.each([
+  ['one byte over the limit known by then', -1, /: The file is larger than \d/],
+  ['exactly at it', 0, NO_NUMBER],
+  ['one byte under it', 1, NO_NUMBER],
+  ['with no limit known', undefined, NO_NUMBER],
+])('names the limit to a user who has left, for a file %s', async (_, above, said) => {
   silenceTheErrorLog();
-  server.use(http.post(MATERIALS_PATH, () => new HttpResponse(null, { status: 413 })));
-  const { result } = renderTheUpload();
+  const requests = newRequests();
+  for (const body of [problem(413, 'material.file-too-large'), null]) {
+    requests.removeQueries({ queryKey: UPLOAD_LIMITS_KEY });
+    server.use(
+      http.post(MATERIALS_PATH, () => {
+        // The limits come while the file is on its way.
+        if (above !== undefined) {
+          const maxFileSizeBytes = upload.file.size + above;
+          requests.setQueryData(UPLOAD_LIMITS_KEY, { ...uploadLimits, maxFileSizeBytes });
+        }
+        return new HttpResponse(body && JSON.stringify(body), { status: 413 });
+      }),
+    );
+    const { result } = renderTheUpload(requests);
 
-  const refused = await act(() => result.current.mutateAsync(upload).catch((error) => error));
+    const refused = await act(() => result.current.mutateAsync(upload).catch((error) => error));
 
-  expect(refused).toMatchObject({ status: 413, problem: { code: 'material.size-refused' } });
+    const meta = requests.getMutationCache().getAll().at(-1)!.meta!;
+    expect(
+      refusalOfALeftForm(refused, meta.nameOfTheForm!, meta.valuesOfTheTexts!(upload, requests)),
+    ).toMatch(said);
+  }
 });
 
 it.each([
@@ -410,8 +433,11 @@ it('sends nothing for a user who has left while the file was looked at', async (
 
 it.each([
   [413, 'material.file-too-large', null],
+  [400, 'material.no-text-layer', null],
+  [415, 'material.unreadable-file', null],
   [403, 'auth.forbidden', 60],
-])('leaves the time to wait out only for a refused size: %i', async (status, code, seconds) => {
+  [429, 'common.too-many-requests', 60],
+])('leaves the time to wait out only for a refused file: %i %s', async (status, code, seconds) => {
   silenceTheErrorLog();
   server.use(
     http.post(MATERIALS_PATH, () =>

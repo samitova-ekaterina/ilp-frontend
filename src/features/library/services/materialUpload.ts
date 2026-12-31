@@ -59,23 +59,28 @@ const CONFLICT = 409;
 // Said before anything is taken: the server is not there now.
 const UNAVAILABLE = 503;
 
-// The name this screen has the words for, where the server gives none or a general one.
-function nameOfTheRefusal({ status, problem }: ApiError): string | null {
-  if (status === TOO_LARGE) {
-    // No number is named: the limit may be of a server on the way or changed since. A file over the limit known
-    // here is told so by the form itself, whenever that limit comes.
-    return 'material.size-refused';
-  }
-  if (problem?.code === 'auth.forbidden') {
-    return 'upload.role-refused';
-  }
+// The names this screen has words of its own for, by the general names of the server.
+const NAMES_OF_THE_UPLOAD: Partial<Record<string, string>> = {
+  'auth.forbidden': 'upload.role-refused',
   // The general words speak of a hidden character in a text, and no text is typed here.
-  return problem?.code === 'common.bad-request' ? 'upload.refused' : null;
+  'common.bad-request': 'upload.refused',
+};
+
+function nameOfTheRefusal(
+  { status, problem }: ApiError,
+  file: File,
+  limits: UploadLimitsResponse | undefined,
+): string | undefined {
+  if (status === TOO_LARGE) {
+    // The number is named only for a file over the limit known here: another limit may be of a server on the way.
+    return fileFault(file, limits) ?? 'material.size-refused';
+  }
+  return problem === null ? undefined : (NAMES_OF_THE_UPLOAD[problem.code] ?? problem.code);
 }
 
-function inTheWordsOfTheUpload(error: unknown): unknown {
-  const code = isApiError(error) ? nameOfTheRefusal(error) : null;
-  if (!isApiError(error) || code === null) {
+function inTheWordsOfTheUpload(error: unknown, file: File, client: QueryClient): unknown {
+  const code = isApiError(error) ? nameOfTheRefusal(error, file, limitsKnown(client)) : undefined;
+  if (!isApiError(error) || code === undefined) {
     return error;
   }
   const { status, message, problem, retryAfterSeconds } = error;
@@ -83,8 +88,8 @@ function inTheWordsOfTheUpload(error: unknown): unknown {
     status,
     { requestId: '', title: 'Refused', ...problem, code, detail: message, status },
     error,
-    // A pause does not make a file smaller, and it would keep the refusal beside the next file.
-    status === TOO_LARGE ? null : retryAfterSeconds,
+    // A pause does not make a refused file better, and it would keep the refusal beside the next file.
+    code.startsWith('material.') ? null : retryAfterSeconds,
   );
 }
 
@@ -165,7 +170,7 @@ export function useUploadMaterial() {
           );
         } catch (error) {
           if (!sent || !mayBeSaved(error)) {
-            throw inTheWordsOfTheUpload(error);
+            throw inTheWordsOfTheUpload(error, upload.file, client);
           }
           unconfirmed = new OutcomeUnknown(error);
         }

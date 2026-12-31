@@ -62,7 +62,6 @@ it.each([
   ['a refusal of the file', { code: 'material.no-text-layer', waitSeconds: null }, scan],
   ['another refusal', { code: 'common.conflict', waitSeconds: null }, null],
   ['a refusal without a reason', { code: null, waitSeconds: null }, null],
-  ['a pause, which ends by itself', { code: 'material.no-text-layer', waitSeconds: 60 }, null],
   ['no refusal', null, null],
 ])('takes for the file only what is said of it: %s', (_, refusal, reason) => {
   expect(reasonAboutTheFile(refusal)).toEqual(reason);

@@ -25,13 +25,9 @@ export function refusedFile(chosen: ChosenFile, refused: RefusalOfAFile): Chosen
   return { ...chosen, refused };
 }
 
-// The refusals of the server about the file itself are named so. One that ends by itself is of the server, not of the file.
+// The refusals of the server about the file itself are named so.
 export function reasonAboutTheFile(refusal: Refusal | null): RefusalOfAFile | null {
-  return refusal !== null &&
-    refusal.waitSeconds === null &&
-    refusal.code?.startsWith('material.') === true
-    ? { reason: refusal.code }
-    : null;
+  return refusal?.code?.startsWith('material.') === true ? { reason: refusal.code } : null;
 }
 
 // Looked at in each drawing: the limits may come after the choice. A file on its way is left to the server.

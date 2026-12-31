@@ -1085,6 +1085,25 @@ it.each([
   },
 );
 
+it('keeps a refusal of the file with that file also when the server asks to wait', async () => {
+  silenceTheErrorLog();
+  takeTheUploads(() =>
+    HttpResponse.json(problem(400, 'material.no-text-layer'), {
+      status: 400,
+      headers: { 'Retry-After': '60' },
+    }),
+  );
+  const user = openTheUpload();
+  await askAboutTheRights(user);
+  await user.click(button('Yes, upload'));
+  expect(await screen.findByRole('alert')).toHaveTextContent(/^The file has no text/);
+
+  await choose(user, 'Choose another file', aFile('Other.pdf'));
+
+  expect(screen.queryByText(/The file has no text/)).toBeNull();
+  expect(button('Upload')).toBeEnabled();
+});
+
 it('stays closed while an upload from this form opened earlier is on its way', async () => {
   askOnce('material-upload');
   openTheUpload();
