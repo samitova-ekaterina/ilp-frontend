@@ -134,13 +134,22 @@ test('a part keeps the settings and all the files, takes its share and leaves th
   });
 });
 
-test('the plugin lets Stryker test the changes of its part and answers for the others with one reason', async () => {
+test('the plugin lets Stryker test the changes of its part, the ones that may need most tests first, and answers for the others with one reason', async () => {
   const [{ kind, name, injectableClass: Share }, ...more] = strykerPlugins;
   assert.deepEqual([kind, name, Share.inject, more], ['Checker', 'share', ['options'], []]);
   const share = new Share({ share: { part: 2, parts: 3 } });
   await share.init();
-  const changes = ['0', '1', '2', '4', '10'].map((id) => ({ id }));
-  assert.deepEqual(await share.group(changes), [['0', '1', '2', '4', '10']]);
+  // A change that works while a file is being loaded needs all the tests, however few of them reach it later.
+  const changes = [
+    { id: '0', static: true, coveredBy: ['one', 'two', 'three'] },
+    { id: '1', static: false },
+    { id: '2', static: false, coveredBy: ['one'] },
+    { id: '4', static: false, coveredBy: ['one', 'two'] },
+    { id: '7', static: true, coveredBy: ['one'] },
+    { id: '10', static: false, coveredBy: ['one', 'two', 'three'] },
+    { id: '13', static: true, coveredBy: [] },
+  ];
+  assert.deepEqual(await share.group(changes), [['7'], ['13'], ['10'], ['4'], ['1'], ['0', '2']]);
   const own = { status: 'passed' };
   const another = { status: 'compileError', reason: ANOTHER_PART };
   assert.deepEqual(await share.check(changes), {
@@ -148,7 +157,9 @@ test('the plugin lets Stryker test the changes of its part and answers for the o
     1: own,
     2: another,
     4: own,
+    7: own,
     10: own,
+    13: own,
   });
   // Stryker stops at a setting that its schema does not allow.
   const number = { type: 'integer', minimum: 1 };
