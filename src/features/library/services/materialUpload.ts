@@ -1,5 +1,9 @@
 import { type QueryClient, useMutation } from '@tanstack/react-query';
-import type { MaterialResponse, UploadLimitsResponse } from '../../../shared/models/api';
+import type {
+  MaterialResponse,
+  MaterialUploadRequest,
+  UploadLimitsResponse,
+} from '../../../shared/models/api';
 import type { Role } from '../../../shared/models/role';
 import { takeTheChangeOfTheLinks } from '../../../shared/services/learningLinks';
 import { tellTheChangeOfTheLinks } from '../../../shared/services/otherTabs';
@@ -25,13 +29,17 @@ export type Upload = {
 
 // The browser itself writes the type of a form with a file and the border between its parts.
 function formOf({ file, level, studyLanguage, role }: Upload): FormData {
+  // Checked against the description of the server: a field renamed or taken away there stops the build here.
+  const fields = {
+    file,
+    level,
+    studyLanguage,
+    audience: role === 'teacher' ? 'students' : 'self',
+    // Sent only after "Yes, upload" in the window about the rights.
+    rightsConfirmed: 'true',
+  } satisfies MaterialUploadRequest;
   const form = new FormData();
-  form.append('file', file);
-  form.append('level', level);
-  form.append('studyLanguage', studyLanguage);
-  form.append('audience', role === 'teacher' ? 'students' : 'self');
-  // Sent only after "Yes, upload" in the window about the rights.
-  form.append('rightsConfirmed', 'true');
+  Object.entries(fields).forEach(([name, value]) => form.append(name, value));
   return form;
 }
 
