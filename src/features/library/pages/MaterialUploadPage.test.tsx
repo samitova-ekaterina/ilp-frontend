@@ -7,6 +7,7 @@ import { MemoryRouter } from 'react-router';
 import { afterEach, expect, it, vi } from 'vitest';
 import type { MeResponse } from '../../../shared/models/api';
 import { answered, askOnce, numberOf } from '../../../shared/services/actions';
+import * as otherTabs from '../../../shared/services/otherTabs';
 import { useCurrentRole } from '../../../shared/services/currentRole';
 import { anAnswerHeldBack } from '../../../shared/testing/heldAnswer';
 import { silenceTheErrorLog } from '../../../shared/testing/log';
@@ -19,6 +20,7 @@ import {
   liza,
   MATERIALS_PATH,
   material,
+  ME_PATH,
   nobodySignedIn,
   problem,
   server,
@@ -1023,6 +1025,65 @@ it.each([
   expect(level()).toBeEnabled();
   expect(forms).toHaveLength(sentBefore);
 });
+
+it.each([
+  ['the first try, when the limits that come meanwhile are less', 0, TOO_LARGE],
+  ['the first try, when it is changed meanwhile', 0, CHANGED],
+  ['the second try, when the limits that come meanwhile are less', 1, TOO_LARGE],
+  ['the second try, when it is changed meanwhile', 1, CHANGED],
+])(
+  'does not send the file after it is asked who is signed in before %s',
+  async (_, sentBefore, reason) => {
+    silenceTheErrorLog();
+    // This tab hears of no other one, so it asks who is signed in before each try.
+    vi.spyOn(otherTabs, 'canHearTheOtherTabs').mockReturnValue(false);
+    document.cookie = 'XSRF-TOKEN=out-of-date; Path=/';
+    const limits = anAnswerHeldBack();
+    const whoAmI = anAnswerHeldBack();
+    const forms = takeTheUploads(() => refusedWith(403, 'auth.csrf'));
+    let asked = 0;
+    server.use(
+      http.get(UPLOAD_LIMITS_PATH, async () => {
+        await limits.held();
+        return HttpResponse.json(uploadLimits);
+      }),
+      http.get(LANGUAGES_PATH, () => {
+        document.cookie = 'XSRF-TOKEN=in-time; Path=/';
+        return HttpResponse.json([]);
+      }),
+    );
+    const file = aFile(
+      'book.pdf',
+      reason === TOO_LARGE ? uploadLimits.maxFileSizeBytes + 1 : undefined,
+    );
+    const user = openTheUpload();
+    await askAboutTheRights(user, file);
+    server.use(
+      http.get(ME_PATH, async () => {
+        asked += 1;
+        if (asked > sentBefore) {
+          await whoAmI.held();
+        }
+        return HttpResponse.json(teacher);
+      }),
+    );
+    await user.click(button('Yes, upload'));
+    await waitFor(() => expect(whoAmI.asked()).toBe(1));
+    expect(forms).toHaveLength(sentBefore);
+
+    if (reason === TOO_LARGE) {
+      limits.letItGo();
+      await screen.findByText(/up to 30 pages and 50 MB/);
+    } else {
+      changeOnTheDisk(file);
+    }
+    whoAmI.letItGo();
+
+    expect(await screen.findByRole('alert')).toHaveTextContent(reason);
+    expect(level()).toBeEnabled();
+    expect(forms).toHaveLength(sentBefore);
+  },
+);
 
 it('stays closed while an upload from this form opened earlier is on its way', async () => {
   askOnce('material-upload');

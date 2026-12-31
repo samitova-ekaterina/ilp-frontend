@@ -145,10 +145,8 @@ export function useUploadMaterial() {
             { method: 'POST', body: formOf(upload) },
             {
               ...asked,
-              // The look takes time, so who is signed in and whether the user has stayed are checked after it.
               beforeSending: async () => {
-                await lookAtTheFile(upload.file, client);
-                await asked.beforeSending?.();
+                await asked.beforeSending(() => lookAtTheFile(upload.file, client));
                 sent = true;
               },
               onRefusedToken: () => {

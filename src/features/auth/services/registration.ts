@@ -67,12 +67,12 @@ export function useRegister() {
       async (form: RegistrationRequest, asked, client) => {
         rememberTheAcceptedAction(null);
         // The request may have waited for the network over the end of a month: what was offered then may not be now.
-        const beforeSending = async () => {
-          if (!isTheMonthStillOffered(form, client.getQueryData(COUNTRIES_KEY))) {
-            throw new MonthOutOfRange();
-          }
-          await asked.beforeSending();
-        };
+        const beforeSending = () =>
+          asked.beforeSending(() => {
+            if (!isTheMonthStillOffered(form, client.getQueryData(COUNTRIES_KEY))) {
+              throw new MonthOutOfRange();
+            }
+          });
         await request<void>(
           '/api/v1/users',
           {
