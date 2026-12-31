@@ -114,5 +114,6 @@
     "title": "Terms and policy",
     "version": "Version {{number}}",
     "failed": "The terms did not load."
-  }
+  },
+  "uploadMaterial": "Upload material"
 }

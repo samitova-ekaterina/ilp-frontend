@@ -21,11 +21,11 @@ import { useClosedWhileSending } from '../../../shared/services/closedWhileSendi
 import { applyRefusal, fieldErrorText } from '../../../shared/services/formRefusals';
 import { languageName } from '../../../shared/services/languages';
 import { takeTheLostFocus } from '../../../shared/services/lostFocus';
+import { LIBRARY_PATH } from '../../../shared/services/libraryPaths';
 import { openAddress } from '../../../shared/services/openAddress';
 import { hasLeft, useNotSentAfterLeaving } from '../../../shared/services/owner';
 import { reasonOf, type Refusal, refusalText } from '../../../shared/services/refusals';
 import { useShownRefusal } from '../../../shared/services/shownRefusal';
-import { LIBRARY_PATH } from '../paths';
 import { ACCEPTED_FILES, fileFault } from '../services/fileCheck';
 import { useUploadMaterial } from '../services/materialUpload';
 import { firstStudyLanguage } from '../services/studyLanguages';

@@ -29,6 +29,11 @@ export async function takeTheChangeOfTheLinks(client: QueryClient): Promise<void
   await client.invalidateQueries({ queryKey: LEARNING_LINKS_KEY });
 }
 
+// A user who learns alone or has not begun with anybody uploads the materials; the others get them from a teacher.
+export function mayLearnAlone(links: readonly LearningLinkResponse[]): boolean {
+  return links.length === 0 || links.some((link) => link.kind === 'self_directed');
+}
+
 export function hasTeacher(links: readonly LearningLinkResponse[]): boolean {
   return links.some((link) => link.kind === 'with_teacher');
 }

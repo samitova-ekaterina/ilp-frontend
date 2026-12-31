@@ -692,6 +692,30 @@ test('a refused role is told at the top, and the form stays filled', async ({ pa
   await expect(page.locator('form').getByRole('alert')).toHaveCount(0);
 });
 
+for (const [who, user, home] of [
+  ['a teacher with no lessons', teacherAndLearner, '/lessons'],
+  ['a learner with nothing to practise', learner, '/today'],
+] as const) {
+  test.describe(`the empty home page of ${who}`, () => {
+    test.use({ user });
+
+    test('has the way to the upload in reach', async ({ page }) => {
+      await page.goto(home);
+      const upload = page.getByRole('main').getByRole('link', { name: 'Upload material' });
+      await expect(upload).toBeInViewport({ ratio: 1 });
+      expect((await upload.boundingBox())!.height).toBeGreaterThanOrEqual(44);
+      expect(await problemsOn(page)).toEqual([]);
+
+      await upload.click();
+
+      await expect(page).toHaveURL(/\/library\/upload$/);
+      await expect(page.getByRole('heading', { level: 1 })).toHaveText('Upload material');
+      await page.getByRole('link', { name: 'Back' }).click();
+      await expect(page).toHaveURL(new RegExp(`${home}$`));
+    });
+  });
+}
+
 test('a connection lost during the sending is told, and the form can be sent again', async ({
   page,
 }) => {
