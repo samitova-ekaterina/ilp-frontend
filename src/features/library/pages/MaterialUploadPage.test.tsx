@@ -37,12 +37,10 @@ function openTheUpload(user: MeResponse = teacher) {
 const button = (name: string) => screen.getByRole('button', { name });
 const level = () => screen.getByRole('combobox', { name: 'Material level' });
 
+// As large as it says: a request does not go with a size that is not of its file.
 function aFile(name: string, size?: number): File {
-  const file = new File(['%PDF'], name, { type: name.endsWith('.pdf') ? 'application/pdf' : '' });
-  if (size !== undefined) {
-    Object.defineProperty(file, 'size', { value: size });
-  }
-  return file;
+  const type = name.endsWith('.pdf') ? 'application/pdf' : '';
+  return new File([size === undefined ? '%PDF' : new Uint8Array(size)], name, { type });
 }
 
 // jsdom opens no window of the system: the test sees that the button asks for one and gives the file itself.
