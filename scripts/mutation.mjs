@@ -7,7 +7,7 @@ export const ANOTHER_PART = 'Another part tests this change.';
 const isOfAnother = ({ status, statusReason }) =>
   status === 'CompileError' && statusReason === ANOTHER_PART;
 
-// The changes are dealt out as cards, one by one: those of one file, often equally long to test, go to different parts.
+// The changes are dealt out by their numbers: neighbours, often equally long to test, go to different parts.
 export function isOwn(id, { part, parts }) {
   return Number(id) % parts === part - 1;
 }

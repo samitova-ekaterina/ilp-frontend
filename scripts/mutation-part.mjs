@@ -13,4 +13,6 @@ writeFileSync(
   'reports/stryker-part.json',
   JSON.stringify(partSettings(settings, { part, parts }), null, 2),
 );
-console.log(`Part ${part} of ${parts}: of every ${parts} changes of the code it tests one.`);
+console.log(
+  `Part ${part} of ${parts}: it tests the changes whose number divided by ${parts} leaves ${part - 1}.`,
+);

@@ -109,16 +109,14 @@ function reportsOf(files, ...testsOfParts) {
 
 const twoOf = (files) => reportsOf(files, ONE_TEST, ONE_TEST);
 
-test('every change belongs to one part, neighbours go to different ones, and the parts are of one size', () => {
+test('every change belongs to one part by its number, also when some numbers are missing, and neighbours go to different parts', () => {
+  const numbers = Array.from({ length: 100 }, (_, id) => id).filter((id) => id % 7 !== 3);
   for (const parts of [1, 2, 12]) {
-    const sizes = Array(parts).fill(0);
-    for (let id = 0; id < 100; id++) {
-      const own = sizes.keys().filter((index) => isOwn(String(id), { part: index + 1, parts }));
-      const [index, ...more] = own;
-      assert.deepEqual([index, more], [id % parts, []]);
-      sizes[index]++;
+    for (const id of numbers) {
+      const all = Array.from({ length: parts }, (_, index) => ({ part: index + 1, parts }));
+      const own = all.filter((share) => isOwn(String(id), share)).map(({ part }) => part);
+      assert.deepEqual(own, [(id % parts) + 1]);
     }
-    assert.ok(Math.max(...sizes) - Math.min(...sizes) <= 1);
   }
 });
 
@@ -171,6 +169,30 @@ test('the plugin lets Stryker test the changes of its part, first the ones that 
     type: 'object',
     properties: { part: number, parts: number },
     required: ['part', 'parts'],
+  });
+});
+
+test('the settings leave out no kind of change and no part of a file', () => {
+  const { mutate, ...others } = JSON.parse(
+    readFileSync(join(scripts, '..', 'stryker.config.json'), 'utf8'),
+  );
+  assert.deepEqual(
+    mutate.filter((name) => !/^src\/[\w/]+\.ts$/.test(name)),
+    [],
+  );
+  // One more setting can make Stryker test less, and the score would not show it: whoever adds one says it here too.
+  assert.deepEqual(others, {
+    $schema: './node_modules/@stryker-mutator/core/schema/stryker-schema.json',
+    testRunner: 'vitest',
+    vitest: { configFile: 'vitest.mutation.config.ts' },
+    coverageAnalysis: 'perTest',
+    // A change that reaches the limit counts as noticed, so the limit has to be longer than any run of all the tests.
+    timeoutMS: 180_000,
+    reporters: ['clear-text', 'progress', 'html', 'json'],
+    htmlReporter: { fileName: 'reports/mutation/index.html' },
+    jsonReporter: { fileName: 'reports/mutation/mutation.json' },
+    thresholds: { high: 90, low: 80, break: 80 },
+    tempDirName: 'reports/.stryker-tmp',
   });
 });
 
@@ -597,7 +619,10 @@ test('the script writes the settings of a part for the real settings', () => {
   put('stryker.config.json', settings);
   const { status, stdout } = run('mutation-part.mjs', '11', '12');
   assert.equal(status, 0);
-  assert.equal(stdout, 'Part 11 of 12: of every 12 changes of the code it tests one.\n');
+  assert.equal(
+    stdout,
+    'Part 11 of 12: it tests the changes whose number divided by 12 leaves 10.\n',
+  );
   const written = JSON.parse(readFileSync(join(folder, 'reports/stryker-part.json'), 'utf8'));
   assert.deepEqual(written, partSettings(JSON.parse(settings), { part: 11, parts: 12 }));
 });
