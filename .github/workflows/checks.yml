@@ -49,7 +49,6 @@ jobs:
 
   build:
     name: Build
-    needs: style
     runs-on: ubuntu-latest
     steps:
       - name: Check out the code
@@ -116,7 +115,8 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        part: [1, 2, 3, 4, 5, 6]
+        # With the mutation tests and the other jobs up to 26 machines work at once: GitHub Pro gives 40, a free account 20.
+        part: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12]
     steps:
       - name: Check out the code
         uses: actions/checkout@v6
@@ -138,8 +138,35 @@ jobs:
         with:
           path: ~/.cache/ms-playwright
           key: playwright-${{ hashFiles('package-lock.json') }}
+      - name: Restore the system packages of the browsers downloaded by earlier runs
+        id: packages
+        uses: actions/cache/restore@v5
+        with:
+          path: ~/.cache/browser-packages
+          # Only the beginning of the key: the packages that were saved last.
+          key: browser-packages-
+          restore-keys: browser-packages-
       - name: Install the browsers of the tests
-        run: npx playwright install --with-deps chromium firefox webkit
+        id: browsers
+        # apt downloads only what is not in its folder: the storage of Ubuntu sometimes needs ten minutes and more for these packages.
+        run: |
+          mkdir -p ~/.cache/browser-packages
+          sudo cp -rT ~/.cache/browser-packages /var/cache/apt/archives
+          npx playwright install --with-deps chromium firefox webkit
+          sudo apt-get autoclean
+          rm -rf ~/.cache/browser-packages/*
+          find /var/cache/apt/archives -maxdepth 1 -name '*.deb' -exec cp -t ~/.cache/browser-packages {} +
+          names=$(ls ~/.cache/browser-packages)
+          sum=$(sha256sum <<< "$names")
+          echo "key=browser-packages-${sum:0:16}" >> "$GITHUB_OUTPUT"
+          du -sh ~/.cache/browser-packages
+      # The key is made of the names of the packages, and a name has the version in it: a package that has changed is saved under a new key.
+      - name: Save the system packages of the browsers when they have changed
+        if: ${{ steps.browsers.outputs.key != steps.packages.outputs.cache-matched-key }}
+        uses: actions/cache/save@v5
+        with:
+          path: ~/.cache/browser-packages
+          key: ${{ steps.browsers.outputs.key }}
       - name: Run this part of the end-to-end tests with the accessibility check
         env:
           PLAYWRIGHT_BLOB_OUTPUT_DIR: reports/e2e-blob
@@ -212,15 +239,15 @@ jobs:
         if: always()
         run: test "${{ needs.e2e-parts.result }}" = success
 
+  # It takes nothing from the other jobs, so it does not wait for them: these parts and the end-to-end tests are the longest.
   mutation-parts:
     name: Mutation tests, part ${{ matrix.part }}
-    needs: build
     runs-on: ubuntu-latest
     strategy:
       # The other parts go on when one has failed, so only the failed one has to run again.
       fail-fast: false
       matrix:
-        part: [1, 2, 3, 4, 5, 6]
+        part: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10]
     steps:
       - name: Check out the code
         uses: actions/checkout@v6
@@ -231,9 +258,9 @@ jobs:
           cache: npm
       - name: Install the libraries
         run: npm ci
-      - name: Choose the files of this part
+      - name: Write the settings of this part
         run: node scripts/mutation-part.mjs ${{ matrix.part }} ${{ strategy.job-total }}
-      - name: Run the mutation tests of these files
+      - name: Run the mutation tests of this part
         run: npm run test:mutation -- reports/stryker-part.json
       - name: Save the report of this part
         if: always()
@@ -248,7 +275,7 @@ jobs:
   mutation:
     name: Mutation tests
     needs: mutation-parts
-    # It runs also when a part has failed, and then names the files that were not checked.
+    # It runs also when a part has failed, and then says how many changes were not tested.
     if: ${{ !cancelled() && needs.mutation-parts.result != 'skipped' }}
     runs-on: ubuntu-latest
     steps:
@@ -262,7 +289,7 @@ jobs:
         uses: actions/download-artifact@v8
         with:
           pattern: mutation-part-*
-          path: reports/mutation
+          path: reports/mutation-parts
           merge-multiple: true
       - name: Join the reports and check the threshold
         id: join

@@ -511,7 +511,7 @@ test('a page or a list to read that is missing or empty fails the job after a su
   );
   put(
     'reports/mutation/mutation.json',
-    '{"files":{"a.ts":{"mutants":[{"id":"1-0","status":"Killed"},{"id":"2-0","status":"Killed"}]}}}',
+    '{"files":{"a.ts":{"mutants":[{"id":"0","status":"Killed"}]}}}',
   );
   put('package-lock.json', '{"packages":{"":{},"node_modules/a":{}}}');
   const none = { info: 0, low: 0, moderate: 0, high: 0, critical: 0, total: 0 };
@@ -525,7 +525,7 @@ test('a page or a list to read that is missing or empty fails the job after a su
   const pages = {
     tests: ['reports/coverage/index.html'],
     e2e: ['reports/e2e/index.html'],
-    mutation: ['1.json', '1.html', '2.json', '2.html'].map((end) => `reports/mutation/part-${end}`),
+    mutation: ['reports/mutation/index.html'],
     libraries: ['reports/licences/licences.csv'],
   };
   const run = (part, step) =>
@@ -556,22 +556,7 @@ test('a page or a list to read that is missing or empty fails the job after a su
       put(file, 'text');
     }
   }
-  // Both files of a part are lost together.
-  for (const number of [1, 2]) {
-    const both = ['json', 'html'].map((form) => `reports/mutation/part-${number}.${form}`);
-    both.forEach((file) => rmSync(join(folder, file)));
-    const { status, stdout } = run('mutation', 'success');
-    assert.equal(status, 1);
-    assert.ok(stdout.includes(`| Reports that are missing or empty | ${both.join(', ')} |`));
-    both.forEach((file) => put(file, 'text'));
-  }
-  // The joined report has a change of no part, and npm checked other packages than the project has.
-  put(
-    'reports/mutation/mutation.json',
-    '{"files":{"a.ts":{"mutants":[{"id":"1","status":"Killed"}]}}}',
-  );
-  const strange = run('mutation', 'success');
-  assert.deepEqual([strange.status, /belongs to no part/.test(strange.stderr)], [1, true]);
+  // npm checked other packages than the project has.
   for (const packages of ['{"":{}}', '{"":{},"node_modules/a":{},"node_modules/b":{}}']) {
     put('package-lock.json', `{"packages":${packages}}`);
     const other = run('libraries', 'success');

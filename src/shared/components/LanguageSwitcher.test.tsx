@@ -1,11 +1,20 @@
-import { act, screen, waitFor } from '@testing-library/react';
+import { act, render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { delay, http, HttpResponse } from 'msw';
 import { expect, it } from 'vitest';
 import { askOnce, takeBack } from '../services/actions';
-import { renderWithRequests } from '../testing/render';
+import { LANGUAGES_KEY } from '../services/languages';
+import { newRequests, renderWithRequests, withRequests } from '../testing/render';
 import { LANGUAGES_PATH, languages, problem, server } from '../testing/server';
 import { LanguageSwitcher } from './LanguageSwitcher';
+
+// The place is empty before the answer too, so a test looks at it only after the answer has come.
+async function thePlaceAfter(status: 'success' | 'error') {
+  const requests = newRequests();
+  const { container } = render(withRequests(<LanguageSwitcher />, requests));
+  await waitFor(() => expect(requests.getQueryState(LANGUAGES_KEY)?.status).toBe(status));
+  return container;
+}
 
 it('offers the other of two languages under its own name and in its language', async () => {
   renderWithRequests(<LanguageSwitcher />);
@@ -66,13 +75,12 @@ it('shows the interface in the language a user has chosen in the group and marks
 it('shows nothing when there is one language and nothing to change to', async () => {
   server.use(http.get(LANGUAGES_PATH, () => HttpResponse.json([languages[0]])));
 
-  const { container } = renderWithRequests(<LanguageSwitcher />);
+  const place = await thePlaceAfter('success');
 
-  await waitFor(() => expect(container).toBeEmptyDOMElement());
-  expect(screen.queryByRole('status')).not.toBeInTheDocument();
+  expect(place).toBeEmptyDOMElement();
 });
 
-it('tells that the list is loading until the server answers', async () => {
+it('leaves its place empty until the list comes: the page tells of the wait itself', async () => {
   server.use(
     http.get(LANGUAGES_PATH, async () => {
       await delay(50);
@@ -80,11 +88,10 @@ it('tells that the list is loading until the server answers', async () => {
     }),
   );
 
-  renderWithRequests(<LanguageSwitcher />);
+  const { container } = renderWithRequests(<LanguageSwitcher />);
 
-  expect(screen.getByRole('status')).toHaveTextContent('Loading…');
+  expect(container).toBeEmptyDOMElement();
   expect(await screen.findByRole('button', { name: 'Русский' })).toBeVisible();
-  expect(screen.queryByRole('status')).not.toBeInTheDocument();
 });
 
 it('shows nothing when the list of languages did not come', async () => {
@@ -94,9 +101,9 @@ it('shows nothing when the list of languages did not come', async () => {
     ),
   );
 
-  const { container } = renderWithRequests(<LanguageSwitcher />);
+  const place = await thePlaceAfter('error');
 
-  await waitFor(() => expect(container).toBeEmptyDOMElement());
+  expect(place).toBeEmptyDOMElement();
 });
 
 it.each([
