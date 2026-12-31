@@ -138,8 +138,26 @@ jobs:
         with:
           path: ~/.cache/ms-playwright
           key: playwright-${{ hashFiles('package-lock.json') }}
+      - name: Read which image this machine has
+        id: machine
+        run: echo "image=$ImageOS-$ImageVersion" >> "$GITHUB_OUTPUT"
+      - name: Restore the system packages of the browsers downloaded by earlier runs
+        uses: actions/cache@v5
+        with:
+          path: ~/.cache/browser-packages
+          # A newer image starts with the packages of the last one and then saves its own.
+          key: browser-packages-${{ steps.machine.outputs.image }}-${{ hashFiles('package-lock.json') }}
+          restore-keys: browser-packages-
       - name: Install the browsers of the tests
-        run: npx playwright install --with-deps chromium firefox webkit
+        # apt downloads only what is not in its folder: the storage of Ubuntu sometimes needs ten minutes and more for these packages.
+        run: |
+          mkdir -p ~/.cache/browser-packages
+          sudo cp -rT ~/.cache/browser-packages /var/cache/apt/archives
+          npx playwright install --with-deps chromium firefox webkit
+          sudo apt-get autoclean
+          rm -rf ~/.cache/browser-packages/*
+          find /var/cache/apt/archives -maxdepth 1 -name '*.deb' -exec cp -t ~/.cache/browser-packages {} +
+          echo "Kept for the next runs: $(du -sh ~/.cache/browser-packages | cut -f 1) of system packages."
       - name: Run this part of the end-to-end tests with the accessibility check
         env:
           PLAYWRIGHT_BLOB_OUTPUT_DIR: reports/e2e-blob

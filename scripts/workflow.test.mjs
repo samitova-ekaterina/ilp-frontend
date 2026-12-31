@@ -321,7 +321,17 @@ test('every job takes exactly its steps, in their order: what is saved or joined
       ['npm ci'],
       'download-artifact',
       'cache',
-      ['npx playwright install --with-deps chromium firefox webkit'],
+      ['echo "image=$ImageOS-$ImageVersion" >> "$GITHUB_OUTPUT"'],
+      'cache',
+      [
+        'mkdir -p ~/.cache/browser-packages',
+        'sudo cp -rT ~/.cache/browser-packages /var/cache/apt/archives',
+        'npx playwright install --with-deps chromium firefox webkit',
+        'sudo apt-get autoclean',
+        'rm -rf ~/.cache/browser-packages/*',
+        "find /var/cache/apt/archives -maxdepth 1 -name '*.deb' -exec cp -t ~/.cache/browser-packages {} +",
+        'echo "Kept for the next runs: $(du -sh ~/.cache/browser-packages | cut -f 1) of system packages."',
+      ],
       [`npm run test:e2e -- --shard=${part}/${parts} --reporter=list,blob`],
       'upload-artifact',
     ],
@@ -385,6 +395,19 @@ test('every job takes exactly its steps, in their order: what is saved or joined
     SITE_IS_SAVED: 'true',
   });
   assert.equal(jobs.image['timeout-minutes'], 15);
+});
+
+test('the system packages of the browsers are kept in the folder that the step with the browsers reads and fills', () => {
+  const { steps } = jobs['e2e-parts'];
+  const [kept, ...more] = steps.filter((step) => step.with?.key?.startsWith('browser-packages-'));
+  assert.deepEqual(more, []);
+  assert.deepEqual(kept.with, {
+    path: '~/.cache/browser-packages',
+    key: "browser-packages-${{ steps.machine.outputs.image }}-${{ hashFiles('package-lock.json') }}",
+    'restore-keys': 'browser-packages-',
+  });
+  const [machine] = steps.filter(({ id }) => id === 'machine');
+  assert.match(machine.run, /^echo "image=/);
 });
 
 test('every summary gets the outcome of the very step that it tells about', () => {
