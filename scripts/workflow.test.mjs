@@ -171,16 +171,16 @@ test('every job waits for its own ones, and the parts do not stop each other', (
   const needs = Object.entries(others).map(([name, job]) => [name, [job.needs ?? []].flat()]);
   assert.deepEqual(Object.fromEntries(needs), {
     style: [],
-    build: ['style'],
+    build: [],
     tests: ['build'],
     'e2e-parts': ['build'],
     e2e: ['e2e-parts'],
-    'mutation-parts': ['build'],
+    'mutation-parts': [],
     mutation: ['mutation-parts'],
     libraries: ['build'],
     image: ['build'],
   });
-  const parts = { 'e2e-parts': 6, 'mutation-parts': 10 };
+  const parts = { 'e2e-parts': 12, 'mutation-parts': 10 };
   for (const [name, { strategy }] of Object.entries(jobs)) {
     const part = Array.from({ length: parts[name] ?? 0 }, (_, index) => index + 1);
     const divided = { 'fail-fast': false, matrix: { part } };

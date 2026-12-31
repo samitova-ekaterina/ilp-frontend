@@ -49,7 +49,6 @@ jobs:
 
   build:
     name: Build
-    needs: style
     runs-on: ubuntu-latest
     steps:
       - name: Check out the code
@@ -116,7 +115,8 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        part: [1, 2, 3, 4, 5, 6]
+        # With the mutation tests and the other jobs up to 26 machines work at once: GitHub Pro gives 40, a free account 20.
+        part: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12]
     steps:
       - name: Check out the code
         uses: actions/checkout@v6
@@ -239,9 +239,9 @@ jobs:
         if: always()
         run: test "${{ needs.e2e-parts.result }}" = success
 
+  # It takes nothing from the other jobs, so it does not wait for them: these parts and the end-to-end tests are the longest.
   mutation-parts:
     name: Mutation tests, part ${{ matrix.part }}
-    needs: build
     runs-on: ubuntu-latest
     strategy:
       # The other parts go on when one has failed, so only the failed one has to run again.
