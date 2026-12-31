@@ -272,8 +272,12 @@ test.describe('the question about the statistics after 18 when the user changes'
       const its = question.getByRole('switch', { name: 'Statistics' });
       await expect(its).toBeVisible();
       await expect(its).not.toBeChecked();
-      // By the keyboard: a press right after the last one at the same place would be taken for a part of it.
-      await question.getByRole('button', { name: 'Save' }).press('Enter');
+      // With the mouse, once the question has been read: a press at once would be taken for a part of the last one.
+      await page.waitForFunction(
+        (since) => performance.now() - since > 600,
+        await page.evaluate(() => performance.now()),
+      );
+      await question.getByRole('button', { name: 'Save' }).click();
       await expect.poll(() => server.consents).toEqual([true, false]);
     });
   }
