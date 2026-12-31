@@ -300,8 +300,8 @@ test('the parts written for the real settings hold every file once and keep the 
   const { mutate, ...others } = JSON.parse(settings);
   put('stryker.config.json', settings);
   mutate.forEach((file) => put(file, 'x'));
-  const chosen = [1, 2, 3, 4, 5, 6].flatMap((part) => {
-    assert.equal(run('mutation-part.mjs', String(part), '6').status, 0);
+  const chosen = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11].flatMap((part) => {
+    assert.equal(run('mutation-part.mjs', String(part), '11').status, 0);
     const written = JSON.parse(readFileSync(join(folder, 'reports/stryker-part.json'), 'utf8'));
     assert.deepEqual(written, partSettings(others, written.mutate, part));
     return written.mutate;
@@ -353,6 +353,33 @@ test('the join writes one report and follows the threshold for all the files tog
   assert.match(failed.stdout, /at least 81 % is expected/);
   const joined = JSON.parse(readFileSync(join(folder, 'reports/mutation/mutation.json'), 'utf8'));
   assert.deepEqual(Object.keys(joined.files), ['a.ts', 'b.ts']);
+});
+
+test('a change of the joined report names the part that has found it, also when there are more than nine parts', () => {
+  const parts = Array.from({ length: 11 }, (_, index) => index + 1);
+  const files = parts.map((part) => `${part}.ts`);
+  put('stryker.config.json', JSON.stringify({ mutate: files, thresholds: { break: 80 } }));
+  const write = (part, change) => {
+    const own = report({ [`${part}.ts`]: ['Killed'] });
+    own.files[`${part}.ts`].mutants[0] = {
+      ...own.files[`${part}.ts`].mutants[0],
+      killedBy: [`${part}.test.ts#renamed`],
+      ...change,
+    };
+    put(`reports/mutation/part-${part}.json`, JSON.stringify(own));
+  };
+  parts.forEach((part) => write(part));
+  assert.equal(run('join-mutation.mjs').status, 0);
+  const joined = JSON.parse(readFileSync(join(folder, 'reports/mutation/mutation.json'), 'utf8'));
+  for (const part of parts) {
+    const [{ id, killedBy }] = joined.files[`${part}.ts`].mutants;
+    assert.deepEqual([id, killedBy], [`${part}-0`, [`${part}-${part}.test.ts#renamed`]]);
+  }
+  write(10, { id: 'x' });
+  assert.match(
+    run('join-mutation.mjs').stderr,
+    /A change of the report 10 has a wrong number: 'x'\./,
+  );
 });
 
 test('a report that cannot be counted is not saved as the whole one', () => {

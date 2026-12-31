@@ -10,7 +10,8 @@ const settings = readJson(readFileSync('stryker.config.json', 'utf8'));
 // When every part has failed early there is no folder; the join then names all the files as missing.
 const reports = (existsSync(folder) ? readdirSync(folder) : [])
   .filter((name) => /^part-\d+\.json$/.test(name))
-  .sort()
+  // By the number: the place in this list is the number of the part in the joined report, and as a text 10 comes before 2.
+  .sort((a, b) => a.localeCompare(b, 'en', { numeric: true }))
   .map((name) => readJson(readFileSync(`${folder}/${name}`, 'utf8')));
 const joined = joinReports(reports, settings);
 
