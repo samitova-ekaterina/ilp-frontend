@@ -105,6 +105,48 @@ test('a part keeps the settings, takes its own files and leaves the threshold to
   assert.deepEqual(part.thresholds, { high: 90, low: 80, break: null });
 });
 
+test('the tests of the changed file run first and the others after them in the usual order; the other settings are those of the component tests', async () => {
+  const { vitest } = JSON.parse(readFileSync(join(scripts, '..', 'stryker.config.json'), 'utf8'));
+  assert.deepEqual(vitest, { configFile: 'vitest.mutation.config.ts' });
+  const { default: config } = await import('../vitest.mutation.config.ts');
+  const { default: usual } = await import('../vite.config.ts');
+  const { sequence, ...rest } = config.test;
+  assert.deepEqual(rest, usual.test);
+  // The usual order: the longest first.
+  const durations = {
+    'src/a.test.ts': 4,
+    'src/page.test.tsx': 3,
+    'src/b.test.ts': 2,
+    'b.test.ts': 1,
+  };
+  const project = { name: '', config: { isolate: true, sequence: { groupOrder: 0 } } };
+  const files = Object.keys(durations).map((name) => ({ moduleId: `/work/${name}`, project }));
+  const order = async (related) => {
+    const cache = {
+      getTestSpecificationResult: ({ moduleId }) => ({
+        failed: false,
+        duration: durations[moduleId.slice('/work/'.length)],
+      }),
+    };
+    const sequencer = new sequence.sequencer({ config: { related }, cache });
+    const sorted = await sequencer.sort(files.toReversed());
+    return sorted.map(({ moduleId }) => moduleId.slice('/work/'.length)).join(' ');
+  };
+  const all = 'src/a.test.ts src/page.test.tsx src/b.test.ts b.test.ts';
+  assert.equal(
+    await order(['/work/src/b.ts']),
+    'src/b.test.ts src/a.test.ts src/page.test.tsx b.test.ts',
+  );
+  assert.equal(
+    await order(['/work/src/page.tsx']),
+    'src/page.test.tsx src/a.test.ts src/b.test.ts b.test.ts',
+  );
+  // A file without tests of its own, all the files of the first run and no name at all.
+  assert.equal(await order(['/work/src/other.ts']), all);
+  assert.equal(await order(files.map(({ moduleId }) => moduleId.replace('.test', ''))), all);
+  assert.equal(await order(undefined), all);
+});
+
 test('the joined report holds the mutants of every part', () => {
   const joined = joinReports(
     [report({ 'a.ts': ['Killed', 'Survived'] }), report({ 'b.ts': ['Timeout'] })],

@@ -1,6 +1,7 @@
 {
   "$schema": "./node_modules/@stryker-mutator/core/schema/stryker-schema.json",
   "testRunner": "vitest",
+  "vitest": { "configFile": "vitest.mutation.config.ts" },
   "mutate": [
     "src/shared/services/request.ts",
     "src/shared/services/toasts.ts",
