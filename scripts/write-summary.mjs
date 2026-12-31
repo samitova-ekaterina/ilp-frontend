@@ -42,16 +42,6 @@ function read(file, toText) {
   }
 }
 
-/** The parts that the joined report was made from: the join puts the number of the part before the number of a change. */
-const mutationParts = new Set();
-
-/** The reports and the pages of the parts are saved beside the joined one; both files of a part can get lost together. */
-function mutationFiles() {
-  return [...mutationParts].flatMap((part) =>
-    ['json', 'html'].map((form) => `reports/mutation/part-${part}.${form}`),
-  );
-}
-
 function tests(file) {
   return read(file, (xml) => {
     const { passed, failed, skipped } = countTests(xml);
@@ -90,15 +80,7 @@ const TABLES = {
     [
       'Mutants detected by the tests',
       read('reports/mutation/mutation.json', (json) => {
-        const report = readJson(json);
-        const { detected, total } = countMutants(report);
-        for (const { id } of Object.values(report.files).flatMap(({ mutants }) => mutants)) {
-          const [, part] = /^(\d+)-/.exec(id) ?? [];
-          if (!part) {
-            throw new Error(`The change ${id} belongs to no part.`);
-          }
-          mutationParts.add(part);
-        }
+        const { detected, total } = countMutants(readJson(json));
         return `${detected} of ${total}`;
       }),
     ],
@@ -131,7 +113,7 @@ const TABLES = {
 const FILES = {
   tests: () => needed(REPORTED, 'reports/coverage/index.html'),
   e2e: () => needed(REPORTED, 'reports/e2e/index.html'),
-  mutation: () => needed(REPORTED, ...mutationFiles()),
+  mutation: () => needed(REPORTED, 'reports/mutation/index.html'),
   libraries: () => needed(LICENCES, 'reports/licences/licences.csv'),
 };
 
