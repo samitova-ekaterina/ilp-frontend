@@ -1133,6 +1133,20 @@ it('says at the end of the form that it did not work when the server names no re
   expect(button('Upload')).toBeEnabled();
 });
 
+it('says at the end of the form what to do when the kind of the sent data is not taken', async () => {
+  silenceTheErrorLog();
+  takeTheUploads(() => refusedWith(415, 'common.unsupported-media-type'));
+  const user = openTheUpload();
+  await askAboutTheRights(user);
+
+  await user.click(button('Yes, upload'));
+
+  expect(await screen.findByRole('alert')).toHaveTextContent(
+    /^It did not work\. Refresh the page and upload the file again\.$/,
+  );
+  expect(button('Upload')).toBeEnabled();
+});
+
 it('takes a refusal with no reason away with the choice of another file', async () => {
   silenceTheErrorLog();
   takeTheUploads(() => refusedWith(400, 'common.bad-request'));

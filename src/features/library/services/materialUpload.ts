@@ -64,6 +64,7 @@ const NAMES_OF_THE_UPLOAD: Partial<Record<string, string>> = {
   'auth.forbidden': 'upload.role-refused',
   // The general words speak of a hidden character in a text, and no text is typed here.
   'common.bad-request': 'upload.refused',
+  'common.unsupported-media-type': 'upload.type-refused',
 };
 
 function nameOfTheRefusal(

@@ -79,6 +79,7 @@
     },
     "upload": {
       "role-refused": "Uploading is not available in your current role. Refresh the page.",
+      "type-refused": "It did not work. Refresh the page and upload the file again.",
       "outcome-unknown": "The upload of the file could not be confirmed."
     }
   },

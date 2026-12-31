@@ -243,6 +243,7 @@ it.each([
   [400, 'common.bad-request', 'upload.refused'],
   [413, 'material.file-too-large', 'material.size-refused'],
   [415, 'material.unreadable-file', 'material.unreadable-file'],
+  [415, 'common.unsupported-media-type', 'upload.type-refused'],
   [409, 'common.conflict', 'common.conflict'],
 ])('gives the refusal %i %s the name %s', async (status, code, name) => {
   silenceTheErrorLog();
@@ -459,6 +460,17 @@ it('leaves a failure that the server has not described as it is', async () => {
   const refused = await act(() => result.current.mutateAsync(upload).catch((error) => error));
 
   expect(refused).toMatchObject({ status: 403, problem: null });
+});
+
+it.each([
+  ['en', 'Upload material: It did not work. Refresh the page and upload the file again.'],
+  ['ru', 'Загрузить материал: Не получилось. Обновите страницу и загрузите файл снова.'],
+])('tells in %s what to do when the kind of the sent data is not taken', async (language, said) => {
+  await i18n.changeLanguage(language);
+
+  const error = new ApiError(415, problem(415, 'upload.type-refused'));
+
+  expect(refusalOfALeftForm(error, 'library:upload.title')).toBe(said);
 });
 
 it('tells a user who has left the form that the role may not upload', () => {
