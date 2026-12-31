@@ -32,7 +32,8 @@
   },
   "fields": {
     "file": {
-      "missing": "Choose a PDF file"
+      "missing": "Choose a PDF file",
+      "empty": "The file is not a PDF or is damaged. Upload another PDF file."
     },
     "level": {
       "not-blank": "Choose the material level"

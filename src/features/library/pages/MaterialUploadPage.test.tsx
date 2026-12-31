@@ -647,6 +647,8 @@ it('says why the server has refused, keeps the form and forgets the reason at th
   expect(level()).toHaveValue('A2');
   expect(screen.getByText('Travel.pdf')).toBeVisible();
 
+  await choose(user, 'Choose another file', aFile('Travel.pdf'));
+  expect(screen.queryByText(reason)).toBeNull();
   await user.click(button('Upload'));
   await user.click(button('Yes, upload'));
   expect(screen.queryByText(reason)).toBeNull();
@@ -786,4 +788,143 @@ it('leaves a file on its way to the server when the limits come only then', asyn
 
   expect(await screen.findByText(TOO_LARGE)).toBeVisible();
   expect(button('Choose another file')).toBeEnabled();
+});
+
+it('gives the focus to the button of the file when the limits come before its refusal', async () => {
+  silenceTheErrorLog();
+  const limits = anAnswerHeldBack();
+  const answer = anAnswerHeldBack();
+  server.use(
+    http.get(UPLOAD_LIMITS_PATH, async () => {
+      await limits.held();
+      return HttpResponse.json(uploadLimits);
+    }),
+  );
+  takeTheUploads(async () => {
+    await answer.held();
+    return refusedWith(413, 'material.file-too-large');
+  });
+  const user = openTheUpload();
+  await askAboutTheRights(user, aFile('book.pdf', uploadLimits.maxFileSizeBytes + 1));
+  await user.click(button('Yes, upload'));
+  limits.letItGo();
+  await screen.findByText(/up to 30 pages and 50 MB/);
+
+  answer.letItGo();
+
+  expect(await screen.findByRole('alert')).toHaveTextContent(TOO_LARGE);
+  expect(button('Choose another file')).toHaveFocus();
+});
+
+const refusedWith = (status: number, code: string, errors?: { field: string; code: string }[]) =>
+  HttpResponse.json({ ...problem(status, code), errors }, { status });
+
+it.each([
+  [
+    'a file within the limit known here',
+    () => refusedWith(413, 'material.file-too-large'),
+    'The file is too large. Split it and upload the parts.',
+  ],
+  [
+    'a file too large for a server on the way, which says no more',
+    () => new HttpResponse('<html></html>', { status: 413, headers: { 'Retry-After': '60' } }),
+    'The file is too large. Split it and upload the parts.',
+  ],
+  ['a file that cannot be opened', () => refusedWith(415, 'material.unreadable-file'), NOT_A_PDF],
+  [
+    'a file with too many pages',
+    () => refusedWith(400, 'material.too-many-pages'),
+    'The file has more than 30 pages. Split it and upload the parts.',
+  ],
+  [
+    'a file with a password',
+    () => refusedWith(400, 'material.password-protected'),
+    'The file is protected by a password. Remove the protection and upload it again.',
+  ],
+  [
+    'a file that forbids copying',
+    () => refusedWith(400, 'material.extraction-not-allowed'),
+    'The file forbids copying text. Upload a file without this restriction.',
+  ],
+  [
+    'a scan',
+    () => refusedWith(400, 'material.no-text-layer'),
+    'The file has no text: it is a scan or photos. Upload a PDF with selectable text.',
+  ],
+  [
+    'an empty file',
+    () => refusedWith(400, 'common.validation', [{ field: 'file', code: 'empty' }]),
+    NOT_A_PDF,
+  ],
+  [
+    'a file that has not come',
+    () => refusedWith(400, 'common.validation', [{ field: 'file', code: 'missing' }]),
+    'Choose a PDF file',
+  ],
+  [
+    'a file with no name',
+    () => refusedWith(400, 'common.validation', [{ field: 'file', code: 'not-blank' }]),
+    'Check this field',
+  ],
+])('says under the name of the file that the server refuses %s', async (_, answer, reason) => {
+  silenceTheErrorLog();
+  takeTheUploads(answer);
+  const user = openTheUpload();
+  await askAboutTheRights(user);
+
+  await user.click(button('Yes, upload'));
+
+  expect(await screen.findByRole('alert')).toHaveTextContent(reason);
+  expect(screen.getAllByText(reason)).toHaveLength(1);
+  const another = button('Choose another file');
+  expect(another).toHaveAccessibleDescription(`Travel.pdf ${reason}`);
+  expect(another).toHaveFocus();
+  expect(screen.queryByRole('button', { name: 'Upload' })).toBeNull();
+  expect(level()).toHaveValue('A2');
+  expect(level()).toBeEnabled();
+
+  await choose(user, 'Choose another file', aFile('Other.pdf'));
+
+  expect(screen.queryByText(reason)).toBeNull();
+  expect(button('Upload')).toBeEnabled();
+});
+
+it('says at the end of the form that it did not work when the server names no reason', async () => {
+  silenceTheErrorLog();
+  takeTheUploads(() => refusedWith(400, 'common.bad-request'));
+  const user = openTheUpload();
+  await askAboutTheRights(user);
+
+  await user.click(button('Yes, upload'));
+
+  expect(await screen.findByRole('alert')).toHaveTextContent('It did not work.');
+  expect(screen.queryByText(/hidden character/)).toBeNull();
+  expect(button('Upload')).toBeEnabled();
+});
+
+it('takes a refusal with no reason away with the choice of another file', async () => {
+  silenceTheErrorLog();
+  takeTheUploads(() => refusedWith(400, 'common.bad-request'));
+  const user = openTheUpload();
+  await askAboutTheRights(user);
+  await user.click(button('Yes, upload'));
+  await screen.findByText('It did not work.');
+
+  await choose(user, 'Choose another file', aFile('Other.pdf'));
+
+  expect(screen.queryByRole('alert')).toBeNull();
+});
+
+it('keeps the form as it is when the server refuses the role: a message at the top tells it', async () => {
+  silenceTheErrorLog();
+  takeTheUploads(() => refusedWith(403, 'auth.forbidden'));
+  const user = openTheUpload();
+  await askAboutTheRights(user);
+
+  await user.click(button('Yes, upload'));
+
+  await waitFor(() => expect(button('Upload')).toBeEnabled());
+  expect(screen.getByText('Travel.pdf')).toBeVisible();
+  expect(level()).toHaveValue('A2');
+  expect(screen.queryByRole('alert')).toBeNull();
 });

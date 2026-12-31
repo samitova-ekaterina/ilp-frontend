@@ -23,7 +23,8 @@ import { languageName } from '../../../shared/services/languages';
 import { takeTheLostFocus } from '../../../shared/services/lostFocus';
 import { openAddress } from '../../../shared/services/openAddress';
 import { hasLeft, useNotSentAfterLeaving } from '../../../shared/services/owner';
-import { refusalText } from '../../../shared/services/refusals';
+import { isApiError } from '../../../shared/services/request';
+import { type Refusal, refusalOf, refusalText } from '../../../shared/services/refusals';
 import { useShownRefusal } from '../../../shared/services/shownRefusal';
 import { LIBRARY_PATH } from '../paths';
 import { ACCEPTED_FILES, fileFault } from '../services/fileCheck';
@@ -49,6 +50,11 @@ type Sent = z.output<typeof rules>;
 // The rules let no form without a file through.
 type Chosen = Sent & { file: File };
 
+// What the server has said of the file itself: under its name, as the refusals seen here at once.
+function isOfTheFile(refusal: Refusal | null): boolean {
+  return refusal?.code?.startsWith('material.') === true;
+}
+
 type UploadFormProps = {
   levels: CefrLevelResponse[];
   studyLanguages: LanguageResponse[];
@@ -65,6 +71,7 @@ export function UploadForm({ levels, studyLanguages, limits, role }: UploadFormP
     control,
     handleSubmit,
     setError,
+    clearErrors,
     reset,
     formState: { errors },
   } = useForm<Values, unknown, Sent>({
@@ -85,8 +92,14 @@ export function UploadForm({ levels, studyLanguages, limits, role }: UploadFormP
   });
   // Looked at in each drawing: the limits may come after the file has been chosen. A file on its way is left to the server.
   const fault = file && !fields.closed ? fileFault(file, limits) : null;
+  const ofTheFile = isOfTheFile(shown.refusal);
+  const refused = fault !== null || (file !== null && (ofTheFile || errors.file !== undefined));
   // What the user is asked about the rights to, and what goes after "Yes, upload".
   const [asked, setAsked] = useState<Chosen | null>(null);
+
+  // The focus goes on to the button of the file: after a choice, whose own button may go, and after a refusal of the
+  // file, as a refused field takes it.
+  const goesToTheFile = useRef(false);
 
   const send = () => {
     setAsked(null);
@@ -110,6 +123,8 @@ export function UploadForm({ levels, studyLanguages, limits, role }: UploadFormP
           }
         },
         onError: (error) => {
+          // Before the form opens: with limits that came meanwhile it opens with the file refused already.
+          goesToTheFile.current = isApiError(error) && isOfTheFile(refusalOf(error));
           fields.open();
           const refusal = applyRefusal(error, setError, FIELDS);
           if (refusal !== null) {
@@ -129,28 +144,27 @@ export function UploadForm({ levels, studyLanguages, limits, role }: UploadFormP
 
   // Counts the choices: the same refusal of the next file is said again.
   const [choices, setChoices] = useState(0);
-  // The button pressed to choose a file, or taken away by limits that come later, passes the focus on to the next one.
-  const justChosen = useRef(false);
   // Before the heading of the page, which takes a lost focus after the drawing.
   useLayoutEffect(() => {
-    if (justChosen.current) {
-      justChosen.current = false;
+    if (goesToTheFile.current) {
+      goesToTheFile.current = false;
       (chooser.current ?? mainButton.current)?.focus();
     } else if (file !== null) {
       takeTheLostFocus(mainButton.current);
     }
-  }, [file, fault]);
+  }, [file, refused]);
 
   const textOf = (name: keyof Values) =>
     errors[name] && fieldErrorText(t, name, errors[name].message);
   const values = valuesOfTheLimits(limits);
-  // The words about a missing file go at once with the choice, before the form is checked again.
+  const reason =
+    shown.refusal && refusalText(shown.refusal, i18n.getFixedT(null, 'common'), values);
   const fileError = fault
     ? t(`common:refusals.${fault}`, values)
-    : file === null
-      ? textOf('file')
-      : undefined;
-  const line = shown.refusal && refusalText(shown.refusal, i18n.getFixedT(null, 'common'), values);
+    : ofTheFile
+      ? (reason ?? undefined)
+      : textOf('file');
+  const line = ofTheFile ? null : reason;
   const sending = onItsWay || fields.closed;
   const level = register('level');
   const studyLanguage = register('studyLanguage');
@@ -171,12 +185,14 @@ export function UploadForm({ levels, studyLanguages, limits, role }: UploadFormP
             onChange={({ target }) => {
               const next = target.files?.[0];
               if (next) {
-                justChosen.current = true;
+                goesToTheFile.current = true;
                 setChoices((count) => count + 1);
                 // A file refused in the open window by late limits has closed it: the next one is asked about anew.
                 setAsked(null);
                 // What the server has said was about the file before; a pause goes on.
                 shown.clear();
+                // At once, and not after the next check of the form: the words would be said again beside the new file.
+                clearErrors('file');
                 chosen.onChange(next);
               }
               // Emptied, so that the same file can be chosen again, as after it was changed on the disk.
@@ -190,7 +206,7 @@ export function UploadForm({ levels, studyLanguages, limits, role }: UploadFormP
             nameId={nameId}
             errorId={errorId}
             choice={choices}
-            refused={fault !== null}
+            refused={refused}
             chooser={(button) => {
               chooser.current = button;
               chosen.ref(button);
@@ -219,7 +235,7 @@ export function UploadForm({ levels, studyLanguages, limits, role }: UploadFormP
         {line ? <FormRefusal text={line} /> : null}
       </div>
       <MainActions>
-        {fault ? (
+        {refused ? (
           <Button
             ref={mainButton}
             variant="main"

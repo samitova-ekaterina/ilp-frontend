@@ -632,8 +632,51 @@ test('a refusal is told once, by the form', async ({ page }) => {
 
   const reason = page.getByText('The file has more than 30 pages. Split it and upload the parts.');
   await expect(page.locator('form').filter({ has: reason })).toBeVisible();
+  const another = page.getByRole('button', { name: 'Choose another file' });
+  await expect(another).toHaveCount(1);
+  await expect(another).toBeFocused();
   await everythingHasGone(page);
   // A message at the top would be a second telling, in whatever words.
   await expect(page.getByRole('region', { name: 'Messages' }).getByRole('alert')).toBeEmpty();
   expect(await problemsOn(page)).toEqual([]);
+});
+
+test('a refused role is told at the top, and the form stays filled', async ({ page }) => {
+  await withTheToken(page);
+  await page.route('**/api/v1/materials', (route) =>
+    route.fulfill({ status: 403, json: { code: 'auth.forbidden', requestId: 'prepared' } }),
+  );
+  await askAboutTheRights(page);
+
+  await yes(page).click();
+
+  const messages = page.getByRole('region', { name: 'Messages' });
+  await expect(
+    messages.getByText('Uploading is not available in your current role. Refresh the page.'),
+  ).toBeVisible();
+  await expect(page.getByText(PDF.name)).toBeVisible();
+  await expect(page.getByRole('combobox', { name: 'Material level' })).toHaveValue('A2');
+  await expect(mainButton(page)).toBeEnabled();
+  await expect(page.locator('form').getByRole('alert')).toHaveCount(0);
+});
+
+test('a connection lost during the sending is told, and the form can be sent again', async ({
+  page,
+}) => {
+  const sent = await takeTheUploads(page);
+  await page.route('**/api/v1/materials', (route) => route.abort(), { times: 1 });
+  await askAboutTheRights(page);
+
+  await yes(page).click();
+
+  await expect(page.getByText('No connection. Check your internet connection.')).toBeVisible();
+  await expect(mainButton(page)).toBeEnabled();
+  await expect(page.getByText(PDF.name)).toBeVisible();
+  await expect(page.getByRole('combobox', { name: 'Material level' })).toHaveValue('A2');
+
+  await mainButton(page).click();
+  await yes(page).click();
+
+  await expect(page.getByRole('heading', { level: 1, name: 'Library' })).toBeVisible();
+  expect(sent).toHaveLength(1);
 });

@@ -173,3 +173,74 @@ it.each([
     refusalOfALeftForm(error, meta.nameOfTheForm!, meta.valuesOfTheTexts!(upload, requests)),
   ).toBe(said);
 });
+
+it.each([
+  [403, 'auth.forbidden', 'upload.role-refused'],
+  [403, 'auth.csrf', 'auth.csrf'],
+  [400, 'common.bad-request', 'upload.refused'],
+  [413, 'material.file-too-large', 'material.file-too-large'],
+  [415, 'material.unreadable-file', 'material.unreadable-file'],
+  [409, 'common.conflict', 'common.conflict'],
+])('gives the refusal %i %s the name %s', async (status, code, name) => {
+  silenceTheErrorLog();
+  server.use(http.post(MATERIALS_PATH, () => HttpResponse.json(problem(status, code), { status })));
+  const { result } = renderTheUpload();
+
+  const refused = await act(() => result.current.mutateAsync(upload).catch((error) => error));
+
+  expect(refused).toMatchObject({ status, problem: { code: name, requestId: 'prepared-request' } });
+});
+
+it.each([
+  ['over the limit known by now', 3, 'material.file-too-large'],
+  ['exactly at it, so another server has refused', 4, 'material.too-large-on-the-way'],
+  ['with no limit known', undefined, 'material.file-too-large'],
+])('names a refused size of a file %s', async (_, maxFileSizeBytes, code) => {
+  silenceTheErrorLog();
+  server.use(http.post(MATERIALS_PATH, () => new HttpResponse(null, { status: 413 })));
+  const requests = newRequests();
+  requests.setQueryData(
+    UPLOAD_LIMITS_KEY,
+    maxFileSizeBytes && { ...uploadLimits, maxFileSizeBytes },
+  );
+  const { result } = renderTheUpload(requests);
+
+  const refused = await act(() => result.current.mutateAsync(upload).catch((error) => error));
+
+  expect(refused).toMatchObject({ status: 413, problem: { code } });
+});
+
+it.each([
+  [413, 'material.file-too-large', null],
+  [403, 'auth.forbidden', 60],
+])('leaves the time to wait out only for a refused size: %i', async (status, code, seconds) => {
+  silenceTheErrorLog();
+  server.use(
+    http.post(MATERIALS_PATH, () =>
+      HttpResponse.json(problem(status, code), { status, headers: { 'Retry-After': '60' } }),
+    ),
+  );
+  const { result } = renderTheUpload();
+
+  const refused = await act(() => result.current.mutateAsync(upload).catch((error) => error));
+
+  expect(refused).toMatchObject({ status, retryAfterSeconds: seconds });
+});
+
+it('leaves a failure that the server has not described as it is', async () => {
+  silenceTheErrorLog();
+  server.use(http.post(MATERIALS_PATH, () => new HttpResponse(null, { status: 403 })));
+  const { result } = renderTheUpload();
+
+  const refused = await act(() => result.current.mutateAsync(upload).catch((error) => error));
+
+  expect(refused).toMatchObject({ status: 403, problem: null });
+});
+
+it('tells a user who has left the form that the role may not upload', () => {
+  const error = new ApiError(403, problem(403, 'upload.role-refused'));
+
+  expect(refusalOfALeftForm(error, 'library:upload.title')).toBe(
+    'Upload material: Uploading is not available in your current role. Refresh the page.',
+  );
+});

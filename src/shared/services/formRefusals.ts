@@ -6,8 +6,9 @@ import { type Refusal, refusalOf, refusalText, type ValuesOfTheTexts } from './r
 
 const UNAUTHORIZED = 401;
 const BAD_REQUEST = 400;
-// The answers about the form itself: what was sent, a name of a rule, a pause. The rest is told by the common handler.
-const ANSWERS_ABOUT_THE_FORM = new Set([BAD_REQUEST, UNAUTHORIZED, 409, 429]);
+const FORBIDDEN = 403;
+// The answers about the form itself: what was sent, its size or its kind, a name of a rule, a pause. The rest is told by the common handler.
+const ANSWERS_ABOUT_THE_FORM = new Set([BAD_REQUEST, UNAUTHORIZED, 409, 413, 415, 429]);
 const NO_REASON: Refusal = { code: null, waitSeconds: null };
 
 export function isShownByTheForm(error: unknown): boolean {
@@ -68,7 +69,8 @@ export function refusalOfALeftForm(
   const t = i18n.getFixedT(null, name.split(':')[0]);
   const field = error.status === BAD_REQUEST ? error.problem?.errors?.at(0) : undefined;
   const refusal = refusalOf(error);
-  const named = refusal !== null && isShownByTheForm(error);
+  // No access is told by the common handler, and with its reason: a form that was left keeps the reason too.
+  const named = refusal !== null && (isShownByTheForm(error) || error.status === FORBIDDEN);
   const text =
     field !== undefined
       ? fieldErrorText(t, field.field, field.code, values)
