@@ -566,20 +566,21 @@ test('the join writes one report and its page and follows the threshold for all 
 
 test('changes that have no result are counted, and more than one of a hundred fails the join', () => {
   put('stryker.config.json', JSON.stringify({ mutate: ['a.ts'], thresholds: { break: 80 } }));
-  for (const [statuses, code] of [
+  for (const [statuses, code, all = 100] of [
     [['RuntimeError'], 0],
+    [['RuntimeError', 'RuntimeError'], 0, 200],
     [['Ignored', 'Survived', 'NoCoverage', 'Timeout', 'CompileError'], 0],
     [['RuntimeError', 'RuntimeError'], 1],
     [['RuntimeError', 'CompileError'], 1],
   ]) {
     const files = {
-      'a.ts': [...statuses, ...Array(100 - statuses.length).fill('Killed')],
+      'a.ts': [...statuses, ...Array(all - statuses.length).fill('Killed')],
     };
     putParts([report(files)]);
     const { status, stdout } = run('join-mutation.mjs');
     const stopped = statuses.filter((name) => name.endsWith('Error')).length;
     assert.ok(
-      stdout.includes(`${stopped} of the 100 changes stopped the run of the tests`),
+      stdout.includes(`${stopped} of the ${all} changes stopped the run of the tests`),
       stdout,
     );
     assert.equal(status, code, statuses.join());
