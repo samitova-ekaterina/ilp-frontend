@@ -512,6 +512,21 @@ test('the session ends with the answer: the sign-in leads back to the upload', a
 
   await expect(page).toHaveURL(/\/sign-in\?.*library%2Fupload/);
   await expect(page.getByText('Your session has ended.')).toBeVisible();
+
+  const sent = await takeTheUploads(page);
+  await page.route('**/api/v1/sessions', async (route) => {
+    await page.route('**/api/v1/users/me', (me) => me.fulfill({ json: teacherAndLearner }));
+    await route.fulfill({ status: 204 });
+  });
+  await page.getByLabel('E-mail').fill('both@example.com');
+  await page.getByLabel('Password', { exact: true }).fill('a long secret password');
+  await page.getByRole('button', { name: 'Sign in', exact: true }).click();
+
+  await expect(page).toHaveURL(/\/library\/upload$/);
+  await expect(page.getByRole('button', { name: 'Choose a file' })).toBeEnabled();
+  await expect(page.getByRole('combobox', { name: 'Material level' })).toHaveValue('');
+  await everythingHasGone(page);
+  expect(sent).toHaveLength(0);
 });
 
 for (const [how, status] of [

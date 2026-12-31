@@ -100,14 +100,15 @@ it.each([
   async (_, role, links, told) => {
     const tab = anotherTab();
     const requests = newRequests();
-    requests.setQueryData([...MATERIALS_KEY, 'own'], []);
+    // Named in full: a list of another section is found by the same words, and not by the constant.
+    requests.setQueryData(['materials', 'own'], []);
     requests.setQueryData(LEARNING_LINKS_KEY, []);
     const { result } = renderTheUpload(requests);
 
     await act(() => result.current.mutateAsync({ ...upload, role }));
     await aTurnForTheMessages();
 
-    expect(requests.getQueryState([...MATERIALS_KEY, 'own'])?.isInvalidated).toBe(true);
+    expect(requests.getQueryState(['materials', 'own'])?.isInvalidated).toBe(true);
     expect(requests.getQueryState(LEARNING_LINKS_KEY)?.isInvalidated).toBe(links);
     expect(tab.heard).toEqual(told);
     tab.close();
@@ -223,6 +224,8 @@ it.each([
   const meta = requests.getMutationCache().getAll()[0].meta!;
   const error = new ApiError(400, problem(400, 'material.too-many-pages'));
 
+  // The form that is still open tells it, and the common handler keeps silent.
+  expect(meta.refusalShownByForm).toBe(true);
   expect(meta.valuesOfTheTexts!(upload, requests)).toEqual(valuesOfTheLimits(limits));
   expect(
     refusalOfALeftForm(error, meta.nameOfTheForm!, meta.valuesOfTheTexts!(upload, requests)),

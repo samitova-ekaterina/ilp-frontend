@@ -47,6 +47,8 @@ type Row = {
   saidInRussian: string | null;
   refusal: Answer;
   refused: (page: Page) => Locator;
+  // The place of the action counts a pause of the server itself: its button is the one of a form, or closes for it.
+  countsThePause?: (page: Page) => Promise<unknown>;
   // The result waits on the page of its own letter; any other is told wherever the user is by then.
   toldOnItsPage?: true;
   // After its answer the profile is read anew.
@@ -410,6 +412,7 @@ const ROWS: Record<OnceAtATime | LetterAction, Row | Record<string, Row>> = {
     // Another tab uploads a material of its own.
     doneInAnotherTab: 'goes',
     accepted: { status: 201, json: material },
+    countsThePause: (page) => expect(submit(page)).toBeDisabled(),
     done: text('Material uploaded.'),
     saidInRussian: 'Материал загружен.',
     refusal: { status: 400, json: problem('material.too-many-pages') },
@@ -779,9 +782,11 @@ for (const { name, row } of rows) {
       }
       await expect(page.getByText(PAUSE_TEXT).first()).toBeVisible();
       // The form opened again counts the same pause.
-      if (row.button === submit && !row.toldOnItsPage) {
+      if ((row.button === submit || row.countsThePause) && !row.toldOnItsPage) {
         await row.comeBack(page);
         await expect(page.getByRole('main').getByText(PAUSE_TEXT)).toBeVisible();
+        await row.countsThePause?.(page);
+        await expect(page.getByText(PAUSE_TEXT)).toHaveCount(1);
       }
     });
 

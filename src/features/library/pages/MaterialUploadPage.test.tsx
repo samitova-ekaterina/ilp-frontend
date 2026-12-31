@@ -303,9 +303,15 @@ it('works without the limits: the hint names no numbers, and a large file is lef
   await user.click(button('About the file'));
   expect(screen.getByText('PDF with selectable text')).toBeVisible();
 
+  const forms = takeTheUploads(() => refusedWith(400, 'material.too-many-pages'));
   await choose(user, 'Choose a file', aFile('book.pdf', uploadLimits.maxFileSizeBytes + 1));
-  expect(button('Upload')).toBeVisible();
   expect(screen.queryByRole('alert')).toBeNull();
+  await user.selectOptions(level(), 'A2');
+  await user.click(button('Upload'));
+  await user.click(button('Yes, upload'));
+
+  expect(await screen.findByRole('alert')).toHaveTextContent('The file has too many pages.');
+  expect(forms).toHaveLength(1);
 });
 
 it('says what is missing at its place and puts the focus on the first of them', async () => {

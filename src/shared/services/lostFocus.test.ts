@@ -76,6 +76,20 @@ function pressWithTheMouse(element: Element) {
   element.dispatchEvent(new MouseEvent('click', { bubbles: true, detail: 1 }));
 }
 
+it('sees the press also when the component of the button keeps it to itself', () => {
+  const { content, place, button } = pressedAsInSafari();
+  // The user was at a place that stays, so only the press tells of the button.
+  place.focus();
+  content.focus();
+  button.addEventListener('click', (press) => press.stopPropagation());
+  pressWithTheMouse(button);
+  button.remove();
+
+  takeTheLostFocus(place);
+
+  expect(place).toHaveFocus();
+});
+
 it('puts the focus into the place also when the button that has gone was pressed without a focus', () => {
   const { place, button } = pressedAsInSafari();
   pressWithTheMouse(button.querySelector('b')!);
