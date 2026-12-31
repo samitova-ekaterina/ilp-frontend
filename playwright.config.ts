@@ -27,8 +27,8 @@ export default defineConfig({
   testDir: 'e2e',
   outputDir: 'reports/e2e-results',
   fullyParallel: true,
-  // Firefox on a computer at home takes four times as long as on GitHub: 27 seconds against 7 for the longest test. The
-  // limit only stops a test that hangs. The one of expect stays short: messages go by themselves after 5 seconds.
+  // Several browsers at once slow one another: the longest test takes 5 seconds in Firefox alone and 31 beside five more.
+  // The limit only stops a test that hangs. The one of expect stays short: messages go by themselves after 5 seconds.
   timeout: 60_000,
   forbidOnly: Boolean(process.env.CI),
   reporter: [
