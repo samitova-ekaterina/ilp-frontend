@@ -129,11 +129,16 @@ it('says that the material is uploaded, and says nothing when it is not', async 
 });
 
 it.each([
-  ['200 with an object that is no material', () => HttpResponse.json({})],
+  ['201 with an object that is no material', () => HttpResponse.json({}, { status: 201 })],
+  ['200 with the material', () => HttpResponse.json(material)],
+  ['202 with the material', () => HttpResponse.json(material, { status: 202 })],
+  ['201 with a blank number', () => HttpResponse.json({ ...material, id: ' ' }, { status: 201 })],
+  ['201 with a number of a kind', () => HttpResponse.json({ ...material, id: 5 }, { status: 201 })],
   ['201 with nothing', () => new HttpResponse(null, { status: 201 })],
   ['204', () => new HttpResponse(null, { status: 204 })],
   ['201 that breaks off', () => new HttpResponse('{"id":"mat', { status: 201 })],
   ['no answer at all', () => HttpResponse.error()],
+  ['500 of a server on the way', () => new HttpResponse('<html></html>', { status: 500 })],
   ['502 of a server on the way', () => new HttpResponse('<html></html>', { status: 502 })],
   ['504 of a server on the way', () => new HttpResponse('<html></html>', { status: 504 })],
   ['524 of a server on the way', () => new HttpResponse('<html></html>', { status: 524 })],

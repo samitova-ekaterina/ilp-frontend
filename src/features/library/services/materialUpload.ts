@@ -13,6 +13,7 @@ import {
   isApiError,
   NETWORK_FAILURE,
   request,
+  SERVER_ERROR,
   UnreadableAnswer,
 } from '../../../shared/services/request';
 import { RefusedHere } from '../../../shared/services/refusals';
@@ -52,9 +53,9 @@ function formOf({ file, level, studyLanguage, role }: Upload): FormData {
 const limitsKnown = (client: QueryClient) =>
   client.getQueryData<UploadLimitsResponse>(UPLOAD_LIMITS_KEY);
 
+const CREATED = 201;
 const TOO_LARGE = 413;
 const CONFLICT = 409;
-const SERVER_ERROR = 500;
 // Said before anything is taken: the server is not there now.
 const UNAVAILABLE = 503;
 
@@ -102,6 +103,13 @@ async function lookAtTheFile(file: File, client: QueryClient): Promise<void> {
   }
 }
 
+// The answer 201 with the number of the material is the proof that it is saved. No other field is asked for: a server
+// newer than this page may name them differently, and a saved material must not be told as not confirmed.
+function isASavedMaterial(status: number, body: unknown): boolean {
+  const id = (body as Partial<MaterialResponse> | undefined)?.id;
+  return status === CREATED && typeof id === 'string' && id.trim() !== '';
+}
+
 // Not a refusal: the file has gone, and either nothing has come back, or a server on the way has answered in place
 // of ours without a word of it, or an answer of a success cannot be read.
 function mayBeSaved(error: unknown): boolean {
@@ -136,15 +144,15 @@ export function useUploadMaterial() {
   return useMutation({
     ...owned(
       async (upload: Upload, asked, client) => {
-        let material: MaterialResponse | undefined;
         let sent = false;
-        let broken: unknown;
+        let unconfirmed: OutcomeUnknown | null = null;
         try {
-          material = await request<MaterialResponse | undefined>(
+          await request<MaterialResponse>(
             '/api/v1/materials',
             { method: 'POST', body: formOf(upload) },
             {
               ...asked,
+              isExpected: isASavedMaterial,
               beforeSending: async () => {
                 await asked.beforeSending(() => lookAtTheFile(upload.file, client));
                 sent = true;
@@ -159,7 +167,7 @@ export function useUploadMaterial() {
           if (!sent || !mayBeSaved(error)) {
             throw inTheWordsOfTheUpload(error);
           }
-          broken = error;
+          unconfirmed = new OutcomeUnknown(error);
         }
         // The material is saved, or may be: what is read after it neither holds the result back nor changes it.
         void client.invalidateQueries({ queryKey: MATERIALS_KEY });
@@ -168,9 +176,8 @@ export function useUploadMaterial() {
           void takeTheChangeOfTheLinks(client);
           tellTheChangeOfTheLinks();
         }
-        // Only the material in the answer says that it is saved.
-        if (!material?.id) {
-          throw new OutcomeUnknown(broken);
+        if (unconfirmed !== null) {
+          throw unconfirmed;
         }
         rememberTheStudyLanguage(upload.studyLanguage);
       },

@@ -155,21 +155,28 @@ async function bodyOf<T>(response: Response): Promise<T> {
   return (text === '' ? undefined : JSON.parse(text)) as T;
 }
 
-// The server has carried the change out, and its answer has broken off or cannot be read: the caller decides what
-// the user is told, because what the answer has said is not known.
+// The server has carried the change out, and its answer has broken off, cannot be read or is not the one described:
+// the caller decides what the user is told, because what has been done is not known.
 export class UnreadableAnswer extends Error {
-  constructor(cause: unknown) {
+  constructor(cause?: unknown) {
     super('The answer to an accepted change cannot be read.', { cause });
     this.name = 'UnreadableAnswer';
   }
 }
 
-async function answerToAChange<T>(response: Response): Promise<T> {
+type Expected = (status: number, body: unknown) => boolean;
+
+async function answerToAChange<T>(response: Response, isExpected: Expected): Promise<T> {
+  let body: T;
   try {
-    return await bodyOf<T>(response);
+    body = await bodyOf<T>(response);
   } catch (error) {
     throw new UnreadableAnswer(error);
   }
+  if (!isExpected(response.status, body)) {
+    throw new UnreadableAnswer();
+  }
+  return body;
 }
 
 export type Asked = {
@@ -181,6 +188,8 @@ export type Asked = {
   beforeSending?: () => Promise<void>;
   // The server has refused the token and carried nothing out: until the second try goes, the change is not sent.
   onRefusedToken?: () => void;
+  // Whether an accepted change is answered as described, where the user is told of what the answer holds.
+  isExpected?: Expected;
   // Called at the answer itself, before the caller reads anything else.
   onAccepted?: () => void;
 };
@@ -193,6 +202,7 @@ export async function request<T>(
     keptAfterAChange = false,
     beforeSending,
     onRefusedToken,
+    isExpected = () => true,
     onAccepted,
   }: Asked = {},
 ): Promise<T> {
@@ -211,7 +221,7 @@ export async function request<T>(
   };
   let answer: T;
   try {
-    answer = await ask<T>(path, init, stillTheOwner, onRefusedToken);
+    answer = await ask<T>(path, init, stillTheOwner, isExpected, onRefusedToken);
   } catch (error) {
     throw owner === session ? error : new AnswerOfAnEarlierSession(error);
   }
@@ -226,15 +236,17 @@ async function ask<T>(
   path: string,
   init: RequestInit | undefined,
   stillTheOwner: (changing: boolean) => Promise<void>,
+  isExpected: Expected,
   onRefusedToken?: () => void,
 ): Promise<T> {
   const changing = (init?.method ?? READING_METHOD).toUpperCase() !== READING_METHOD;
-  const read = changing ? answerToAChange : bodyOf;
+  const read = (answer: Response) =>
+    changing ? answerToAChange<T>(answer, isExpected) : bodyOf<T>(answer);
   const token = changing ? (tokenInTheBrowser() ?? (await tokenFromTheServer())) : null;
   await stillTheOwner(changing);
   let response = await answerTo(path, init, token);
   if (response.ok) {
-    return read<T>(response);
+    return read(response);
   }
   let failure = await failureOf(response);
   if (changing && failure.problem?.code === TOKEN_REFUSED) {
@@ -245,7 +257,7 @@ async function ask<T>(
       await stillTheOwner(changing);
       response = await answerTo(path, init, newToken);
       if (response.ok) {
-        return read<T>(response);
+        return read(response);
       }
       failure = await failureOf(response);
     }

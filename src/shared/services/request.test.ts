@@ -151,6 +151,19 @@ it.each([
   expect((failure as Error).cause).toBeInstanceOf(Error);
 });
 
+it('takes an accepted change for done only when its answer is the expected one', async () => {
+  server.use(http.post(PATH, () => HttpResponse.json({ id: 'a-thing' }, { status: 201 })));
+  const isExpected = vi.fn(() => true);
+
+  expect(await request(PATH, { method: 'POST' }, { isExpected })).toEqual({ id: 'a-thing' });
+  expect(isExpected).toHaveBeenCalledExactlyOnceWith(201, { id: 'a-thing' });
+
+  isExpected.mockReturnValue(false);
+  const failure = await failureOf(request(PATH, { method: 'POST' }, { isExpected }));
+
+  expect(failure).toBeInstanceOf(UnreadableAnswer);
+});
+
 it('keeps only the status when the body of a failed answer is not JSON', async () => {
   server.use(http.get(PATH, () => new HttpResponse('<html>Bad gateway</html>', { status: 502 })));
 
