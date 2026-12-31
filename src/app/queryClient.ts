@@ -7,7 +7,11 @@ import {
   QueryClient,
 } from '@tanstack/react-query';
 import { logError } from '../shared/services/logger';
-import { isShownByTheForm, refusalOfALeftForm } from '../shared/services/formRefusals';
+import {
+  isAPauseOfTheServer,
+  isShownByTheForm,
+  refusalOfALeftForm,
+} from '../shared/services/formRefusals';
 import { forgetTheUser, isTheEndOfTheSession } from '../shared/services/me';
 import { isActionTakenBack } from '../shared/services/actions';
 import {
@@ -122,6 +126,11 @@ function report(
   tell(error, shownByThePage, window, action);
 }
 
+// A form that is not left counts a pause itself, also one asked for by a server that is out of work.
+function isCountedByTheForm(error: unknown, context: MutationFunctionContext): boolean {
+  return isAPauseOfTheServer(error) && !isLeft(context);
+}
+
 // A refusal that comes after its form was left names the form: the user may be busy with another one by then.
 function tellAboutALeftForm(
   error: unknown,
@@ -152,7 +161,7 @@ function tellAboutALeftForm(
       text: () => refusalOfALeftForm(error, name, values),
       action: actionOf(context),
       shownByTheForm:
-        isShownByTheForm(error) && !mayBeOnAnotherScreen?.(error)
+        (isShownByTheForm(error) || isAPauseOfTheServer(error)) && !mayBeOnAnotherScreen?.(error)
           ? askedOnTheForm(context)
           : undefined,
     });
@@ -172,7 +181,8 @@ export const queryClient = new QueryClient({
         false,
         (refused) =>
           tellAboutALeftForm(refused, mutation.meta ?? {}, sent, context) ||
-          (mutation.meta?.refusalShownByForm === true && isShownByTheForm(refused)),
+          (mutation.meta?.refusalShownByForm === true &&
+            (isShownByTheForm(refused) || isCountedByTheForm(refused, context))),
         windowOf(context),
         actionOf(context),
       ),

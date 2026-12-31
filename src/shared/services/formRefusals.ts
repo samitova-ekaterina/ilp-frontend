@@ -28,6 +28,11 @@ export function isShownByTheForm(error: unknown): boolean {
   return !isTheEndOfTheSession(error);
 }
 
+// A form counts the pause of its action whatever has asked for it, as a server on the way that is out of work.
+export function isAPauseOfTheServer(error: unknown): boolean {
+  return isApiError(error) && error.retryAfterSeconds !== null;
+}
+
 // The fields of a form are named as the fields of the request, so a refused field gets its error with no table between them.
 export function applyRefusal<T extends FieldValues>(
   error: unknown,
@@ -81,7 +86,9 @@ export function refusalOfALeftForm(
   const field = error.status === BAD_REQUEST ? error.problem?.errors?.at(0) : undefined;
   const refusal = refusalOf(error);
   // No access is told by the common handler, and with its reason: a form that was left keeps the reason too.
-  const named = refusal !== null && (isShownByTheForm(error) || error.status === FORBIDDEN);
+  const named =
+    refusal !== null &&
+    (isShownByTheForm(error) || error.status === FORBIDDEN || isAPauseOfTheServer(error));
   const text =
     field !== undefined
       ? fieldErrorText(t, field.field, field.code, values)
