@@ -1,3 +1,4 @@
+import { rm, writeFile } from 'node:fs/promises';
 import type { Locator, Page } from '@playwright/test';
 import { everythingHasGone } from './answers.ts';
 import { expect, inABusyBrowser, learner, teacherAndLearner, test, withTheToken } from './app.ts';
@@ -639,6 +640,37 @@ test('a refusal is told once, by the form', async ({ page }) => {
   // A message at the top would be a second telling, in whatever words.
   await expect(page.getByRole('region', { name: 'Messages' }).getByRole('alert')).toBeEmpty();
   expect(await problemsOn(page)).toEqual([]);
+});
+
+test('a file deleted after the choice is told of at its name, and another one goes', async ({
+  page,
+}, info) => {
+  const path = info.outputPath('Travel.pdf');
+  await writeFile(path, '%PDF');
+  const sent = await takeTheUploads(page);
+  await openTheUpload(page);
+  const asked = page.waitForEvent('filechooser');
+  await page.getByRole('button', { name: 'Choose a file' }).click();
+  await (await asked).setFiles(path);
+  await page.getByRole('combobox', { name: 'Material level' }).selectOption('A2');
+  await mainButton(page).click();
+  await rm(path);
+
+  await yes(page).click();
+
+  await expect(page.locator('form').getByRole('alert')).toHaveText(
+    'The file was changed or deleted. Choose it again.',
+  );
+  await everythingHasGone(page);
+  expect(sent).toHaveLength(0);
+
+  await choose(page, 'Choose another file', PDF);
+  await expect(page.locator('form').getByRole('alert')).toHaveCount(0);
+  await expect(page.getByRole('combobox', { name: 'Material level' })).toHaveValue('A2');
+  await mainButton(page).click();
+  await yes(page).click();
+  await expect(page.getByRole('heading', { level: 1, name: 'Library' })).toBeVisible();
+  expect(sent).toHaveLength(1);
 });
 
 test('a refused role is told at the top, and the form stays filled', async ({ page }) => {

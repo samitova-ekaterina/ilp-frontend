@@ -5,6 +5,7 @@ import { takeTheChangeOfTheLinks } from '../../../shared/services/learningLinks'
 import { tellTheChangeOfTheLinks } from '../../../shared/services/otherTabs';
 import { owned } from '../../../shared/services/owner';
 import { ApiError, isApiError, request } from '../../../shared/services/request';
+import { RefusedHere } from '../../../shared/services/refusals';
 import { windowOf } from '../../../shared/services/toastHost';
 import { useToasts } from '../../../shared/services/toasts';
 import { rememberTheStudyLanguage } from './studyLanguages';
@@ -78,10 +79,21 @@ function inTheWordsOfTheUpload(
   );
 }
 
+// The browser gives no more of a file that has been changed or deleted since it was chosen, and the sending
+// would fail as a lost connection.
+async function lookAtTheFile(file: File): Promise<void> {
+  try {
+    await file.slice(0, 1).arrayBuffer();
+  } catch (error) {
+    throw new RefusedHere('material.file-changed', { cause: error });
+  }
+}
+
 export function useUploadMaterial() {
   return useMutation({
     ...owned(
       async (upload: Upload, asked, client) => {
+        await lookAtTheFile(upload.file);
         try {
           await request<MaterialResponse>(
             '/api/v1/materials',

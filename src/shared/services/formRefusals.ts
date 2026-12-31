@@ -2,7 +2,14 @@ import i18n, { type TFunction } from 'i18next';
 import type { FieldValues, Path, UseFormSetError } from 'react-hook-form';
 import { isTheEndOfTheSession } from './me';
 import { type ApiError, failureKey, isApiError } from './request';
-import { type Refusal, refusalOf, refusalText, type ValuesOfTheTexts } from './refusals';
+import {
+  isRefusedHere,
+  reasonOf,
+  type Refusal,
+  refusalOf,
+  refusalText,
+  type ValuesOfTheTexts,
+} from './refusals';
 
 const UNAUTHORIZED = 401;
 const BAD_REQUEST = 400;
@@ -12,6 +19,9 @@ const ANSWERS_ABOUT_THE_FORM = new Set([BAD_REQUEST, UNAUTHORIZED, 409, 413, 415
 const NO_REASON: Refusal = { code: null, waitSeconds: null };
 
 export function isShownByTheForm(error: unknown): boolean {
+  if (isRefusedHere(error)) {
+    return true;
+  }
   if (!isApiError(error) || !ANSWERS_ABOUT_THE_FORM.has(error.status)) {
     return false;
   }
@@ -24,12 +34,13 @@ export function applyRefusal<T extends FieldValues>(
   setError: UseFormSetError<T>,
   fields: readonly Path<T>[],
 ): Refusal | null {
-  if (!isApiError(error) || !isShownByTheForm(error)) {
+  if (!isShownByTheForm(error)) {
     return null;
   }
-  const pairs = error.status === BAD_REQUEST ? (error.problem?.errors ?? []) : [];
+  const pairs =
+    isApiError(error) && error.status === BAD_REQUEST ? (error.problem?.errors ?? []) : [];
   if (pairs.length === 0) {
-    return refusalOf(error) ?? NO_REASON;
+    return reasonOf(error) ?? NO_REASON;
   }
   const ours = pairs.filter((pair) => fields.includes(pair.field as Path<T>));
   ours.forEach((pair, index) => {

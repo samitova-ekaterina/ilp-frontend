@@ -6,6 +6,7 @@ import i18n from 'i18next';
 import { refusalOfALeftForm } from '../../../shared/services/formRefusals';
 import { LEARNING_LINKS_KEY } from '../../../shared/services/learningLinks';
 import { LINKS_CHANGED } from '../../../shared/services/otherTabs';
+import { RefusedHere } from '../../../shared/services/refusals';
 import { ApiError } from '../../../shared/services/request';
 import { anAnswerHeldBack } from '../../../shared/testing/heldAnswer';
 import { silenceTheErrorLog } from '../../../shared/testing/log';
@@ -189,6 +190,30 @@ it.each([
   const refused = await act(() => result.current.mutateAsync(upload).catch((error) => error));
 
   expect(refused).toMatchObject({ status, problem: { code: name, requestId: 'prepared-request' } });
+});
+
+it('names a file that can no longer be read as found here, and asks the server nothing', async () => {
+  silenceTheErrorLog();
+  const cause = new DOMException('', 'NotReadableError');
+  const file = new File(['%PDF'], 'Travel.pdf', { type: 'application/pdf' });
+  file.slice = () => Object.assign(new Blob(), { arrayBuffer: () => Promise.reject(cause) });
+  let asked = 0;
+  server.use(
+    http.post(MATERIALS_PATH, () => {
+      asked += 1;
+      return HttpResponse.json({}, { status: 201 });
+    }),
+  );
+  const { result } = renderTheUpload();
+
+  const refused = await act(() =>
+    result.current.mutateAsync({ ...upload, file }).catch((error: unknown) => error),
+  );
+
+  expect(refused).toBeInstanceOf(RefusedHere);
+  expect(refused).toMatchObject({ code: 'material.file-changed', cause });
+  expect(refused).not.toBeInstanceOf(ApiError);
+  expect(asked).toBe(0);
 });
 
 it.each([

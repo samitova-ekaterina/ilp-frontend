@@ -16,7 +16,7 @@ import {
   isAskedOnAFormOpenedAgain,
   isLeft,
 } from '../shared/services/owner';
-import { refusalOf, type ValuesOfTheTexts } from '../shared/services/refusals';
+import { isRefusedHere, refusalOf, type ValuesOfTheTexts } from '../shared/services/refusals';
 import {
   type ApiError,
   failureKey,
@@ -84,7 +84,7 @@ declare module '@tanstack/react-query' {
 function report(
   error: unknown,
   shownByThePage: boolean,
-  toldThere: (error: ApiError) => boolean,
+  toldThere: (error: unknown) => boolean,
   window: symbol | null = null,
   action?: string,
 ): void {
@@ -94,8 +94,16 @@ function report(
     return;
   }
   if (!isApiError(error)) {
-    logError('A request failed before its answer could be used', error);
-    useToasts.getState().show('errors.unexpected', undefined, window);
+    const refusedHere = isRefusedHere(error);
+    logError(
+      refusedHere
+        ? 'An action was refused before it was sent'
+        : 'A request failed before its answer could be used',
+      error,
+    );
+    if (!(refusedHere && toldThere(error))) {
+      useToasts.getState().show('errors.unexpected', undefined, window);
+    }
     return;
   }
   logError('A request failed', error, {

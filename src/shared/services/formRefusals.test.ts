@@ -9,6 +9,7 @@ import {
   refusalOfALeftForm,
 } from './formRefusals';
 import { problem } from '../testing/server';
+import { RefusedHere } from './refusals';
 import { ApiError, NETWORK_FAILURE } from './request';
 
 type Values = { email: string; password: string };
@@ -65,6 +66,25 @@ describe('a refusal put into the form', () => {
 
     expect(forTheForm).toEqual({ code: 'auth.email-taken', waitSeconds: null });
     expect(setError).not.toHaveBeenCalled();
+  });
+
+  it('gives the reason found here, though the server has said nothing', () => {
+    const setError = vi.fn();
+    const error = new RefusedHere('material.file-changed');
+
+    expect(isShownByTheForm(error)).toBe(true);
+    expect(applyRefusal<Values>(error, setError, FIELDS)).toEqual({
+      code: 'material.file-changed',
+      waitSeconds: null,
+    });
+    expect(setError).not.toHaveBeenCalled();
+  });
+
+  it('leaves an error of the code itself to the common handler', () => {
+    const error = new TypeError('The answer has another shape.');
+
+    expect(isShownByTheForm(error)).toBe(false);
+    expect(applyRefusal<Values>(error, vi.fn(), FIELDS)).toBeNull();
   });
 
   it('gives a refusal without a reason when the server sent a text that could not be read', () => {

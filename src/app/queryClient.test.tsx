@@ -19,6 +19,7 @@ import {
 } from '../shared/services/me';
 import { ActionTakenBack } from '../shared/services/actions';
 import { owned } from '../shared/services/owner';
+import { RefusedHere } from '../shared/services/refusals';
 import { request } from '../shared/services/request';
 import { aNewUserHasSignedIn } from '../shared/services/session';
 import { letTheOpenFormsTell, useShownRefusal } from '../shared/services/shownRefusal';
@@ -410,6 +411,26 @@ it.each([
     expect(errorLog).toHaveBeenCalled();
   },
 );
+
+it.each([
+  ['the form that shows it', true, []],
+  ['a message, when no form shows it', false, ['errors.unexpected']],
+])('leaves what was found here before the sending to %s', async (_, refusalShownByForm, told) => {
+  const refused = new RefusedHere('material.file-changed');
+  const action = new MutationObserver(queryClient, {
+    mutationFn: () => Promise.reject(refused),
+    meta: { refusalShownByForm },
+  });
+
+  await untilItFails(action.mutate());
+
+  expect(messages()).toEqual(told);
+  expect(errorLog).toHaveBeenCalledWith(
+    '[ILP] An action was refused before it was sent',
+    refused,
+    {},
+  );
+});
 
 it('still tells the end of the session when an action of a form gets it', async () => {
   queryClient.setQueryData(ME_KEY, teacher);

@@ -75,6 +75,7 @@
       "password-protected": "The file is protected by a password. Remove the protection and upload it again.",
       "extraction-not-allowed": "The file forbids copying text. Upload a file without this restriction.",
       "no-text-layer": "The file has no text: it is a scan or photos. Upload a PDF with selectable text.",
+      "file-changed": "The file was changed or deleted. Choose it again.",
       "too-large-on-the-way": "The file is too large. Split it and upload the parts."
     },
     "upload": {

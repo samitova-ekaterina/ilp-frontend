@@ -23,8 +23,7 @@ import { languageName } from '../../../shared/services/languages';
 import { takeTheLostFocus } from '../../../shared/services/lostFocus';
 import { openAddress } from '../../../shared/services/openAddress';
 import { hasLeft, useNotSentAfterLeaving } from '../../../shared/services/owner';
-import { isApiError } from '../../../shared/services/request';
-import { type Refusal, refusalOf, refusalText } from '../../../shared/services/refusals';
+import { reasonOf, type Refusal, refusalText } from '../../../shared/services/refusals';
 import { useShownRefusal } from '../../../shared/services/shownRefusal';
 import { LIBRARY_PATH } from '../paths';
 import { ACCEPTED_FILES, fileFault } from '../services/fileCheck';
@@ -124,7 +123,7 @@ export function UploadForm({ levels, studyLanguages, limits, role }: UploadFormP
         },
         onError: (error) => {
           // Before the form opens: with limits that came meanwhile it opens with the file refused already.
-          goesToTheFile.current = isApiError(error) && isOfTheFile(refusalOf(error));
+          goesToTheFile.current = isOfTheFile(reasonOf(error));
           fields.open();
           const refusal = applyRefusal(error, setError, FIELDS);
           if (refusal !== null) {

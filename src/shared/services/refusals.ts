@@ -1,6 +1,6 @@
 import type { TFunction } from 'i18next';
 import { languageOfTheTexts } from '../i18n/i18n';
-import { ApiError } from './request';
+import { ApiError, isApiError } from './request';
 
 const SECONDS_IN_A_MINUTE = 60;
 const SPARE_TEXT = 'errors.unexpected';
@@ -62,6 +62,29 @@ export function refusalOf(error: ApiError): Refusal | null {
   return code === null && error.retryAfterSeconds === null
     ? null
     : { code, waitSeconds: waitOf(error) };
+}
+
+// Found here before anything was sent, as a file that can no longer be read: only the form tells it, since who leaves takes the action back.
+export class RefusedHere extends Error {
+  readonly code: string;
+
+  constructor(code: string, options?: ErrorOptions) {
+    super(`Not sent: ${code}`, options);
+    this.name = 'RefusedHere';
+    this.code = code;
+  }
+}
+
+export function isRefusedHere(error: unknown): error is RefusedHere {
+  return error instanceof RefusedHere;
+}
+
+// The reason of an action that was not carried out, whoever has named it: the server or the application itself.
+export function reasonOf(error: unknown): Refusal | null {
+  if (isRefusedHere(error)) {
+    return { code: error.code, waitSeconds: null };
+  }
+  return isApiError(error) ? refusalOf(error) : null;
 }
 
 // The browser builds the whole phrase, so every language gets its own word order and word forms.

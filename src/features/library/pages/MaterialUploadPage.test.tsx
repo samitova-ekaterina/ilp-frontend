@@ -889,6 +889,27 @@ it.each([
   expect(button('Upload')).toBeEnabled();
 });
 
+it('says that the file was changed after it was chosen, and sends nothing', async () => {
+  silenceTheErrorLog();
+  const forms = takeTheUploads(taken);
+  const file = aFile('Travel.pdf');
+  const user = openTheUpload();
+  await askAboutTheRights(user, file);
+  file.slice = () =>
+    Object.assign(new Blob(), {
+      arrayBuffer: () => Promise.reject(new DOMException('', 'NotReadableError')),
+    });
+
+  await user.click(button('Yes, upload'));
+
+  expect(await screen.findByRole('alert')).toHaveTextContent(
+    'The file was changed or deleted. Choose it again.',
+  );
+  expect(button('Choose another file')).toHaveFocus();
+  expect(level()).toHaveValue('A2');
+  expect(forms).toHaveLength(0);
+});
+
 it('says at the end of the form that it did not work when the server names no reason', async () => {
   silenceTheErrorLog();
   takeTheUploads(() => refusedWith(400, 'common.bad-request'));
