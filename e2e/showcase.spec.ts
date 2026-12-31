@@ -25,7 +25,8 @@ type Pressable = {
 // The sizes are measured in the font of the design: before it loads, the words have another width.
 async function openTheShowcase(page: Page, sample?: string) {
   await page.goto(sample ? `${SHOWCASE}?sample=${sample}` : SHOWCASE);
-  await expect(page.locator(`[data-showcase="${SHOWCASE_MARK}"]`)).toBeVisible();
+  // Not built: its files come one by one, on a slow computer for more than four seconds.
+  await expect(page.locator(`[data-showcase="${SHOWCASE_MARK}"]`)).toBeVisible({ timeout: 20_000 });
   await page.evaluate(() => document.fonts.ready);
 }
 
