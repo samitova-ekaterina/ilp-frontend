@@ -134,22 +134,17 @@ test('a part keeps the settings and all the files, takes its share and leaves th
   });
 });
 
-test('the plugin lets Stryker test the changes of its part, the ones that may need most tests first, and answers for the others with one reason', async () => {
+test('the plugin lets Stryker test the changes of its part, first the ones that work while a file is being loaded, and answers for the others with one reason', async () => {
   const [{ kind, name, injectableClass: Share }, ...more] = strykerPlugins;
   assert.deepEqual([kind, name, Share.inject, more], ['Checker', 'share', ['options'], []]);
   const share = new Share({ share: { part: 2, parts: 3 } });
   await share.init();
-  // A change that works while a file is being loaded needs all the tests, however few of them reach it later.
-  const changes = [
-    { id: '0', static: true, coveredBy: ['one', 'two', 'three'] },
-    { id: '1', static: false },
-    { id: '2', static: false, coveredBy: ['one'] },
-    { id: '4', static: false, coveredBy: ['one', 'two'] },
-    { id: '7', static: true, coveredBy: ['one'] },
-    { id: '10', static: false, coveredBy: ['one', 'two', 'three'] },
-    { id: '13', static: true, coveredBy: [] },
-  ];
-  assert.deepEqual(await share.group(changes), [['7'], ['13'], ['10'], ['4'], ['1'], ['0', '2']]);
+  const atLoading = ['0', '7', '13'];
+  const changes = ['0', '1', '2', '4', '7', '10', '13'].map((id) => ({
+    id,
+    static: atLoading.includes(id),
+  }));
+  assert.deepEqual(await share.group(changes), [['7'], ['13'], ['0', '1', '2', '4', '10']]);
   const own = { status: 'passed' };
   const another = { status: 'compileError', reason: ANOTHER_PART };
   assert.deepEqual(await share.check(changes), {
@@ -170,14 +165,7 @@ test('the plugin lets Stryker test the changes of its part, the ones that may ne
   });
 });
 
-test('the tests of the changed file run first and the others after them in the usual order, and only the run of all the files takes every processor; the other settings are those of the component tests', async () => {
-  const { vitest, timeoutMS } = JSON.parse(
-    readFileSync(join(scripts, '..', 'stryker.config.json'), 'utf8'),
-  );
-  // Files that run at the same time need processes of their own: the channel between the tabs reaches all the threads of a process.
-  assert.deepEqual(vitest, { configFile: 'vitest.mutation.config.ts', pool: 'forks' });
-  // A change that reaches the limit counts as noticed, so the limit has to be longer than any run of all the tests.
-  assert.equal(timeoutMS, 300_000);
+test('for a change its own tests run first and the others in the usual order; the first run takes every processor and a process for each file', async () => {
   const { default: config } = await import('../vitest.mutation.config.ts');
   const { default: usual } = await import('../vite.config.ts');
   const { sequence, ...rest } = config.test;
@@ -189,37 +177,45 @@ test('the tests of the changed file run first and the others after them in the u
     'src/b.test.ts': 2,
     'b.test.ts': 1,
   };
-  const project = { name: '', config: { isolate: true, sequence: { groupOrder: 0 } } };
+  const project = {
+    name: '',
+    config: { isolate: true, sequence: { groupOrder: 0 } },
+    createSpecification: (moduleId, options, pool) => ({ moduleId, options, pool, project }),
+  };
   const files = Object.keys(durations).map((name) => ({ moduleId: `/work/${name}`, project }));
-  const order = async (related) => {
-    const cache = {
-      getTestSpecificationResult: ({ moduleId }) => ({
-        failed: false,
-        duration: durations[moduleId.slice('/work/'.length)],
-      }),
-    };
+  const cache = {
+    getTestSpecificationResult: ({ moduleId }) => ({
+      failed: false,
+      duration: durations[moduleId.slice('/work/'.length)],
+    }),
+  };
+  const runFor = async (related) => {
     const sequencer = new sequence.sequencer({ config: { related }, projects: [project], cache });
     const sorted = await sequencer.sort(files.toReversed());
-    const names = sorted.map(({ moduleId }) => moduleId.slice('/work/'.length));
-    return [...names, project.config.maxWorkers].join(' ');
+    const names = sorted.map(({ moduleId }) => moduleId.slice('/work/'.length)).join(' ');
+    return {
+      names,
+      pools: new Set(sorted.map(({ pool }) => pool)),
+      workers: project.config.maxWorkers,
+    };
   };
   const usually = 'src/a.test.ts src/page.test.tsx src/b.test.ts b.test.ts';
-  // The first run of Stryker, before any change, names all the files that it is going to change, here two.
-  assert.equal(
-    await order(['/work/src/a.ts', '/work/src/page.tsx']),
-    `${usually} ${availableParallelism()}`,
-  );
-  assert.equal(
-    await order(['/work/src/b.ts']),
-    'src/b.test.ts src/a.test.ts src/page.test.tsx b.test.ts 1',
-  );
-  assert.equal(
-    await order(['/work/src/page.tsx']),
-    'src/page.test.tsx src/a.test.ts src/b.test.ts b.test.ts 1',
-  );
-  // A file without tests of its own and no name at all.
-  assert.equal(await order(['/work/src/other.ts']), `${usually} 1`);
-  assert.equal(await order(undefined), `${usually} 1`);
+  // Before any change Stryker names all the files that it is going to change, here two.
+  assert.deepEqual(await runFor(['/work/src/b.ts', '/work/src/page.tsx']), {
+    names: usually,
+    pools: new Set(['forks']),
+    workers: availableParallelism(),
+  });
+  for (const [related, names] of [
+    [['/work/src/b.ts'], 'src/b.test.ts src/a.test.ts src/page.test.tsx b.test.ts'],
+    [['/work/src/page.tsx'], 'src/page.test.tsx src/a.test.ts src/b.test.ts b.test.ts'],
+    // A file without tests of its own and no name at all.
+    [['/work/src/other.ts'], usually],
+    [undefined, usually],
+  ]) {
+    // The files stay as vitest gave them, in the pool of the settings.
+    assert.deepEqual(await runFor(related), { names, pools: new Set([undefined]), workers: 1 });
+  }
 });
 
 test('the joined report takes every result from the part that has tested the change', () => {

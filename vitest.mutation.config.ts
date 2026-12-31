@@ -6,24 +6,27 @@ import base from './vite.config.ts';
 /** The path of a file and of its tests is the same without the ending. */
 const withoutEnding = (path: string) => path.replace(/(\.test)?\.tsx?$/, '');
 
-// The mutation tests change one file at a time, and its own tests run first: they notice a change soonest, and the first failed test ends the run.
-class OwnTestsFirst extends BaseSequencer {
+// Stryker runs the tests once before any change and then for every change of the code; before each run vitest asks here for the order of the files.
+class MutationSequencer extends BaseSequencer {
   async sort(files: TestSpecification[]) {
-    // Stryker names the changed file here.
+    // For a change Stryker names the changed file here, and for the first run all the files that it is going to change.
     const changed = (this.ctx.config.related ?? []).map(withoutEnding);
-    this.shareTheProcessors(changed.length);
-    const isOwn = ({ moduleId }: TestSpecification) => changed.includes(withoutEnding(moduleId));
-    const sorted = await super.sort(files);
-    return [...sorted.filter(isOwn), ...sorted.filter((file) => !isOwn(file))];
-  }
-
-  // Before the changes Stryker runs all the tests once and names all the files that it is going to change: nothing else works then, so this run takes every processor.
-  private shareTheProcessors(files: number) {
-    const workers = files > 1 ? availableParallelism() : 1;
+    const isFirstRun = changed.length > 1;
+    // Nothing else works beside the first run, so it takes every processor; the changes are tested side by side, one processor for each.
     this.ctx.projects.forEach(({ config }) => {
-      config.maxWorkers = workers;
+      config.maxWorkers = isFirstRun ? availableParallelism() : 1;
     });
+    const sorted = await super.sort(files);
+    if (isFirstRun) {
+      // Files that run at the same time need processes of their own: the channel between the tabs reaches all the threads of one process.
+      return sorted.map(({ project, moduleId }) =>
+        project.createSpecification(moduleId, undefined, 'forks'),
+      );
+    }
+    // The first failed test ends a run, so the tests of the changed file go first: they notice a change soonest.
+    const isOwn = ({ moduleId }: TestSpecification) => changed.includes(withoutEnding(moduleId));
+    return [...sorted.filter(isOwn), ...sorted.filter((file) => !isOwn(file))];
   }
 }
 
-export default mergeConfig(base, { test: { sequence: { sequencer: OwnTestsFirst } } });
+export default mergeConfig(base, { test: { sequence: { sequencer: MutationSequencer } } });

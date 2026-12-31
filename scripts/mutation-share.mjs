@@ -1,10 +1,6 @@
 // A plugin of Stryker for one part of the mutation tests: the part tests only the changes that are dealt out to it.
 import { ANOTHER_PART, isOwn } from './mutation.mjs';
 
-// A change that works while a file is being loaded needs all the tests, any other one only the tests that reach it.
-const mostTests = ({ static: atLoading, coveredBy = [] }) =>
-  atLoading ? Number.MAX_SAFE_INTEGER : coveredBy.length;
-
 class ShareChecker {
   // Stryker gives the settings to a class that asks for them by this name.
   static inject = ['options'];
@@ -15,13 +11,13 @@ class ShareChecker {
 
   async init() {}
 
-  // Stryker tests the changes in the order of the groups. The ones that may need most tests go first: at the end they would keep one processor busy and the others waiting.
+  // Stryker tests the changes group by group, and inside a group by their numbers. The changes that work while a file is being loaded need all the tests of the file, so each of them stands before the others: at the end it would keep one processor busy and the rest waiting.
   async group(changes) {
-    const own = changes.filter(({ id }) => isOwn(id, this.share));
-    const others = changes.filter(({ id }) => !isOwn(id, this.share));
-    own.sort((one, other) => mostTests(other) - mostTests(one));
-    // Inside a group Stryker goes by the numbers of the changes, so every own change is a group of its own.
-    return [...own.map(({ id }) => [id]), others.map(({ id }) => id)];
+    const isFirst = (change) => change.static && isOwn(change.id, this.share);
+    return [
+      ...changes.filter(isFirst).map(({ id }) => [id]),
+      changes.filter((change) => !isFirst(change)).map(({ id }) => id),
+    ];
   }
 
   async check(changes) {
