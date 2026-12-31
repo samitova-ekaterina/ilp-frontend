@@ -573,6 +573,50 @@ for (const [how, status] of [
   });
 }
 
+for (const order of ['the token is refused', 'the user stays after all'] as const) {
+  test(`a user on the way to another page has the form at once when the file does not go again: first ${order}`, async ({
+    page,
+  }) => {
+    const refusal = heldBack();
+    let sent = 0;
+    await askAboutTheRights(page);
+    await withTheToken(page);
+    await page.route('**/api/v1/materials', async (route) => {
+      sent += 1;
+      await refusal.done;
+      await route.fulfill({ status: 403, json: { code: 'auth.csrf', requestId: 'prepared' } });
+    });
+    // A new token never comes: nothing on the screen may wait for it.
+    await page.route('**/api/v1/languages', () => {});
+    const lessons = await holdThePage(page, 'LessonsPage');
+    await yes(page).click();
+    await expect.poll(() => sent).toBe(1);
+    await goesForwardTo(page, '/lessons');
+    await expect.poll(lessons.asked).toBe(true);
+    const theTokenIsRefused = async () => {
+      const refused = page.waitForResponse('**/api/v1/materials');
+      refusal.letGo();
+      await refused;
+    };
+
+    if (order === 'the token is refused') {
+      await theTokenIsRefused();
+      await page.goBack();
+    } else {
+      await page.goBack();
+      await theTokenIsRefused();
+    }
+
+    await expect(page.getByRole('combobox', { name: 'Material level' })).toBeEnabled();
+    await expect(page.getByRole('combobox', { name: 'Material level' })).toHaveValue('A2');
+    await expect(page.getByText(PDF.name)).toBeVisible();
+    await expect(mainButton(page)).toBeEnabled();
+    await expect(mainButton(page)).toHaveText('Upload');
+    lessons.letGo();
+    expect(sent).toBe(1);
+  });
+}
+
 test('the file is looked at after the wait for the token: a changed one is not sent', async ({
   page,
 }, info) => {

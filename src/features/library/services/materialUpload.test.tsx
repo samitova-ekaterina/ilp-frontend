@@ -3,7 +3,7 @@ import { act, renderHook, waitFor } from '@testing-library/react';
 import { http, HttpResponse } from 'msw';
 import { beforeAll, expect, it, vi } from 'vitest';
 import i18n from 'i18next';
-import { ActionTakenBack } from '../../../shared/services/actions';
+import { ActionTakenBack, takeBack } from '../../../shared/services/actions';
 import { refusalOfALeftForm } from '../../../shared/services/formRefusals';
 import { LEARNING_LINKS_KEY } from '../../../shared/services/learningLinks';
 import { useNotSentAfterLeaving } from '../../../shared/services/owner';
@@ -323,6 +323,32 @@ it.each([
   const failure = await act(() => result.current.mutateAsync(upload).catch((error) => error));
 
   expect(failure).toMatchObject({ status: NETWORK_FAILURE, problem: null });
+});
+
+it('is not sent again when it is taken back while a new token is asked for', async () => {
+  document.cookie = 'XSRF-TOKEN=out-of-date; Path=/';
+  const token = anAnswerHeldBack();
+  let sent = 0;
+  server.use(
+    http.get(LANGUAGES_PATH, async () => {
+      await token.held();
+      document.cookie = 'XSRF-TOKEN=in-time; Path=/';
+      return HttpResponse.json([]);
+    }),
+    http.post(MATERIALS_PATH, () => {
+      sent += 1;
+      return HttpResponse.json(problem(403, 'auth.csrf'), { status: 403 });
+    }),
+  );
+  const { result } = renderTheUpload();
+  act(() => result.current.mutate(upload));
+  await waitFor(() => expect(token.asked()).toBe(1));
+
+  act(() => void takeBack('material-upload'));
+  token.letItGo();
+
+  await waitFor(() => expect(result.current.error).toBeInstanceOf(ActionTakenBack));
+  expect(sent).toBe(1);
 });
 
 it('does not call the outcome unknown when nothing was sent: the check of the user had a broken answer', async () => {

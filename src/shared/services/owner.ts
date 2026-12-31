@@ -246,6 +246,10 @@ export function owned<TData, TVariables = void>(
       const onRefusedToken = () => {
         sent = false;
         backToWaiting(once.action, once.number);
+        // Left after it was sent: there is no second try, so no new token is waited for either.
+        if (isTakenBack(once.action, once.number)) {
+          throw new ActionTakenBack();
+        }
       };
       const onAccepted = () => {
         noteAnActionDone(nameOf(once.action));

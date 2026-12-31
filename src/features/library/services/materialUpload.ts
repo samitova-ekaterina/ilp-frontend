@@ -151,7 +151,7 @@ export function useUploadMaterial() {
               },
               onRefusedToken: () => {
                 sent = false;
-                asked.onRefusedToken?.();
+                asked.onRefusedToken();
               },
             },
           );

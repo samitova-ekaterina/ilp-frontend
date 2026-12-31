@@ -742,6 +742,19 @@ for (const { name, row } of rows) {
 
         if (moment === 'before its token is refused') {
           await left(page, row);
+          if (row.notSentYet === 'taken back') {
+            // It ends with the refusal: there is no second try, so no new token is asked for.
+            await everythingHasGone(page, pathOf(row));
+            const refused = page.waitForResponse(row.api);
+            refusal.letGo();
+            await refused;
+            server.newToken.letGo();
+            await everythingHasGone(page);
+            // The one question is of this test: with it everythingHasGone sees that nothing more comes.
+            expect(server.askedAfterTheRefusal).toBe(1);
+            expect(server.sent).toBe(1);
+            return;
+          }
           await theTokenIsRefused();
         } else {
           await theTokenIsRefused();
