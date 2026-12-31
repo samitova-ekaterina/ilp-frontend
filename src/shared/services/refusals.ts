@@ -43,6 +43,9 @@ export class RefusedToAGuest extends ApiError {
   }
 }
 
+// What the words of a refusal name, as a limit of the server or the age of consent of the country chosen.
+export type ValuesOfTheTexts = Record<string, string | number | undefined>;
+
 // The server may name no reason and still say how long to wait: the time is kept without the reason.
 export type Refusal = {
   code: string | null;
@@ -70,9 +73,9 @@ export function waitPhrase(seconds: number, language: string): string {
 }
 
 // The pause is said in the language of the texts around it.
-export function refusalText(refusal: Refusal, t: TFunction): string {
+export function refusalText(refusal: Refusal, t: TFunction, values: ValuesOfTheTexts = {}): string {
   // A refusal without a reason has no text of its own either, so it gets the spare text the same way.
-  const reason = t([`refusals.${refusal.code}`, SPARE_TEXT]);
+  const reason = t([`refusals.${refusal.code}`, SPARE_TEXT], values);
   return refusal.waitSeconds === null
     ? reason
     : `${reason} ${t('refusals.wait', { when: waitPhrase(refusal.waitSeconds, languageOfTheTexts()) })}`;

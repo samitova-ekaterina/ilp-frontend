@@ -7,11 +7,7 @@ import {
   QueryClient,
 } from '@tanstack/react-query';
 import { logError } from '../shared/services/logger';
-import {
-  isShownByTheForm,
-  refusalOfALeftForm,
-  type ValuesOfTheTexts,
-} from '../shared/services/formRefusals';
+import { isShownByTheForm, refusalOfALeftForm } from '../shared/services/formRefusals';
 import { forgetTheUser, isTheEndOfTheSession } from '../shared/services/me';
 import { isActionTakenBack } from '../shared/services/actions';
 import {
@@ -20,7 +16,7 @@ import {
   isAskedOnAFormOpenedAgain,
   isLeft,
 } from '../shared/services/owner';
-import { refusalOf } from '../shared/services/refusals';
+import { refusalOf, type ValuesOfTheTexts } from '../shared/services/refusals';
 import {
   type ApiError,
   failureKey,

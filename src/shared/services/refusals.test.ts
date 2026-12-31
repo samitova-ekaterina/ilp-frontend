@@ -100,6 +100,16 @@ it('gives the spare text to a reason that has no text of its own', () => {
   expect(text).toBe('It did not work.');
 });
 
+it.each([
+  [{ count: 30 }, 'The file has more than 30 pages. Split it and upload the parts.'],
+  [{ count: 1 }, 'The file has more than 1 page. Split it and upload the parts.'],
+  [{ context: 'no-limit' }, 'The file has too many pages. Split it and upload the parts.'],
+])('puts the values given into the text of a reason: %o', (values, text) => {
+  const said = refusalText({ code: 'material.too-many-pages', waitSeconds: null }, i18n.t, values);
+
+  expect(said).toBe(text);
+});
+
 it('adds the time to wait to the text of a pause', async () => {
   const refusal = { code: 'auth.too-many-attempts', waitSeconds: 58 };
 

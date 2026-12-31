@@ -1,7 +1,7 @@
 import { useQuery } from '@tanstack/react-query';
 import { languageOfTheTexts } from '../../../shared/i18n/i18n';
 import type { UploadLimitsResponse } from '../../../shared/models/api';
-import type { ValuesOfTheTexts } from '../../../shared/services/formRefusals';
+import type { ValuesOfTheTexts } from '../../../shared/services/refusals';
 import { request } from '../../../shared/services/request';
 
 const UPLOAD_LIMITS_KEY = ['upload-limits'];

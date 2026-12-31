@@ -2,7 +2,7 @@ import i18n, { type TFunction } from 'i18next';
 import type { FieldValues, Path, UseFormSetError } from 'react-hook-form';
 import { isTheEndOfTheSession } from './me';
 import { type ApiError, failureKey, isApiError } from './request';
-import { type Refusal, refusalOf, refusalText } from './refusals';
+import { type Refusal, refusalOf, refusalText, type ValuesOfTheTexts } from './refusals';
 
 const UNAUTHORIZED = 401;
 const BAD_REQUEST = 400;
@@ -51,9 +51,6 @@ export function fieldErrorText(
   return t([`fields.${field}.${reason}`, `fields.${reason}`, 'common:fields.check'], values);
 }
 
-// What the words of a refusal name besides the field, as the age of consent of the country chosen.
-export type ValuesOfTheTexts = Record<string, string | number | undefined>;
-
 // "Role: Check this field." - a refusal told where its field or its form is not seen.
 export function namedRefusal(name: string, text: string): string {
   // The words under a field stand there without a full stop.
@@ -76,7 +73,7 @@ export function refusalOfALeftForm(
     field !== undefined
       ? fieldErrorText(t, field.field, field.code, values)
       : named
-        ? refusalText(refusal, i18n.t)
+        ? refusalText(refusal, i18n.t, values)
         : i18n.t(failureKey(error));
   return namedRefusal(i18n.t(name), text);
 }
