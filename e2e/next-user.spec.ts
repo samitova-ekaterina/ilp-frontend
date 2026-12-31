@@ -272,7 +272,8 @@ test.describe('the question about the statistics after 18 when the user changes'
       const its = question.getByRole('switch', { name: 'Statistics' });
       await expect(its).toBeVisible();
       await expect(its).not.toBeChecked();
-      await question.getByRole('button', { name: 'Save' }).click();
+      // By the keyboard: a press right after the last one at the same place would be taken for a part of it.
+      await question.getByRole('button', { name: 'Save' }).press('Enter');
       await expect.poll(() => server.consents).toEqual([true, false]);
     });
   }

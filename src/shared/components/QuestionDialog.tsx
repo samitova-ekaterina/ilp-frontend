@@ -2,6 +2,7 @@ import { useEffect, useId, useRef, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Button } from './Button';
 import styles from './QuestionDialog.module.css';
+import { goesOnWith, lastPress } from '../services/lastPress';
 import { takeTheLostFocus } from '../services/lostFocus';
 import { closeTheWindow, openTheWindow } from '../services/toastHost';
 
@@ -43,10 +44,12 @@ export function QuestionDialog({
   const dialog = useRef<HTMLDialogElement>(null);
   const cancel = useRef<HTMLButtonElement>(null);
   const titleId = useId();
+  const openedBy = useRef<ReturnType<typeof lastPress>>(null);
 
   useEffect(() => {
     const element = dialog.current;
     if (open && !element?.open) {
+      openedBy.current = lastPress();
       element?.showModal();
       // React puts no autofocus attribute into the page, so the window does not find Cancel by itself.
       cancel.current?.focus();
@@ -81,7 +84,16 @@ export function QuestionDialog({
       {subject && <p className={styles.subject}>{subject}</p>}
       {consequence && <p className={styles.consequence}>{consequence}</p>}
       {children && <div className={styles.content}>{children}</div>}
-      <div className={styles.buttons}>
+      <div
+        className={styles.buttons}
+        onClickCapture={(event) => {
+          // On a low screen the window opens over the button pressed: quick presses in a row must not answer it unread.
+          if (goesOnWith(openedBy.current, event.nativeEvent)) {
+            openedBy.current = lastPress();
+            event.stopPropagation();
+          }
+        }}
+      >
         <Button ref={cancel} variant="secondary" onClick={onCancel}>
           {t('cancel')}
         </Button>

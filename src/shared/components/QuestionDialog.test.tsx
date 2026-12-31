@@ -1,4 +1,4 @@
-import { act, fireEvent, render, screen } from '@testing-library/react';
+import { act, createEvent, fireEvent, render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import i18n from 'i18next';
 import { expect, it, vi } from 'vitest';
@@ -40,6 +40,51 @@ it('calls the action when a user presses it', async () => {
 
   expect(onConfirm).toHaveBeenCalledOnce();
   expect(onCancel).not.toHaveBeenCalled();
+});
+
+// Each press has the time the test gives it, so a slow machine changes nothing.
+function press(element: Element, at: number, { x = 300, detail = 1 } = {}): void {
+  const click = createEvent.click(element, { clientX: x, clientY: 200, detail });
+  Object.defineProperty(click, 'timeStamp', { value: at });
+  fireEvent(element, click);
+}
+
+function openByAPress(at: number) {
+  const { onConfirm, view } = renderTheQuestion(false);
+  press(document.body, at);
+  view.rerender(
+    <QuestionDialog
+      open
+      question="Delete material?"
+      action="Delete"
+      onConfirm={onConfirm}
+      onCancel={() => {}}
+    />,
+  );
+  return { onConfirm, action: screen.getByRole('button', { name: 'Delete' }) };
+}
+
+it('is not answered by the presses that go on with the one that has opened it', () => {
+  const { onConfirm, action } = openByAPress(1000);
+
+  press(action, 1300);
+  // The third press of a row is counted from the second one.
+  press(action, 1600);
+  expect(onConfirm).not.toHaveBeenCalled();
+
+  press(action, 2200);
+  expect(onConfirm).toHaveBeenCalledOnce();
+});
+
+it.each([
+  ['at another place', { x: 360 }],
+  ['of the keyboard', { detail: 0 }],
+])('is answered at once by a press %s', (_, how) => {
+  const { onConfirm, action } = openByAPress(1000);
+
+  press(action, 1050, how);
+
+  expect(onConfirm).toHaveBeenCalledOnce();
 });
 
 it('calls the cancel when a user presses Cancel', async () => {
