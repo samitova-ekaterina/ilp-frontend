@@ -208,7 +208,7 @@ test('a step that fails makes its job red; the steps after it run only to report
       const named = /write-summary\.mjs|--shard=|\$RESULTS/.test(commandOf(step));
       assert.equal(step.env !== undefined, named, step.name);
     }
-    // What tells about a failure runs after a failure too. The site is saved only when it is built.
+    // What tells about a failure runs after a failure too. The site is saved only when it is built, the packages of the browsers when they have changed.
     for (const step of job.steps) {
       const run = commandOf(step);
       const tells =
@@ -217,7 +217,9 @@ test('a step that fails makes its job red; the steps after it run only to report
         run.startsWith('test "${{ needs.');
       const more = ['npm run lint:styles', 'npm run format:check'].includes(run);
       const style = "!cancelled() && steps.install.outcome == 'success'";
-      const wanted = tells ? 'always()' : more ? style : undefined;
+      const changed = 'steps.browsers.outputs.key != steps.packages.outputs.cache-matched-key';
+      const saves = usesAction(step, 'cache/save') ? changed : undefined;
+      const wanted = tells ? 'always()' : more ? style : saves;
       assert.equal(conditionOf(step), wanted, `${name}: ${step.name}`);
     }
   }
@@ -321,8 +323,7 @@ test('every job takes exactly its steps, in their order: what is saved or joined
       ['npm ci'],
       'download-artifact',
       'cache',
-      ['echo "image=$ImageOS-$ImageVersion" >> "$GITHUB_OUTPUT"'],
-      'cache',
+      'restore',
       [
         'mkdir -p ~/.cache/browser-packages',
         'sudo cp -rT ~/.cache/browser-packages /var/cache/apt/archives',
@@ -330,8 +331,12 @@ test('every job takes exactly its steps, in their order: what is saved or joined
         'sudo apt-get autoclean',
         'rm -rf ~/.cache/browser-packages/*',
         "find /var/cache/apt/archives -maxdepth 1 -name '*.deb' -exec cp -t ~/.cache/browser-packages {} +",
-        'echo "Kept for the next runs: $(du -sh ~/.cache/browser-packages | cut -f 1) of system packages."',
+        'names=$(ls ~/.cache/browser-packages)',
+        'sum=$(sha256sum <<< "$names")',
+        'echo "key=browser-packages-${sum:0:16}" >> "$GITHUB_OUTPUT"',
+        'du -sh ~/.cache/browser-packages',
       ],
+      'save',
       [`npm run test:e2e -- --shard=${part}/${parts} --reporter=list,blob`],
       'upload-artifact',
     ],
@@ -397,17 +402,23 @@ test('every job takes exactly its steps, in their order: what is saved or joined
   assert.equal(jobs.image['timeout-minutes'], 15);
 });
 
-test('the system packages of the browsers are kept in the folder that the step with the browsers reads and fills', () => {
+test('the browsers and their system packages come from the earlier runs, and packages that have changed are saved again', () => {
   const { steps } = jobs['e2e-parts'];
-  const [kept, ...more] = steps.filter((step) => step.with?.key?.startsWith('browser-packages-'));
-  assert.deepEqual(more, []);
-  assert.deepEqual(kept.with, {
-    path: '~/.cache/browser-packages',
-    key: "browser-packages-${{ steps.machine.outputs.image }}-${{ hashFiles('package-lock.json') }}",
+  const [browsers, packages, install, save] = steps.slice(
+    steps.findIndex((step) => usesAction(step, 'cache')),
+  );
+  assert.deepEqual(browsers.with, {
+    path: '~/.cache/ms-playwright',
+    key: "playwright-${{ hashFiles('package-lock.json') }}",
+  });
+  const path = '~/.cache/browser-packages';
+  assert.deepEqual(packages.with, {
+    path,
+    key: 'browser-packages-',
     'restore-keys': 'browser-packages-',
   });
-  const [machine] = steps.filter(({ id }) => id === 'machine');
-  assert.match(machine.run, /^echo "image=/);
+  assert.deepEqual([packages.id, install.id], ['packages', 'browsers']);
+  assert.deepEqual(save.with, { path, key: '${{ steps.browsers.outputs.key }}' });
 });
 
 test('every summary gets the outcome of the very step that it tells about', () => {

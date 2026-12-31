@@ -138,17 +138,16 @@ jobs:
         with:
           path: ~/.cache/ms-playwright
           key: playwright-${{ hashFiles('package-lock.json') }}
-      - name: Read which image this machine has
-        id: machine
-        run: echo "image=$ImageOS-$ImageVersion" >> "$GITHUB_OUTPUT"
       - name: Restore the system packages of the browsers downloaded by earlier runs
-        uses: actions/cache@v5
+        id: packages
+        uses: actions/cache/restore@v5
         with:
           path: ~/.cache/browser-packages
-          # A newer image starts with the packages of the last one and then saves its own.
-          key: browser-packages-${{ steps.machine.outputs.image }}-${{ hashFiles('package-lock.json') }}
+          # Only the beginning of the key: the packages that were saved last.
+          key: browser-packages-
           restore-keys: browser-packages-
       - name: Install the browsers of the tests
+        id: browsers
         # apt downloads only what is not in its folder: the storage of Ubuntu sometimes needs ten minutes and more for these packages.
         run: |
           mkdir -p ~/.cache/browser-packages
@@ -157,7 +156,17 @@ jobs:
           sudo apt-get autoclean
           rm -rf ~/.cache/browser-packages/*
           find /var/cache/apt/archives -maxdepth 1 -name '*.deb' -exec cp -t ~/.cache/browser-packages {} +
-          echo "Kept for the next runs: $(du -sh ~/.cache/browser-packages | cut -f 1) of system packages."
+          names=$(ls ~/.cache/browser-packages)
+          sum=$(sha256sum <<< "$names")
+          echo "key=browser-packages-${sum:0:16}" >> "$GITHUB_OUTPUT"
+          du -sh ~/.cache/browser-packages
+      # The key is made of the names of the packages, and a name has the version in it: a package that has changed is saved under a new key.
+      - name: Save the system packages of the browsers when they have changed
+        if: ${{ steps.browsers.outputs.key != steps.packages.outputs.cache-matched-key }}
+        uses: actions/cache/save@v5
+        with:
+          path: ~/.cache/browser-packages
+          key: ${{ steps.browsers.outputs.key }}
       - name: Run this part of the end-to-end tests with the accessibility check
         env:
           PLAYWRIGHT_BLOB_OUTPUT_DIR: reports/e2e-blob
