@@ -8,6 +8,7 @@ import { ApiError, isApiError, request } from '../../../shared/services/request'
 import { RefusedHere } from '../../../shared/services/refusals';
 import { windowOf } from '../../../shared/services/toastHost';
 import { useToasts } from '../../../shared/services/toasts';
+import { fileFault } from './fileCheck';
 import { rememberTheStudyLanguage } from './studyLanguages';
 import { UPLOAD_LIMITS_KEY, valuesOfTheLimits } from './uploadLimits';
 
@@ -68,13 +69,18 @@ function inTheWordsOfTheUpload(error: unknown): unknown {
   );
 }
 
-// The browser gives no more of a file that has been changed or deleted since it was chosen, and the sending
-// would fail as a lost connection.
-async function lookAtTheFile(file: File): Promise<void> {
+// Looked at right before each sending: the file may have waited for the network, for the token or for a second try.
+// The browser gives no more of a file changed or deleted since it was chosen, and the sending would fail as a lost connection.
+async function lookAtTheFile(file: File, client: QueryClient): Promise<void> {
   try {
     await file.slice(0, 1).arrayBuffer();
   } catch (error) {
     throw new RefusedHere('material.file-changed', { cause: error });
+  }
+  // The limits may have come meanwhile.
+  const fault = fileFault(file, limitsKnown(client));
+  if (fault !== null) {
+    throw new RefusedHere(fault);
   }
 }
 
@@ -82,12 +88,18 @@ export function useUploadMaterial() {
   return useMutation({
     ...owned(
       async (upload: Upload, asked, client) => {
-        await lookAtTheFile(upload.file);
         try {
           await request<MaterialResponse>(
             '/api/v1/materials',
             { method: 'POST', body: formOf(upload) },
-            asked,
+            {
+              ...asked,
+              // The look takes time, so who is signed in and whether the user has stayed are checked after it.
+              beforeSending: async () => {
+                await lookAtTheFile(upload.file, client);
+                await asked.beforeSending?.();
+              },
+            },
           );
         } catch (error) {
           throw inTheWordsOfTheUpload(error);

@@ -3,8 +3,10 @@ import { act, renderHook, waitFor } from '@testing-library/react';
 import { http, HttpResponse } from 'msw';
 import { beforeAll, expect, it } from 'vitest';
 import i18n from 'i18next';
+import { ActionTakenBack } from '../../../shared/services/actions';
 import { refusalOfALeftForm } from '../../../shared/services/formRefusals';
 import { LEARNING_LINKS_KEY } from '../../../shared/services/learningLinks';
+import { useNotSentAfterLeaving } from '../../../shared/services/owner';
 import { LINKS_CHANGED } from '../../../shared/services/otherTabs';
 import { RefusedHere } from '../../../shared/services/refusals';
 import { ApiError } from '../../../shared/services/request';
@@ -230,6 +232,36 @@ it('names a refused size also when the server on the way says nothing of it', as
   const refused = await act(() => result.current.mutateAsync(upload).catch((error) => error));
 
   expect(refused).toMatchObject({ status: 413, problem: { code: 'material.size-refused' } });
+});
+
+it('sends nothing for a user who has left while the file was looked at', async () => {
+  document.cookie = 'XSRF-TOKEN=a-token; Path=/';
+  let sent = 0;
+  server.use(
+    http.post(MATERIALS_PATH, () => {
+      sent += 1;
+      return HttpResponse.json(material, { status: 201 });
+    }),
+  );
+  const look = anAnswerHeldBack();
+  const file = new File(['%PDF'], 'Travel.pdf', { type: 'application/pdf' });
+  file.slice = () =>
+    Object.assign(new Blob(), { arrayBuffer: () => look.held().then(() => new ArrayBuffer(1)) });
+  const { result, unmount } = renderHook(
+    () => {
+      useNotSentAfterLeaving('material-upload', () => {});
+      return useUploadMaterial();
+    },
+    { wrapper: ({ children }) => withRequests(children) },
+  );
+  const ended = result.current.mutateAsync({ ...upload, file }).catch((error: unknown) => error);
+  await waitFor(() => expect(look.asked()).toBe(1));
+
+  unmount();
+  look.letItGo();
+
+  expect(await ended).toBeInstanceOf(ActionTakenBack);
+  expect(sent).toBe(0);
 });
 
 it.each([

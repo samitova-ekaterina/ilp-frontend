@@ -501,6 +501,41 @@ test('the session ends with the answer: the sign-in leads back to the upload', a
   await expect(page.getByText('Your session has ended.')).toBeVisible();
 });
 
+test('the file is looked at after the wait for the token: a changed one is not sent', async ({
+  page,
+}, info) => {
+  const path = info.outputPath('Travel.pdf');
+  await writeFile(path, '%PDF');
+  const sent = await takeTheUploads(page);
+  await openTheUpload(page);
+  const asked = page.waitForEvent('filechooser');
+  await page.getByRole('button', { name: 'Choose a file' }).click();
+  await (await asked).setFiles(path);
+  await page.getByRole('combobox', { name: 'Material level' }).selectOption('A2');
+  await mainButton(page).click();
+  const token = heldBack();
+  let waits = false;
+  await page.context().clearCookies();
+  await page.route('**/api/v1/languages', async (route) => {
+    waits = true;
+    await token.done;
+    await withTheToken(page);
+    await route.fulfill({ json: [{ code: 'en', name: 'English' }] });
+  });
+  await yes(page).click();
+  await expect.poll(() => waits).toBe(true);
+
+  await rm(path);
+  token.letGo();
+
+  await expect(page.locator('form').getByRole('alert')).toHaveText(
+    'The file was changed or deleted. Choose it again.',
+  );
+  await expect(page.getByRole('button', { name: 'Choose another file' })).toBeFocused();
+  await everythingHasGone(page);
+  expect(sent).toHaveLength(0);
+});
+
 test('a file is uploaded once in a busy browser', async ({ page }) => {
   await inABusyBrowser(page);
   const sent = await takeTheUploads(page);

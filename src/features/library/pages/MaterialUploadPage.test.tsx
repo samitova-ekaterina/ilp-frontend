@@ -14,6 +14,7 @@ import { newRequests, withRequests } from '../../../shared/testing/render';
 import {
   CEFR_LEVELS_PATH,
   cefrLevels,
+  LANGUAGES_PATH,
   liza,
   MATERIALS_PATH,
   material,
@@ -919,25 +920,81 @@ it.each([
   expect(button('Upload')).toBeEnabled();
 });
 
+const CHANGED = 'The file was changed or deleted. Choose it again.';
+
+// The browser gives no more of a file changed on the disk after it was chosen.
+function changeOnTheDisk(file: File) {
+  file.slice = () =>
+    Object.assign(new Blob(), {
+      arrayBuffer: () => Promise.reject(new DOMException('', 'NotReadableError')),
+    });
+}
+
 it('says that the file was changed after it was chosen, and sends nothing', async () => {
   silenceTheErrorLog();
   const forms = takeTheUploads(taken);
   const file = aFile('Travel.pdf');
   const user = openTheUpload();
   await askAboutTheRights(user, file);
-  file.slice = () =>
-    Object.assign(new Blob(), {
-      arrayBuffer: () => Promise.reject(new DOMException('', 'NotReadableError')),
-    });
+  changeOnTheDisk(file);
 
   await user.click(button('Yes, upload'));
 
-  expect(await screen.findByRole('alert')).toHaveTextContent(
-    'The file was changed or deleted. Choose it again.',
-  );
+  expect(await screen.findByRole('alert')).toHaveTextContent(CHANGED);
   expect(button('Choose another file')).toHaveFocus();
   expect(level()).toHaveValue('A2');
   expect(forms).toHaveLength(0);
+});
+
+it.each([
+  ['the first token, when the limits that come meanwhile are less', 'first', TOO_LARGE],
+  ['the first token, when it is changed meanwhile', 'first', CHANGED],
+  ['a new token, when the limits that come meanwhile are less', 'new', TOO_LARGE],
+  ['a new token, when it is changed meanwhile', 'new', CHANGED],
+])('does not send the file after the wait for %s', async (_, awaited, reason) => {
+  silenceTheErrorLog();
+  const limits = anAnswerHeldBack();
+  const token = anAnswerHeldBack();
+  if (awaited === 'new') {
+    document.cookie = 'XSRF-TOKEN=out-of-date; Path=/';
+  }
+  server.use(
+    http.get(UPLOAD_LIMITS_PATH, async () => {
+      await limits.held();
+      return HttpResponse.json(uploadLimits);
+    }),
+    http.get(LANGUAGES_PATH, async () => {
+      await token.held();
+      document.cookie = 'XSRF-TOKEN=in-time; Path=/';
+      return HttpResponse.json([]);
+    }),
+  );
+  const forms = takeTheUploads(() =>
+    forms.length === 1 && awaited === 'new' ? refusedWith(403, 'auth.csrf') : taken(),
+  );
+  const file = aFile(
+    'book.pdf',
+    reason === TOO_LARGE ? uploadLimits.maxFileSizeBytes + 1 : undefined,
+  );
+  const user = openTheUpload();
+  await askAboutTheRights(user, file);
+  await user.click(button('Yes, upload'));
+  await waitFor(() => expect(token.asked()).toBe(1));
+  const sentBefore = awaited === 'new' ? 1 : 0;
+  expect(forms).toHaveLength(sentBefore);
+
+  if (reason === TOO_LARGE) {
+    limits.letItGo();
+    await screen.findByText(/up to 30 pages and 50 MB/);
+  } else {
+    changeOnTheDisk(file);
+  }
+  token.letItGo();
+
+  expect(await screen.findByRole('alert')).toHaveTextContent(reason);
+  expect(button('Choose another file')).toHaveFocus();
+  expect(level()).toBeEnabled();
+  expect(forms).toHaveLength(sentBefore);
 });
 
 it('says at the end of the form that it did not work when the server names no reason', async () => {
