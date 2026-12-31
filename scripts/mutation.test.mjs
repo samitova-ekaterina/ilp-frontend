@@ -1,14 +1,31 @@
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import {
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  readdirSync,
+  rmSync,
+  writeFileSync,
+} from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { after, beforeEach, test } from 'node:test';
 import { fileURLToPath } from 'node:url';
-import { joinReports, partSettings, reaches, score, shareOut } from './mutation.mjs';
+import { HtmlReporter } from '../node_modules/@stryker-mutator/core/dist/src/reporters/html-reporter.js';
+import {
+  ANOTHER_PART,
+  isOwn,
+  joinReports,
+  partSettings,
+  reaches,
+  score,
+  wholePage,
+} from './mutation.mjs';
+import { strykerPlugins, strykerValidationSchema } from './mutation-share.mjs';
 
 const scripts = dirname(fileURLToPath(import.meta.url));
-const lengths = { 'a.ts': 90, 'b.ts': 50, 'c.ts': 40, 'd.ts': 10 };
 const folders = [];
 let folder;
 
@@ -38,8 +55,24 @@ function whole(...mutate) {
 // The tests of the part: the number in the part, the name and the line.
 const ONE_TEST = [['0', 'shows the page', 3]];
 
-function report(files, tests = ONE_TEST) {
+/** The report of one part. The changes are numbered through all the files, and of those of other parts Stryker writes less. */
+function report(files, tests = ONE_TEST, { part, parts } = { part: 1, parts: 1 }) {
   const numbers = tests.map(([id]) => id);
+  let next = 0;
+  const change = (status, index) => {
+    const number = next++;
+    const own = number % parts === part - 1;
+    return {
+      id: String(number),
+      location: { start: { line: index + 1, column: 1 }, end: { line: index + 1, column: 5 } },
+      mutatorName: 'BooleanLiteral',
+      replacement: 'false',
+      ...(own
+        ? { status, killedBy: [numbers[0]] }
+        : { status: 'CompileError', statusReason: ANOTHER_PART }),
+      coveredBy: numbers,
+    };
+  };
   return {
     schemaVersion: '2',
     config: { mutate: Object.keys(files) },
@@ -47,17 +80,7 @@ function report(files, tests = ONE_TEST) {
     files: Object.fromEntries(
       Object.entries(files).map(([name, statuses]) => [
         name,
-        {
-          source: name,
-          mutants: statuses.map((status, index) => ({
-            id: String(index),
-            location: { start: { line: index + 1, column: 1 } },
-            mutatorName: 'BooleanLiteral',
-            status,
-            coveredBy: numbers,
-            killedBy: [numbers[0]],
-          })),
-        },
+        { source: name, mutants: statuses.map(change) },
       ]),
     ),
     testFiles: {
@@ -69,40 +92,71 @@ function report(files, tests = ONE_TEST) {
   };
 }
 
-test('the files are shared out so that the lengths of the parts are close', () => {
-  const shares = shareOut(Object.keys(lengths), (file) => lengths[file], 2);
-  assert.deepEqual(shares, [
-    ['a.ts', 'd.ts'],
-    ['b.ts', 'c.ts'],
-  ]);
+/** The reports of all the parts of one run, each with its own numbers of the tests. */
+function reportsOf(files, ...testsOfParts) {
+  const parts = testsOfParts.length;
+  return testsOfParts.map((tests, index) => report(files, tests, { part: index + 1, parts }));
+}
+
+const twoOf = (files) => reportsOf(files, ONE_TEST, ONE_TEST);
+
+test('every change belongs to one part, neighbours go to different ones, and the parts are of one size', () => {
+  for (const parts of [1, 2, 12]) {
+    const sizes = Array(parts).fill(0);
+    for (let id = 0; id < 100; id++) {
+      const own = sizes.keys().filter((index) => isOwn(String(id), { part: index + 1, parts }));
+      const [index, ...more] = own;
+      assert.deepEqual([index, more], [id % parts, []]);
+      sizes[index]++;
+    }
+    assert.ok(Math.max(...sizes) - Math.min(...sizes) <= 1);
+  }
 });
 
-test('the order of the files in the settings does not change the parts', () => {
-  const lengthOf = () => 10;
-  assert.deepEqual(
-    shareOut(['c.ts', 'a.ts', 'b.ts'], lengthOf, 2),
-    shareOut(['b.ts', 'c.ts', 'a.ts'], lengthOf, 2),
-  );
-});
-
-test('fewer files than parts is a mistake', () => {
-  assert.throws(() => shareOut(['a.ts'], () => 10, 2), /Too few files for 2 parts: 1/);
-});
-
-test('a part keeps the settings, takes its own files and leaves the threshold to the join', () => {
+test('a part keeps the settings and all the files, takes its share and leaves the threshold to the join', () => {
   const settings = {
     testRunner: 'vitest',
     mutate: ['a.ts', 'b.ts'],
     jsonReporter: { fileName: 'reports/mutation/mutation.json' },
     thresholds: { high: 90, low: 80, break: 80 },
   };
-  const part = partSettings(settings, ['b.ts'], 2);
-  assert.equal(part.testRunner, 'vitest');
-  assert.deepEqual(part.mutate, ['b.ts']);
-  assert.deepEqual(part.reporters, ['clear-text', 'progress', 'html', 'json']);
-  assert.equal(part.jsonReporter.fileName, 'reports/mutation/part-2.json');
-  assert.equal(part.htmlReporter.fileName, 'reports/mutation/part-2.html');
-  assert.deepEqual(part.thresholds, { high: 90, low: 80, break: null });
+  assert.deepEqual(partSettings(settings, { part: 2, parts: 3 }), {
+    testRunner: 'vitest',
+    mutate: ['a.ts', 'b.ts'],
+    plugins: ['@stryker-mutator/*', './scripts/mutation-share.mjs'],
+    checkers: ['share'],
+    share: { part: 2, parts: 3 },
+    reporters: ['clear-text', 'progress', 'html', 'json'],
+    clearTextReporter: { reportTests: false, reportScoreTable: false },
+    htmlReporter: { fileName: 'reports/mutation/part-2.html' },
+    jsonReporter: { fileName: 'reports/mutation/part-2.json' },
+    thresholds: { high: 90, low: 80, break: null },
+  });
+});
+
+test('the plugin lets Stryker test the changes of its part and answers for the others with one reason', async () => {
+  const [{ kind, name, injectableClass: Share }, ...more] = strykerPlugins;
+  assert.deepEqual([kind, name, Share.inject, more], ['Checker', 'share', ['options'], []]);
+  const share = new Share({ share: { part: 2, parts: 3 } });
+  await share.init();
+  const changes = ['0', '1', '2', '4', '10'].map((id) => ({ id }));
+  assert.deepEqual(await share.group(changes), [['0', '1', '2', '4', '10']]);
+  const own = { status: 'passed' };
+  const another = { status: 'compileError', reason: ANOTHER_PART };
+  assert.deepEqual(await share.check(changes), {
+    0: another,
+    1: own,
+    2: another,
+    4: own,
+    10: own,
+  });
+  // Stryker stops at a setting that its schema does not allow.
+  const number = { type: 'integer', minimum: 1 };
+  assert.deepEqual(strykerValidationSchema.properties.share, {
+    type: 'object',
+    properties: { part: number, parts: number },
+    required: ['part', 'parts'],
+  });
 });
 
 test('the tests of the changed file run first and the others after them in the usual order; the other settings are those of the component tests', async () => {
@@ -147,49 +201,57 @@ test('the tests of the changed file run first and the others after them in the u
   assert.equal(await order(undefined), all);
 });
 
-test('the joined report holds the mutants of every part', () => {
-  const joined = joinReports(
-    [report({ 'a.ts': ['Killed', 'Survived'] }), report({ 'b.ts': ['Timeout'] })],
-    whole('a.ts', 'b.ts'),
-  );
-  const statuses = Object.values(joined.files).map((file) => file.mutants.map((m) => m.status));
-  assert.deepEqual(statuses, [['Killed', 'Survived'], ['Timeout']]);
-  assert.equal(joined.schemaVersion, '2');
-  assert.deepEqual(joined.config, whole('a.ts', 'b.ts'));
-  assert.equal(joined.thresholds.break, 80);
+test('the joined report takes every result from the part that has tested the change', () => {
+  const files = {
+    'a.ts': ['Killed', 'Survived', 'NoCoverage'],
+    'b.ts': ['Timeout', 'RuntimeError'],
+  };
+  for (const tests of [[ONE_TEST], [ONE_TEST, ONE_TEST], Array(5).fill(ONE_TEST)]) {
+    const joined = joinReports(reportsOf(files, ...tests), whole('a.ts', 'b.ts'));
+    const statuses = Object.entries(joined.files).map(([name, { mutants }]) => [
+      name,
+      mutants.map(({ status }) => status),
+    ]);
+    assert.deepEqual(Object.fromEntries(statuses), files);
+    assert.equal(joined.schemaVersion, '2');
+    assert.deepEqual(joined.config, whole('a.ts', 'b.ts'));
+    assert.equal(joined.thresholds.break, 80);
+  }
 });
 
-test('a file and a mutant keep all that Stryker wrote about them; the number of a mutant is its own', () => {
-  const joined = joinReports(
-    [report({ 'a.ts': ['Killed'] }), report({ 'b.ts': ['Survived'] })],
-    whole('a.ts', 'b.ts'),
-  );
+test('a file and a change keep all that Stryker wrote about them', () => {
+  const parts = twoOf({ 'a.ts': ['Killed'], 'b.ts': ['Survived'] });
+  Object.assign(parts[1].files['b.ts'].mutants[0], { static: true, duration: 12 });
+  const joined = joinReports(parts, whole('a.ts', 'b.ts'));
   assert.equal(joined.files['b.ts'].source, 'b.ts');
   assert.deepEqual(joined.files['b.ts'].mutants, [
     {
-      id: '2-0',
-      location: { start: { line: 1, column: 1 } },
+      id: '1',
+      location: { start: { line: 1, column: 1 }, end: { line: 1, column: 5 } },
       mutatorName: 'BooleanLiteral',
+      replacement: 'false',
       status: 'Survived',
-      coveredBy: ['0'],
       killedBy: ['0'],
+      coveredBy: ['0'],
+      static: true,
+      duration: 12,
     },
   ]);
-  assert.equal(joined.files['a.ts'].mutants[0].id, '1-0');
 });
 
 test('a test of two parts is one test of the whole, whatever its number in each part is', () => {
   const joined = joinReports(
-    [
-      report({ 'a.ts': ['Killed'] }, [
+    reportsOf(
+      { 'a.ts': ['Killed'], 'b.ts': ['Killed'] },
+      [
         ['0', 'shows the page', 3],
         ['1', 'hides the page', 8],
-      ]),
-      report({ 'b.ts': ['Killed'] }, [
+      ],
+      [
         ['0', 'hides the page', 8],
         ['1', 'shows the page', 3],
-      ]),
-    ],
+      ],
+    ),
     whole('a.ts', 'b.ts'),
   );
   const { source, tests } = joined.testFiles['a.test.ts'];
@@ -216,7 +278,7 @@ test('tests that differ in the name, in its capital letters, in the line or only
     ['1', 'sends get', 5],
   ];
   const joined = joinReports(
-    [report({ 'a.ts': ['Killed'] }, rows), report({ 'b.ts': ['Killed'] }, some)],
+    reportsOf({ 'a.ts': ['Killed'], 'b.ts': ['Killed'] }, rows, some),
     whole('a.ts', 'b.ts'),
   );
   assert.deepEqual(
@@ -228,64 +290,115 @@ test('tests that differ in the name, in its capital letters, in the line or only
 });
 
 test('tests of two files with the same name and line stay apart', () => {
-  const other = report({ 'b.ts': ['Killed'] });
-  other.testFiles = { 'b.test.ts': other.testFiles['a.test.ts'] };
-  const joined = joinReports([report({ 'a.ts': ['Killed'] }), other], whole('a.ts', 'b.ts'));
+  const parts = twoOf({ 'a.ts': ['Killed'], 'b.ts': ['Killed'] });
+  parts[1].testFiles = { 'b.test.ts': parts[1].testFiles['a.test.ts'] };
+  const joined = joinReports(parts, whole('a.ts', 'b.ts'));
   assert.equal(joined.testFiles['a.test.ts'].tests[0].id, '0');
   assert.equal(joined.testFiles['b.test.ts'].tests[0].id, '1');
   assert.deepEqual(joined.files['b.ts'].mutants[0].killedBy, ['1']);
 });
 
-test('a test outside the list, renamed by the change itself, keeps its name with the number of the part', () => {
+test('a test outside the list, renamed by the change itself, keeps its name', () => {
   const part = report({ 'a.ts': ['Killed'] });
   part.files['a.ts'].mutants[0].killedBy = ['a.test.ts#limit 0'];
   const { mutants } = joinReports([part], whole('a.ts')).files['a.ts'];
-  assert.deepEqual(mutants[0].killedBy, ['1-a.test.ts#limit 0']);
+  assert.deepEqual(mutants[0].killedBy, ['a.test.ts#limit 0']);
 });
 
 test('a mutant that no test covers stays without tests', () => {
   const part = report({ 'a.ts': ['NoCoverage'] });
   part.files['a.ts'].mutants = [{ id: '0', status: 'NoCoverage' }];
   const { mutants } = joinReports([part], whole('a.ts')).files['a.ts'];
-  assert.deepEqual(mutants, [{ id: '1-0', status: 'NoCoverage' }]);
+  assert.deepEqual(mutants, [{ id: '0', status: 'NoCoverage' }]);
 });
 
-test('a file that is missing, checked twice or not in the settings fails the join by its name', () => {
-  const a = report({ 'a.ts': ['Killed'] });
+test('a file that is missing or not in the settings fails the join by its name', () => {
+  const parts = twoOf({ 'a.ts': ['Killed', 'Killed'] });
   assert.throws(
-    () => joinReports([a], whole('a.ts', 'b.ts')),
-    /nothing to change: b\.ts; twice: none/,
+    () => joinReports(parts, whole('a.ts', 'b.ts')),
+    /nothing to change: b\.ts; not expected: none/,
   );
-  assert.throws(() => joinReports([a, a], whole('a.ts')), /nothing to change: none; twice: a\.ts/);
-  assert.throws(() => joinReports([a], whole()), /not expected: a\.ts/);
+  assert.throws(() => joinReports(parts, whole()), /nothing to change: none; not expected: a\.ts/);
   assert.throws(() => joinReports([], whole('a.ts')), /nothing to change: a\.ts/);
 });
 
-test('a number that is missing, no text or repeated in a part fails the join before it is changed', () => {
-  const parts = () => [
-    report({ 'a.ts': ['Killed', 'Killed'] }),
-    report({ 'b.ts': ['Killed'] }, [
-      ['0', 'one', 1],
-      ['1', 'two', 2],
-    ]),
+test('a change that no part or more than one has tested fails the join and is named', () => {
+  const files = { 'a.ts': ['Killed', 'Killed', 'Killed'], 'b.ts': ['Killed', 'Survived'] };
+  const parts = () => reportsOf(files, ONE_TEST, ONE_TEST, ONE_TEST);
+  const join = (reports) => () => joinReports(reports, whole('a.ts', 'b.ts'));
+  assert.doesNotThrow(join(parts()));
+  const [first, , third] = parts();
+  assert.throws(
+    join([first, third]),
+    /The 2 reports do not make the whole\. Of the 5 changes not tested: 2, as \["1","a\.ts",\[2,1,2,5\],"BooleanLiteral","false"\]\./,
+  );
+  assert.throws(join([...parts(), third]), /Of the 5 changes tested more than once: 1, as \["2",/);
+  assert.throws(
+    join([first, first, third]),
+    /not tested: 2, as \["1",.*; tested more than once: 2, as \["0",/,
+  );
+});
+
+test('the parts must name the same changes: another number, place or text of one fails the join', () => {
+  const place = (side, name) => (change) => {
+    change.location[side][name] = 9;
+  };
+  for (const spoil of [
+    (change) => (change.id = '7'),
+    (change) => (change.mutatorName = 'StringLiteral'),
+    (change) => (change.replacement = 'true'),
+    place('start', 'line'),
+    place('start', 'column'),
+    place('end', 'line'),
+    place('end', 'column'),
+  ]) {
+    for (const index of [0, 1]) {
+      const parts = twoOf({ 'a.ts': ['Killed', 'Killed'] });
+      spoil(parts[index].files['a.ts'].mutants[1]);
+      assert.throws(() => joinReports(parts, whole('a.ts')), /unknown to a part: 2, as \["/);
+    }
+  }
+  const parts = twoOf({ 'a.ts': ['Killed', 'Killed'] });
+  parts[1].files['b.ts'] = parts[1].files['a.ts'];
+  delete parts[1].files['a.ts'];
+  assert.throws(() => joinReports(parts, whole('a.ts')), /Of the 4 changes unknown to a part: 4/);
+});
+
+test('a change that the code asks to leave out is left out in every part', () => {
+  const parts = twoOf({ 'a.ts': ['Killed', 'Killed'] });
+  const leaveOut = (report) =>
+    Object.assign(report.files['a.ts'].mutants[1], { status: 'Ignored', statusReason: 'why' });
+  leaveOut(parts[1]);
+  assert.equal(joinReports(parts, whole('a.ts')).files['a.ts'].mutants[1].status, 'Ignored');
+  leaveOut(parts[0]);
+  const { status, statusReason } = joinReports(parts, whole('a.ts')).files['a.ts'].mutants[1];
+  assert.deepEqual([status, statusReason], ['Ignored', 'why']);
+});
+
+test('a number that is missing, no text or repeated in a part fails the join', () => {
+  const two = [
+    ['0', 'one', 1],
+    ['1', 'two', 2],
   ];
-  joinReports(parts(), whole('a.ts', 'b.ts'));
+  const parts = () => reportsOf({ 'a.ts': ['Killed', 'Killed'] }, ONE_TEST, two);
+  joinReports(parts(), whole('a.ts'));
   for (const id of [undefined, null, '', ' ', false, 0, {}, '1']) {
     const mutant = parts();
     mutant[0].files['a.ts'].mutants[0].id = id;
-    assert.throws(() => joinReports(mutant, whole('a.ts', 'b.ts')), /no number of its own/);
+    assert.throws(() => joinReports(mutant, whole('a.ts')), /no number of its own/);
     const one = parts();
     one[1].testFiles['a.test.ts'].tests[0].id = id;
-    assert.throws(() => joinReports(one, whole('a.ts', 'b.ts')), /A test of the report 2 has no/);
+    assert.throws(() => joinReports(one, whole('a.ts')), /A test of the report 2 has no/);
   }
   // The same number in another spelling is not one more change.
   for (const id of ['1 ', ' 1', '01', '+1', '1.0', '1e0', 'one']) {
     const mutant = parts();
     mutant[0].files['a.ts'].mutants[0].id = id;
-    assert.throws(() => joinReports(mutant, whole('a.ts', 'b.ts')), /report 1 has a wrong number/);
+    assert.throws(() => joinReports(mutant, whole('a.ts')), /report 1 has a wrong number/);
   }
   // Two files of one part share the numbers of the part.
   const both = report({ 'a.ts': ['Killed'], 'b.ts': ['Survived'] });
+  both.files['b.ts'].mutants[0].id = '0';
   assert.throws(
     () => joinReports([both], whole('a.ts', 'b.ts')),
     /A change of the report 1 has no/,
@@ -305,7 +418,7 @@ test('a file in which no change was tried fails the join and has no score', () =
 test('one test is known in every part, in whatever order its place is written; another text of the tests is refused', () => {
   const place = { start: { line: 3, column: 1 }, end: { line: 5, column: 2 } };
   const turned = { end: { column: 2, line: 5 }, start: { column: 1, line: 3 } };
-  const parts = [report({ 'a.ts': ['Killed'] }), report({ 'b.ts': ['Killed'] })];
+  const parts = twoOf({ 'a.ts': ['Killed'], 'b.ts': ['Killed'] });
   parts[0].testFiles['a.test.ts'].tests[0].location = place;
   parts[1].testFiles['a.test.ts'].tests[0].location = turned;
   const joined = joinReports(parts, whole('a.ts', 'b.ts'));
@@ -337,87 +450,138 @@ test('a score at the threshold passes; one below it or a missing threshold does 
   assert.equal(reaches(100, undefined), false);
 });
 
-test('the parts written for the real settings hold every file once and keep the settings', () => {
+/** The page that Stryker itself makes of a report. */
+async function pageOf(content) {
+  const fileName = join(folder, 'page.html');
+  const reporter = new HtmlReporter({ htmlReporter: { fileName } }, { debug() {}, info() {} });
+  reporter.onMutationTestReportReady(content);
+  await reporter.wrapUp();
+  return readFileSync(fileName, 'utf8');
+}
+
+/** The report inside a page, read back as the browser reads it. */
+function reportIn(page) {
+  const [, text, ...more] = page.split(/\n *app\.report = ([^\n]*);\n/);
+  assert.equal(more.length, 1);
+  return JSON.parse(text);
+}
+
+test('the page of the whole is the page of a part with the joined report in it', async () => {
+  const joined = report({ 'b.ts': ['Killed'] });
+  joined.files['b.ts'].source = "1 < 2 '</script><!--' $& $1 \u2028 \napp.report = 1;";
+  const page = await pageOf(report({ 'a.ts': ['Killed'] }));
+  const written = wholePage(page, joined);
+  assert.deepEqual(reportIn(written), joined);
+  assert.doesNotMatch(written, /a\.ts/);
+  // Only the page itself ends its scripts, as before.
+  assert.equal(written.split('</script>').length, page.split('</script>').length);
+  assert.deepEqual(reportIn(wholePage(written, joined)), joined);
+});
+
+test('a page without the place for the report, or with two, is refused', () => {
+  const place = '\n      app.report = {};';
+  assert.equal(
+    wholePage(`<script>${place}\n</script>`, 1),
+    '<script>\n      app.report = 1;\n</script>',
+  );
+  for (const page of ['', '<html></html>', `${place}${place}`, 'let app.report = {};']) {
+    assert.throws(() => wholePage(page, {}), /no place for the report, or more than one/);
+  }
+});
+
+test('the script writes the settings of a part for the real settings', () => {
   const settings = readFileSync(join(scripts, '..', 'stryker.config.json'), 'utf8');
-  const { mutate, ...others } = JSON.parse(settings);
   put('stryker.config.json', settings);
-  mutate.forEach((file) => put(file, 'x'));
-  const chosen = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11].flatMap((part) => {
-    assert.equal(run('mutation-part.mjs', String(part), '11').status, 0);
-    const written = JSON.parse(readFileSync(join(folder, 'reports/stryker-part.json'), 'utf8'));
-    assert.deepEqual(written, partSettings(others, written.mutate, part));
-    return written.mutate;
-  });
-  assert.deepEqual(chosen.sort(), mutate.sort());
+  const { status, stdout } = run('mutation-part.mjs', '11', '12');
+  assert.equal(status, 0);
+  assert.equal(stdout, 'Part 11 of 12: of every 12 changes of the code it tests one.\n');
+  const written = JSON.parse(readFileSync(join(folder, 'reports/stryker-part.json'), 'utf8'));
+  assert.deepEqual(written, partSettings(JSON.parse(settings), { part: 11, parts: 12 }));
 });
 
-test('the script shares the files out by their length', () => {
-  put('stryker.config.json', JSON.stringify({ mutate: ['a.ts', 'b.ts', 'c.ts'] }));
-  put('a.ts', 'x');
-  put('b.ts', 'x');
-  put('c.ts', 'xxxxx');
-  assert.match(run('mutation-part.mjs', '1', '2').stdout, /Part 1 of 2:\nc\.ts\n$/);
-  assert.match(run('mutation-part.mjs', '2', '2').stdout, /Part 2 of 2:\na\.ts\nb\.ts\n$/);
-});
-
-test('a part out of range, a number that is missing and a pattern in the settings stop the script', () => {
-  put('a.ts', 'x');
-  put('b.ts', 'x');
-  put('stryker.config.json', JSON.stringify({ mutate: ['a.ts', 'b.ts'] }));
-  for (const args of [['0', '2'], ['3', '2'], ['1'], []]) {
+test('a part out of range, a number that is missing and a value named twice stop the script', () => {
+  put('stryker.config.json', JSON.stringify({ mutate: ['a.ts'] }));
+  for (const args of [['0', '2'], ['3', '2'], ['1.5', '2'], ['1'], []]) {
     assert.match(run('mutation-part.mjs', ...args).stderr, /The number of the part/);
   }
-  put('stryker.config.json', JSON.stringify({ mutate: ['a.ts', 'src/*.ts'] }));
-  assert.match(run('mutation-part.mjs', '1', '2').stderr, /ENOENT.*src[\\/]\*\.ts/);
   put('stryker.config.json', '{"mutate":["b.ts"],"mutate":["a.ts"]}');
   assert.match(run('mutation-part.mjs', '1', '1').stderr, /named twice: mutate/);
 });
 
-test('the join writes one report and follows the threshold for all the files together', () => {
+/** Puts the reports and the pages of the parts where the join looks for them. */
+function putParts(reports) {
+  reports.forEach((content, index) => {
+    const text = JSON.stringify(content);
+    put(`reports/mutation-parts/part-${index + 1}.json`, text);
+    put(`reports/mutation-parts/part-${index + 1}.html`, `<script>\n app.report = ${text};\n`);
+  });
+}
+
+test('the join writes one report and its page and follows the threshold for all the parts together', () => {
   const settings = (least) =>
     put(
       'stryker.config.json',
       JSON.stringify({ mutate: ['a.ts', 'b.ts'], thresholds: { break: least } }),
     );
-  // The second part alone is below the threshold, and both together are not.
-  put('reports/mutation/part-1.json', JSON.stringify(report({ 'a.ts': Array(4).fill('Killed') })));
-  put('reports/mutation/part-2.json', JSON.stringify(report({ 'b.ts': ['Survived'] })));
-  // The page of a part lies next to its report and is not read.
-  put('reports/mutation/part-1.html', '<html></html>');
+  // The first part alone is below the threshold, and both together are not.
+  putParts(twoOf({ 'a.ts': Array(4).fill('Killed'), 'b.ts': ['Survived'] }));
+  // A report of an earlier run, whole or of a part, is not left beside the new one.
+  put('reports/mutation/part-1.json', 'old');
   settings(80);
   const passed = run('join-mutation.mjs');
   assert.equal(passed.status, 0, passed.stderr);
   assert.match(passed.stdout, /noticed 80\.00 % of the changes; at least 80 % is expected/);
   settings(81);
-  // The joined report of the first run lies in the same folder and is not taken for a part.
   const failed = run('join-mutation.mjs');
   assert.equal(failed.status, 1);
   assert.match(failed.stdout, /at least 81 % is expected/);
-  const joined = JSON.parse(readFileSync(join(folder, 'reports/mutation/mutation.json'), 'utf8'));
+  assert.deepEqual(readdirSync(join(folder, 'reports/mutation')), ['index.html', 'mutation.json']);
+  const written = (name) => readFileSync(join(folder, 'reports/mutation', name), 'utf8');
+  const joined = JSON.parse(written('mutation.json'));
   assert.deepEqual(Object.keys(joined.files), ['a.ts', 'b.ts']);
+  assert.equal(joined.files['b.ts'].mutants[0].status, 'Survived');
+  assert.deepEqual(reportIn(written('index.html')), joined);
 });
 
-test('a change of the joined report names the part that has found it, also when there are more than nine parts', () => {
-  const parts = Array.from({ length: 11 }, (_, index) => index + 1);
-  const files = parts.map((part) => `${part}.ts`);
-  put('stryker.config.json', JSON.stringify({ mutate: files, thresholds: { break: 80 } }));
-  const write = (part, change) => {
-    const own = report({ [`${part}.ts`]: ['Killed'] });
-    own.files[`${part}.ts`].mutants[0] = {
-      ...own.files[`${part}.ts`].mutants[0],
-      killedBy: [`${part}.test.ts#renamed`],
-      ...change,
+test('changes that have no result are counted, and more than one of a hundred fails the join', () => {
+  put('stryker.config.json', JSON.stringify({ mutate: ['a.ts'], thresholds: { break: 80 } }));
+  for (const [statuses, code] of [
+    [['RuntimeError'], 0],
+    [['Ignored', 'Survived', 'NoCoverage', 'Timeout', 'CompileError'], 0],
+    [['RuntimeError', 'RuntimeError'], 1],
+    [['RuntimeError', 'CompileError'], 1],
+  ]) {
+    const files = {
+      'a.ts': [...statuses, ...Array(100 - statuses.length).fill('Killed')],
     };
-    put(`reports/mutation/part-${part}.json`, JSON.stringify(own));
-  };
-  parts.forEach((part) => write(part));
-  assert.equal(run('join-mutation.mjs').status, 0);
-  const joined = JSON.parse(readFileSync(join(folder, 'reports/mutation/mutation.json'), 'utf8'));
-  for (const part of parts) {
-    const [{ id, killedBy }] = joined.files[`${part}.ts`].mutants;
-    assert.deepEqual([id, killedBy], [`${part}-0`, [`${part}-${part}.test.ts#renamed`]]);
+    putParts([report(files)]);
+    const { status, stdout } = run('join-mutation.mjs');
+    const stopped = statuses.filter((name) => name.endsWith('Error')).length;
+    assert.ok(
+      stdout.includes(`${stopped} of the 100 changes stopped the run of the tests`),
+      stdout,
+    );
+    assert.equal(status, code, statuses.join());
   }
-  write(10, { id: 'x' });
+});
+
+test('a page that cannot be made leaves no report', () => {
+  put('stryker.config.json', JSON.stringify({ mutate: ['a.ts'], thresholds: { break: 80 } }));
+  putParts([report({ 'a.ts': ['Killed'] })]);
+  put('reports/mutation-parts/part-1.html', '<html></html>');
+  const { status, stderr } = run('join-mutation.mjs');
+  assert.equal(status, 1);
+  assert.match(stderr, /no place for the report/);
+  assert.equal(existsSync(join(folder, 'reports/mutation')), false);
+});
+
+test('a mistake in a report is told with the number of the part, also when there are more than nine parts', () => {
+  put('stryker.config.json', JSON.stringify({ mutate: ['a.ts'], thresholds: { break: 80 } }));
+  const parts = reportsOf({ 'a.ts': Array(22).fill('Killed') }, ...Array(11).fill(ONE_TEST));
+  putParts(parts);
+  assert.equal(run('join-mutation.mjs').status, 0);
+  parts[9].files['a.ts'].mutants[0].id = 'x';
+  putParts(parts);
   assert.match(
     run('join-mutation.mjs').stderr,
     /A change of the report 10 has a wrong number: 'x'\./,
@@ -428,7 +592,7 @@ test('a report that cannot be counted is not saved as the whole one', () => {
   put('stryker.config.json', JSON.stringify({ mutate: ['a.ts'], thresholds: { break: 80 } }));
   const twice = report({ 'a.ts': ['Killed', 'Killed'] });
   twice.files['a.ts'].mutants[1].id = twice.files['a.ts'].mutants[0].id;
-  put('reports/mutation/part-1.json', JSON.stringify(twice));
+  putParts([twice]);
   const failed = run('join-mutation.mjs');
   assert.equal(failed.status, 1);
   assert.match(failed.stderr, /no number of its own/);
@@ -438,18 +602,18 @@ test('a report that cannot be counted is not saved as the whole one', () => {
 test('a join that fails leaves no report of an earlier run, and a value named twice fails it', () => {
   const settings = '{"mutate":["a.ts"],"thresholds":{"break":80}}';
   const right = JSON.stringify(report({ 'a.ts': ['Killed'] }));
-  const result = join(folder, 'reports/mutation/mutation.json');
+  const result = join(folder, 'reports/mutation');
   for (const [config, part, message] of [
     [settings, right.replace('"Killed"', '"Survived","status":"Killed"'), /named twice: status/],
     [settings.replace('{"break"', '{"break":0,"break"'), right, /named twice: break/],
     [settings, right.replace('"id":"0"', '"id":""'), /no number of its own/],
   ]) {
     put('stryker.config.json', settings);
-    put('reports/mutation/part-1.json', right);
+    putParts([JSON.parse(right)]);
     assert.equal(run('join-mutation.mjs').status, 0);
     assert.equal(existsSync(result), true);
     put('stryker.config.json', config);
-    put('reports/mutation/part-1.json', part);
+    put('reports/mutation-parts/part-1.json', part);
     const failed = run('join-mutation.mjs');
     assert.equal(failed.status, 1);
     assert.match(failed.stderr, message);

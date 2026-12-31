@@ -180,7 +180,7 @@ test('every job waits for its own ones, and the parts do not stop each other', (
     libraries: ['build'],
     image: ['build'],
   });
-  const parts = { 'e2e-parts': 6, 'mutation-parts': 11 };
+  const parts = { 'e2e-parts': 6, 'mutation-parts': 10 };
   for (const [name, { strategy }] of Object.entries(jobs)) {
     const part = Array.from({ length: parts[name] ?? 0 }, (_, index) => index + 1);
     const divided = { 'fail-fast': false, matrix: { part } };
@@ -279,7 +279,7 @@ test('every report is saved under its name and taken where it is joined', () => 
     'e2e-parts': site,
     image: site,
     e2e: [{ pattern: 'end-to-end-part-*', path: 'reports', ...joined }],
-    mutation: [{ pattern: 'mutation-part-*', path: 'reports/mutation', ...joined }],
+    mutation: [{ pattern: 'mutation-part-*', path: 'reports/mutation-parts', ...joined }],
   });
 });
 
