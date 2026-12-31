@@ -97,5 +97,10 @@
     "teacher": "Teaching",
     "learner": "Learning"
   },
-  "save": "Save"
+  "save": "Save",
+  "terms": {
+    "title": "Terms and policy",
+    "version": "Version {{number}}",
+    "failed": "The terms did not load."
+  }
 }

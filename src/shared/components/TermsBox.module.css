@@ -68,3 +68,8 @@
 .failed p {
   margin: 0;
 }
+
+/* Around the box in each of its states; the box itself shows where the keyboard is. */
+.place {
+  border-radius: var(--radius-control);
+}

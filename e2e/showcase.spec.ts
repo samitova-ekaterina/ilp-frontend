@@ -659,7 +659,7 @@ test('the question window puts the focus on Cancel, keeps it inside, closes on E
 
 const QUESTION_WINDOWS = [
   { opener: 'Ask before deleting', question: 'Delete material?', places: ['Cancel', 'Delete'] },
-  // The link in the content stands over the buttons, so the gap between them is measured as well.
+  // The button in the content stands over the buttons, so the gap between them is measured as well.
   {
     opener: 'Ask about the rights',
     question: 'Do you have the rights to this material?',
@@ -698,25 +698,25 @@ for (const { opener, question, places } of QUESTION_WINDOWS) {
       buttons.push(await button.textContent());
     }
 
-    // WebKit, as Safari, takes Tab past a link, so the link Terms is not a stop there.
+    expect(buttons).toEqual(places);
+    expect(stops).toEqual(expect.arrayContaining(places));
     expect(places).toEqual(expect.arrayContaining(stops));
-    expect(stops).toEqual(expect.arrayContaining(buttons));
     expect([...forward.withoutOutline, ...backward.withoutOutline]).toEqual([]);
   });
 }
 
-test('the link Terms in the window about the rights is a row as wide as the window, 48 px high', async ({
+test('the button Terms in the window about the rights is a row as wide as the window, 48 px high', async ({
   page,
 }) => {
   await openTheShowcase(page);
   await page.getByRole('button', { name: 'Ask about the rights' }).click();
-  const link = page.getByRole('dialog').getByRole('link', { name: 'Terms' });
+  const terms = page.getByRole('dialog').getByRole('button', { name: 'Terms' });
 
-  const row = (await link.boundingBox())!;
-  const content = (await link.locator('..').boundingBox())!;
-  // A press near the right edge of the row is a press on the link, not on the window.
+  const row = (await terms.boundingBox())!;
+  const content = (await terms.locator('..').boundingBox())!;
+  // A press near the right edge of the row is a press on the button, not on the window.
   const pressed = await page.evaluate(
-    ({ x, y }) => document.elementFromPoint(x, y)?.closest('a')?.textContent ?? null,
+    ({ x, y }) => document.elementFromPoint(x, y)?.closest('button')?.textContent ?? null,
     { x: row.x + row.width - 8, y: row.y + row.height / 2 },
   );
 

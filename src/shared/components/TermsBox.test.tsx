@@ -4,6 +4,7 @@ import i18n from 'i18next';
 import { http, HttpResponse } from 'msw';
 import { expect, it, vi } from 'vitest';
 import type { PolicyVersionResponse } from '../models/api';
+import { anAnswerHeldBack } from '../testing/heldAnswer';
 import { renderWithRequests } from '../testing/render';
 import { server } from '../testing/server';
 import { setInSight, sightWatchers, watched } from '../testing/sight';
@@ -61,6 +62,17 @@ it('tells once that the text has been read, when its end comes in sight', async 
   expect(read).toHaveBeenCalledOnce();
 });
 
+it('is read to the end also where nothing waits for it', async () => {
+  answer();
+  renderWithRequests(<TermsBox />);
+  const box = await screen.findByRole('region', { name: 'Terms and policy' });
+  const withShade = box.parentElement!.className;
+
+  act(() => setInSight(watched()[0], true));
+
+  expect(box.parentElement!.className).not.toBe(withShade);
+});
+
 it('shows the shade at the bottom only while the text goes on below', async () => {
   answer();
   renderWithRequests(<TermsBox onReadToEnd={vi.fn()} />);
@@ -97,17 +109,36 @@ it('watches the end inside the box, not in the whole window', async () => {
   observe.mockRestore();
 });
 
-it('says the terms did not load and loads them again when a user asks', async () => {
+it('says the terms did not load each time and keeps the focus in its place until they come', async () => {
   const user = userEvent.setup();
-  answer();
-  // The handler given last answers first; once it has answered, the one before it answers.
-  server.use(http.get(POLICY_PATH, () => HttpResponse.error(), { once: true }));
+  const second = anAnswerHeldBack();
+  let asked = 0;
+  server.use(
+    http.get(POLICY_PATH, async () => {
+      asked += 1;
+      if (asked === 2) {
+        await second.held();
+      }
+      return asked < 3 ? HttpResponse.error() : HttpResponse.json(POLICY);
+    }),
+  );
   renderWithRequests(<TermsBox onReadToEnd={vi.fn()} />);
 
-  expect(await screen.findByText('The terms did not load.')).toBeInTheDocument();
+  const place = (await screen.findByText('The terms did not load.')).parentElement!.parentElement!;
   await user.click(screen.getByRole('button', { name: 'Try again' }));
 
-  expect(await screen.findByRole('region', { name: 'Terms and policy' })).toBeInTheDocument();
+  expect(await screen.findByRole('status')).toBeInTheDocument();
+  expect(place).toHaveFocus();
+  second.letItGo();
+  expect(await screen.findByText('The terms did not load.')).toBeInTheDocument();
+  expect(place).toHaveFocus();
+
+  // The keyboard goes on from there.
+  await user.tab();
+  expect(screen.getByRole('button', { name: 'Try again' })).toHaveFocus();
+  await user.keyboard('{Enter}');
+  // The text has the focus as it comes, so the arrows scroll it.
+  expect(await screen.findByRole('region', { name: 'Terms and policy' })).toHaveFocus();
 });
 
 it('shows the waiting while the terms load', async () => {

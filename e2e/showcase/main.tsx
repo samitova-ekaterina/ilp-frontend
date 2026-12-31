@@ -204,9 +204,9 @@ function Questions() {
         onConfirm={close}
         onCancel={close}
       >
-        <TextLink to="/terms" wide>
+        <TextButton wide expanded={false} onClick={nothing}>
           Terms
-        </TextLink>
+        </TextButton>
       </QuestionDialog>
     </>
   );
@@ -574,9 +574,9 @@ function LongTexts() {
         onConfirm={() => setAsked(false)}
         onCancel={() => setAsked(false)}
       >
-        <TextLink to="/terms" wide>
+        <TextButton wide expanded={false} onClick={nothing}>
           Terms
-        </TextLink>
+        </TextButton>
       </QuestionDialog>
       <ToastList />
     </main>

@@ -125,8 +125,6 @@ export default tseslint.config(
   })),
   {
     files: ['src/shared/**/*.{ts,tsx}'],
-    // The terms stand on the second screen of the registration only.
-    ignores: ['src/shared/components/TermsBox.tsx'],
     rules: {
       'no-restricted-syntax': [
         'error',

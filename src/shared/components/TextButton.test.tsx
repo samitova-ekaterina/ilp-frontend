@@ -25,3 +25,23 @@ it('tells a screen reader the language of its words when they are in another lan
   expect(button).toHaveAttribute('lang', 'ru');
   expect(button).toHaveAttribute('type', 'button');
 });
+
+it('tells whether what it opens is open, and says nothing of it when it opens nothing', () => {
+  const { rerender } = render(<TextButton onClick={() => {}}>Terms</TextButton>);
+  const button = screen.getByRole('button', { name: 'Terms' });
+  expect(button).not.toHaveAttribute('aria-expanded');
+
+  rerender(
+    <TextButton expanded={false} onClick={() => {}}>
+      Terms
+    </TextButton>,
+  );
+  expect(button).toHaveAttribute('aria-expanded', 'false');
+
+  rerender(
+    <TextButton expanded onClick={() => {}}>
+      Terms
+    </TextButton>,
+  );
+  expect(button).toHaveAttribute('aria-expanded', 'true');
+});
