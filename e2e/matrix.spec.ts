@@ -460,6 +460,7 @@ class TheServer {
   sent = 0;
   held: Held | null = null;
   heldToken: Held | null = null;
+  askedForTheHeldToken = 0;
   heldProfile: Held | null = null;
   profileFails = 0;
   // The first request is refused with its token, and the new one comes once it is let go.
@@ -484,6 +485,7 @@ class TheServer {
     await withTheListsOfTheUpload(page);
     await page.route('**/api/v1/languages', async (route) => {
       if (this.heldToken !== null) {
+        this.askedForTheHeldToken += 1;
         await this.heldToken.done;
         await withTheToken(page);
       }
@@ -586,6 +588,11 @@ async function expectOnItsWay(page: Page, { onItsWay, button }: Row): Promise<vo
 // The press has been taken here: from now on the action waits.
 async function expectPressed(page: Page, row: Row): Promise<void> {
   await expect(row.button!(page)).toBeDisabled();
+}
+
+// A closed button does not tell it yet: the file of a material is looked at before the token is asked for.
+async function untilItWaitsForTheToken(server: TheServer): Promise<void> {
+  await expect.poll(() => server.askedForTheHeldToken).toBeGreaterThan(0);
 }
 
 // Its button is closed while it waits; a role got in another tab has no button at all.
@@ -692,6 +699,9 @@ for (const { name, row } of rows) {
             server.heldToken = token;
           }
         });
+        if (wait === 'the token') {
+          await untilItWaitsForTheToken(server);
+        }
         await left(page, row);
         expect(server.sent).toBe(0);
 
@@ -870,6 +880,9 @@ for (const { name, row } of rows) {
             }
           });
           await expectPressed(page, row);
+          if (wait === 'the token') {
+            await untilItWaitsForTheToken(server);
+          }
           await withTheToken(page);
           const heard = await countTheMessages(page);
 
