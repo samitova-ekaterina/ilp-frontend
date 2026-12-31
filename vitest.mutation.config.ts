@@ -1,3 +1,4 @@
+import { availableParallelism } from 'node:os';
 import { mergeConfig } from 'vitest/config';
 import { BaseSequencer, type TestSpecification } from 'vitest/node';
 import base from './vite.config.ts';
@@ -10,9 +11,18 @@ class OwnTestsFirst extends BaseSequencer {
   async sort(files: TestSpecification[]) {
     // Stryker names the changed file here.
     const changed = (this.ctx.config.related ?? []).map(withoutEnding);
+    this.shareTheProcessors(changed.length);
     const isOwn = ({ moduleId }: TestSpecification) => changed.includes(withoutEnding(moduleId));
     const sorted = await super.sort(files);
     return [...sorted.filter(isOwn), ...sorted.filter((file) => !isOwn(file))];
+  }
+
+  // Before the changes Stryker runs all the tests once and names all the files that it is going to change: nothing else works then, so this run takes every processor.
+  private shareTheProcessors(files: number) {
+    const workers = files > 1 ? availableParallelism() : 1;
+    this.ctx.projects.forEach(({ config }) => {
+      config.maxWorkers = workers;
+    });
   }
 }
 

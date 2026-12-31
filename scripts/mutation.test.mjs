@@ -9,7 +9,7 @@ import {
   rmSync,
   writeFileSync,
 } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { availableParallelism, tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { after, beforeEach, test } from 'node:test';
 import { fileURLToPath } from 'node:url';
@@ -159,9 +159,14 @@ test('the plugin lets Stryker test the changes of its part and answers for the o
   });
 });
 
-test('the tests of the changed file run first and the others after them in the usual order; the other settings are those of the component tests', async () => {
-  const { vitest } = JSON.parse(readFileSync(join(scripts, '..', 'stryker.config.json'), 'utf8'));
-  assert.deepEqual(vitest, { configFile: 'vitest.mutation.config.ts' });
+test('the tests of the changed file run first and the others after them in the usual order, and only the run of all the files takes every processor; the other settings are those of the component tests', async () => {
+  const { vitest, timeoutMS } = JSON.parse(
+    readFileSync(join(scripts, '..', 'stryker.config.json'), 'utf8'),
+  );
+  // Files that run at the same time need processes of their own: the channel between the tabs reaches all the threads of a process.
+  assert.deepEqual(vitest, { configFile: 'vitest.mutation.config.ts', pool: 'forks' });
+  // A change that reaches the limit counts as noticed, so the limit has to be longer than any run of all the tests.
+  assert.equal(timeoutMS, 300_000);
   const { default: config } = await import('../vitest.mutation.config.ts');
   const { default: usual } = await import('../vite.config.ts');
   const { sequence, ...rest } = config.test;
@@ -182,23 +187,28 @@ test('the tests of the changed file run first and the others after them in the u
         duration: durations[moduleId.slice('/work/'.length)],
       }),
     };
-    const sequencer = new sequence.sequencer({ config: { related }, cache });
+    const sequencer = new sequence.sequencer({ config: { related }, projects: [project], cache });
     const sorted = await sequencer.sort(files.toReversed());
-    return sorted.map(({ moduleId }) => moduleId.slice('/work/'.length)).join(' ');
+    const names = sorted.map(({ moduleId }) => moduleId.slice('/work/'.length));
+    return [...names, project.config.maxWorkers].join(' ');
   };
-  const all = 'src/a.test.ts src/page.test.tsx src/b.test.ts b.test.ts';
+  const usually = 'src/a.test.ts src/page.test.tsx src/b.test.ts b.test.ts';
+  // The first run of Stryker, before any change, names all the files that it is going to change, here two.
+  assert.equal(
+    await order(['/work/src/a.ts', '/work/src/page.tsx']),
+    `${usually} ${availableParallelism()}`,
+  );
   assert.equal(
     await order(['/work/src/b.ts']),
-    'src/b.test.ts src/a.test.ts src/page.test.tsx b.test.ts',
+    'src/b.test.ts src/a.test.ts src/page.test.tsx b.test.ts 1',
   );
   assert.equal(
     await order(['/work/src/page.tsx']),
-    'src/page.test.tsx src/a.test.ts src/b.test.ts b.test.ts',
+    'src/page.test.tsx src/a.test.ts src/b.test.ts b.test.ts 1',
   );
-  // A file without tests of its own, all the files of the first run and no name at all.
-  assert.equal(await order(['/work/src/other.ts']), all);
-  assert.equal(await order(files.map(({ moduleId }) => moduleId.replace('.test', ''))), all);
-  assert.equal(await order(undefined), all);
+  // A file without tests of its own and no name at all.
+  assert.equal(await order(['/work/src/other.ts']), `${usually} 1`);
+  assert.equal(await order(undefined), `${usually} 1`);
 });
 
 test('the joined report takes every result from the part that has tested the change', () => {
