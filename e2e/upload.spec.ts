@@ -514,6 +514,50 @@ test('the session ends with the answer: the sign-in leads back to the upload', a
   await expect(page.getByText('Your session has ended.')).toBeVisible();
 });
 
+for (const [how, status] of [
+  ['a success', 201],
+  ['a refusal', 413],
+] as const) {
+  test(`the form opened again is empty and closed until ${how} of the upload before`, async ({
+    page,
+  }) => {
+    const answer = heldBack();
+    const sent = await takeTheUploads(page, status, answer.done);
+    await askAboutTheRights(page);
+    await yes(page).click();
+    await expect.poll(() => sent.length).toBe(1);
+    await page.getByRole('link', { name: 'Lessons' }).click();
+    await expect(page.getByRole('heading', { level: 1, name: 'Lessons' })).toBeVisible();
+
+    await page.goBack();
+
+    const choice = page.getByRole('button', { name: 'Choose a file' });
+    const fields = [
+      choice,
+      page.getByRole('combobox', { name: 'Material level' }),
+      page.getByRole('combobox', { name: 'Study language' }),
+    ];
+    await expect(mainButton(page)).toHaveText('Uploading…');
+    for (const field of fields) {
+      await expect(field).toBeDisabled();
+    }
+    await expect(fields[1]).toHaveValue('');
+    await expect(page.getByText(PDF.name)).toHaveCount(0);
+
+    answer.letGo();
+
+    await expect(
+      page.getByText(status === 201 ? 'Material uploaded.' : /^Upload material: The file is too/),
+    ).toBeVisible();
+    for (const field of fields) {
+      await expect(field).toBeEnabled();
+    }
+    await expect(mainButton(page)).toHaveText('Upload');
+    await expect(page.locator('form').getByRole('alert')).toHaveCount(0);
+    expect(sent).toHaveLength(1);
+  });
+}
+
 test('the file is looked at after the wait for the token: a changed one is not sent', async ({
   page,
 }, info) => {

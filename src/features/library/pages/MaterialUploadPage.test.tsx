@@ -6,6 +6,7 @@ import { http, HttpResponse } from 'msw';
 import { MemoryRouter } from 'react-router';
 import { afterEach, expect, it, vi } from 'vitest';
 import type { MeResponse } from '../../../shared/models/api';
+import { answered, askOnce, numberOf } from '../../../shared/services/actions';
 import { useCurrentRole } from '../../../shared/services/currentRole';
 import { anAnswerHeldBack } from '../../../shared/testing/heldAnswer';
 import { silenceTheErrorLog } from '../../../shared/testing/log';
@@ -995,6 +996,22 @@ it.each([
   expect(button('Choose another file')).toHaveFocus();
   expect(level()).toBeEnabled();
   expect(forms).toHaveLength(sentBefore);
+});
+
+it('stays closed while an upload from this form opened earlier is on its way', async () => {
+  askOnce('material-upload');
+  openTheUpload();
+
+  expect(await screen.findByRole('button', { name: 'Choose a file' })).toBeDisabled();
+  expect(level()).toBeDisabled();
+  expect(screen.getByRole('combobox', { name: 'Study language' })).toBeDisabled();
+  expect(button('Uploading…')).toBeDisabled();
+
+  act(() => answered('material-upload', numberOf('material-upload')));
+
+  expect(button('Choose a file')).toBeEnabled();
+  expect(level()).toBeEnabled();
+  expect(button('Upload')).toBeEnabled();
 });
 
 it('says at the end of the form that it did not work when the server names no reason', async () => {

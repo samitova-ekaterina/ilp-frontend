@@ -85,14 +85,15 @@ export function UploadForm({ levels, studyLanguages, limits, role }: UploadFormP
   const navigate = useNavigate();
   const { pathname } = useLocation();
   const upload = useUploadMaterial();
-  const onItsWay = useOnItsWay('material-upload') || upload.isPending;
   const shown = useShownRefusal('material-upload');
   const fields = useClosedWhileSending();
+  // Closed also for an upload from this form opened earlier: what comes back belongs to the file before.
+  const closed = useOnItsWay('material-upload') || fields.closed;
   useNotSentAfterLeaving('material-upload', () => {
     upload.reset();
     fields.openWithoutAnAnswer();
   });
-  const refused = refusalOfTheFile(chosen, limits, fields.closed);
+  const refused = refusalOfTheFile(chosen, limits, closed);
   // What the user is asked about the rights to, and what goes after "Yes, upload": the question is of its own file only.
   const [asked, setAsked] = useState<Filled | null>(null);
   const question = asked?.file.number === chosen?.number && refused === null ? asked : null;
@@ -171,7 +172,7 @@ export function UploadForm({ levels, studyLanguages, limits, role }: UploadFormP
       : chosen === null
         ? textOf('file')
         : undefined;
-  const sending = onItsWay || fields.closed;
+  const sending = closed || upload.isPending;
   const level = register('level');
   const studyLanguage = register('studyLanguage');
 
@@ -182,7 +183,7 @@ export function UploadForm({ levels, studyLanguages, limits, role }: UploadFormP
       onSubmit={(event) => void handleSubmit((form) => setAsked(form as Filled))(event)}
     >
       <div className={styles.fields}>
-        <ClosedFields closed={fields.closed}>
+        <ClosedFields closed={closed}>
           <input
             ref={input}
             type="file"
