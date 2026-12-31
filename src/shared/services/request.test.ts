@@ -11,6 +11,7 @@ import {
   NETWORK_FAILURE,
   request,
   startAnotherSession,
+  UnreadableAnswer,
 } from './request';
 
 const PATH = '/api/v1/things';
@@ -129,6 +130,26 @@ it.each([
     });
   },
 );
+
+it.each([
+  ['is not JSON', () => new Response('{"id":"mat', { status: 201 })],
+  [
+    'breaks off',
+    () =>
+      new Response(
+        new ReadableStream({ start: (body) => body.error(new TypeError('terminated')) }),
+        { status: 201 },
+      ),
+  ],
+])('says that a change was accepted when its answer %s', async (_, answer) => {
+  theBrowserHolds('XSRF-TOKEN=token-of-the-cookie');
+  vi.spyOn(window, 'fetch').mockImplementationOnce(() => Promise.resolve(answer()));
+
+  const failure = await failureOf(request(PATH, { method: 'POST' }));
+
+  expect(failure).toBeInstanceOf(UnreadableAnswer);
+  expect((failure as Error).cause).toBeInstanceOf(Error);
+});
 
 it('keeps only the status when the body of a failed answer is not JSON', async () => {
   server.use(http.get(PATH, () => new HttpResponse('<html>Bad gateway</html>', { status: 502 })));

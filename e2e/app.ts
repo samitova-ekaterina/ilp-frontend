@@ -6,6 +6,7 @@ import type {
   CountryResponse,
   FindAllResponse,
   LanguageResponse,
+  MaterialResponse,
   MeResponse,
   PolicyVersionResponse,
   Problem,
@@ -69,6 +70,19 @@ type Fixtures = {
   // Who has signed in: a test or a group of tests names another user with test.use({ user }).
   user: MeResponse | null;
   preparedServer: void;
+};
+
+// What the server answers to an upload it has taken.
+export const material: MaterialResponse = {
+  id: 'material-1',
+  name: 'Travel',
+  audience: 'students',
+  level: 'A2',
+  studyLanguage: 'en',
+  status: 'processing',
+  pageCount: 2,
+  sizeBytes: 1000,
+  uploadedAt: '2026-12-30T10:00:00Z',
 };
 
 // What the page Upload material asks for as it opens; another tab of a test needs the answers too.

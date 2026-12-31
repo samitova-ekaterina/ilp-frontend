@@ -1,7 +1,15 @@
 import { rm, writeFile } from 'node:fs/promises';
 import type { Locator, Page } from '@playwright/test';
 import { everythingHasGone } from './answers.ts';
-import { expect, inABusyBrowser, learner, teacherAndLearner, test, withTheToken } from './app.ts';
+import {
+  expect,
+  inABusyBrowser,
+  learner,
+  material,
+  teacherAndLearner,
+  test,
+  withTheToken,
+} from './app.ts';
 import { problemsOn } from './axe.ts';
 import { bob, heldBack } from './twoUsers.ts';
 
@@ -263,6 +271,11 @@ const QUESTION = 'Do you have the rights to this material?';
 const question = (page: Page) => page.getByRole('dialog', { name: QUESTION });
 const mainButton = (page: Page) => page.locator('form button[type=submit]');
 
+const problemOf = (status: number) => ({
+  code: status === 413 ? 'material.file-too-large' : 'prepared',
+  requestId: 'prepared',
+});
+
 // The server that takes the uploads, or refuses them, and keeps what it has been sent.
 async function takeTheUploads(page: Page, status = 201, until: Promise<void> = Promise.resolve()) {
   const sent: string[] = [];
@@ -270,7 +283,7 @@ async function takeTheUploads(page: Page, status = 201, until: Promise<void> = P
   await page.route('**/api/v1/materials', async (route) => {
     sent.push(route.request().postDataBuffer()?.toString('latin1') ?? '');
     await until;
-    await route.fulfill({ status, json: { code: 'prepared', requestId: 'prepared' } });
+    await route.fulfill({ status, json: status === 201 ? material : problemOf(status) });
   });
   return sent;
 }
@@ -751,7 +764,7 @@ for (const [who, user, home] of [
   });
 }
 
-test('a connection lost during the sending is told, and the form can be sent again', async ({
+test('an upload with no answer is told as not confirmed, and goes again only by a press', async ({
   page,
 }) => {
   const sent = await takeTheUploads(page);
@@ -760,7 +773,12 @@ test('a connection lost during the sending is told, and the form can be sent aga
 
   await yes(page).click();
 
-  await expect(page.getByText('No connection. Check your internet connection.')).toBeVisible();
+  await expect(page.locator('form').getByRole('alert')).toHaveText(
+    'The upload of the file could not be confirmed.',
+  );
+  await expect(page.getByText('No connection. Check your internet connection.')).toHaveCount(0);
+  await everythingHasGone(page);
+  expect(sent).toHaveLength(0);
   await expect(mainButton(page)).toBeEnabled();
   await expect(page.getByText(PDF.name)).toBeVisible();
   await expect(page.getByRole('combobox', { name: 'Material level' })).toHaveValue('A2');

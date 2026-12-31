@@ -5,6 +5,7 @@ import {
   expect,
   GUEST,
   learner,
+  material,
   teacherAndLearner,
   test,
   withTheListsOfTheUpload,
@@ -33,6 +34,8 @@ type Row = {
   comeBack: (page: Page) => Promise<unknown>;
   // Come back to before the answer: how the place shows that the action is on its way, unless by the closed button.
   onItsWay?: (page: Page) => Promise<unknown>;
+  // The answer to an accepted action, unless it is one without a body.
+  accepted?: Answer;
   // What the server does with an accepted action.
   apply?: (user: MeResponse | null) => MeResponse | null;
   // An action not sent yet: taken back when the user leaves, or sent once the network is back.
@@ -406,6 +409,7 @@ const ROWS: Record<OnceAtATime | LetterAction, Row | Record<string, Row>> = {
     notSentYet: 'taken back',
     // Another tab uploads a material of its own.
     doneInAnotherTab: 'goes',
+    accepted: { status: 201, json: material },
     done: text('Material uploaded.'),
     saidInRussian: 'Материал загружен.',
     refusal: { status: 400, json: problem('material.too-many-pages') },
@@ -478,6 +482,7 @@ class TheServer {
     this.row = row;
     this.apply = row.apply;
     this.user = row.user;
+    this.answer = row.accepted ?? this.answer;
   }
 
   async serve(page: Page): Promise<void> {

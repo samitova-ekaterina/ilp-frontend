@@ -1,25 +1,29 @@
 import { useQuery } from '@tanstack/react-query';
 import { act, renderHook, waitFor } from '@testing-library/react';
 import { http, HttpResponse } from 'msw';
-import { beforeAll, expect, it } from 'vitest';
+import { beforeAll, expect, it, vi } from 'vitest';
 import i18n from 'i18next';
 import { ActionTakenBack } from '../../../shared/services/actions';
 import { refusalOfALeftForm } from '../../../shared/services/formRefusals';
 import { LEARNING_LINKS_KEY } from '../../../shared/services/learningLinks';
 import { useNotSentAfterLeaving } from '../../../shared/services/owner';
-import { LINKS_CHANGED } from '../../../shared/services/otherTabs';
+import { ME_KEY } from '../../../shared/services/me';
+import * as otherTabs from '../../../shared/services/otherTabs';
 import { RefusedHere } from '../../../shared/services/refusals';
-import { ApiError } from '../../../shared/services/request';
+import { ApiError, NETWORK_FAILURE } from '../../../shared/services/request';
 import { anAnswerHeldBack } from '../../../shared/testing/heldAnswer';
 import { silenceTheErrorLog } from '../../../shared/testing/log';
 import { shownMessages } from '../../../shared/testing/messages';
 import { anotherTab, aTurnForTheMessages } from '../../../shared/testing/otherTab';
 import { newRequests, withRequests } from '../../../shared/testing/render';
 import {
+  LANGUAGES_PATH,
   material,
   MATERIALS_PATH,
+  ME_PATH,
   problem,
   server,
+  teacher,
   uploadLimits,
 } from '../../../shared/testing/server';
 import { sentForTheNextUser } from '../../../shared/testing/waitingAction';
@@ -89,7 +93,7 @@ it('remembers the study language of an upload the server has taken, and of no ot
 });
 
 it.each([
-  ['a learner', 'learner', true, [LINKS_CHANGED]],
+  ['a learner', 'learner', true, [otherTabs.LINKS_CHANGED]],
   ['a teacher', 'teacher', false, []],
 ] as const)(
   'makes the materials outdated after an upload, and the learning links after one of %s',
@@ -122,6 +126,48 @@ it('says that the material is uploaded, and says nothing when it is not', async 
   await act(() => result.current.mutateAsync(upload));
   expect(shownMessages()).toEqual(['Material uploaded.']);
 });
+
+it.each([
+  ['200 with an object that is no material', () => HttpResponse.json({})],
+  ['201 with nothing', () => new HttpResponse(null, { status: 201 })],
+  ['204', () => new HttpResponse(null, { status: 204 })],
+  ['201 that breaks off', () => new HttpResponse('{"id":"mat', { status: 201 })],
+  ['no answer at all', () => HttpResponse.error()],
+  ['502 of a server on the way', () => new HttpResponse('<html></html>', { status: 502 })],
+  ['504 of a server on the way', () => new HttpResponse('<html></html>', { status: 504 })],
+  ['524 of a server on the way', () => new HttpResponse('<html></html>', { status: 524 })],
+])(
+  'says that the upload is not confirmed without the material in the answer: %s',
+  async (_, answer) => {
+    silenceTheErrorLog();
+    let asked = 0;
+    server.use(
+      http.post(MATERIALS_PATH, () => {
+        asked += 1;
+        return answer();
+      }),
+    );
+    const requests = newRequests();
+    requests.setQueryData(['materials', 'own'], []);
+    requests.setQueryData(LEARNING_LINKS_KEY, []);
+    const { result } = renderTheUpload(requests);
+
+    const failure = await act(() =>
+      result.current.mutateAsync({ ...upload, role: 'learner' }).catch((error) => error),
+    );
+
+    // The material may be saved: the lists are read anew.
+    expect(requests.getQueryState(['materials', 'own'])?.isInvalidated).toBe(true);
+    expect(requests.getQueryState(LEARNING_LINKS_KEY)?.isInvalidated).toBe(true);
+    expect(failure).toMatchObject({ problem: { code: 'upload.outcome-unknown' } });
+    expect(refusalOfALeftForm(failure as ApiError, 'library:upload.title')).toBe(
+      'Upload material: The upload of the file could not be confirmed.',
+    );
+    expect(shownMessages()).toEqual([]);
+    expect(firstStudyLanguage(offered)).toBe('en');
+    expect(asked).toBe(1);
+  },
+);
 
 it.each([
   ['the materials', MATERIALS_KEY],
@@ -232,6 +278,70 @@ it('names a refused size also when the server on the way says nothing of it', as
   const refused = await act(() => result.current.mutateAsync(upload).catch((error) => error));
 
   expect(refused).toMatchObject({ status: 413, problem: { code: 'material.size-refused' } });
+});
+
+it.each([
+  [
+    'the server itself has failed',
+    () => HttpResponse.json(problem(500, 'common.internal'), { status: 500 }),
+    500,
+  ],
+  [
+    'the server itself is behind the answer 504',
+    () => HttpResponse.json(problem(504, 'common.internal'), { status: 504 }),
+    504,
+  ],
+  ['a server on the way takes nothing now', () => new HttpResponse(null, { status: 503 }), 503],
+])('leaves a failure as it is when %s', async (_, answer, status) => {
+  silenceTheErrorLog();
+  server.use(http.post(MATERIALS_PATH, answer));
+  const { result } = renderTheUpload();
+
+  const failure = await act(() => result.current.mutateAsync(upload).catch((error) => error));
+
+  expect(failure).toMatchObject({ status });
+  expect((failure as ApiError).problem?.code).not.toBe('upload.outcome-unknown');
+});
+
+it.each([
+  ['the first token', []],
+  ['a new token', ['XSRF-TOKEN=out-of-date; Path=/']],
+])('tells a connection lost before the file has gone as such: with %s', async (_, cookies) => {
+  silenceTheErrorLog();
+  cookies.forEach((cookie) => {
+    document.cookie = cookie;
+  });
+  server.use(
+    http.get(LANGUAGES_PATH, () => HttpResponse.error()),
+    http.post(MATERIALS_PATH, () => HttpResponse.json(problem(403, 'auth.csrf'), { status: 403 })),
+  );
+  const { result } = renderTheUpload();
+
+  const failure = await act(() => result.current.mutateAsync(upload).catch((error) => error));
+
+  expect(failure).toMatchObject({ status: NETWORK_FAILURE, problem: null });
+});
+
+it('does not call the outcome unknown when nothing was sent: the check of the user had a broken answer', async () => {
+  silenceTheErrorLog();
+  vi.spyOn(otherTabs, 'canHearTheOtherTabs').mockReturnValue(false);
+  document.cookie = 'XSRF-TOKEN=a-token; Path=/';
+  let sent = 0;
+  server.use(
+    http.get(ME_PATH, () => new HttpResponse('{"email":', { status: 200 })),
+    http.post(MATERIALS_PATH, () => {
+      sent += 1;
+      return HttpResponse.json(material, { status: 201 });
+    }),
+  );
+  const requests = newRequests();
+  requests.setQueryData(ME_KEY, teacher);
+  const { result } = renderTheUpload(requests);
+
+  const failure = await act(() => result.current.mutateAsync(upload).catch((error) => error));
+
+  expect(failure).toBeInstanceOf(SyntaxError);
+  expect(sent).toBe(0);
 });
 
 it('sends nothing for a user who has left while the file was looked at', async () => {

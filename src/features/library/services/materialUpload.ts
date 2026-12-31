@@ -8,7 +8,13 @@ import type { Role } from '../../../shared/models/role';
 import { takeTheChangeOfTheLinks } from '../../../shared/services/learningLinks';
 import { tellTheChangeOfTheLinks } from '../../../shared/services/otherTabs';
 import { owned } from '../../../shared/services/owner';
-import { ApiError, isApiError, request } from '../../../shared/services/request';
+import {
+  ApiError,
+  isApiError,
+  NETWORK_FAILURE,
+  request,
+  UnreadableAnswer,
+} from '../../../shared/services/request';
 import { RefusedHere } from '../../../shared/services/refusals';
 import { windowOf } from '../../../shared/services/toastHost';
 import { useToasts } from '../../../shared/services/toasts';
@@ -47,6 +53,10 @@ const limitsKnown = (client: QueryClient) =>
   client.getQueryData<UploadLimitsResponse>(UPLOAD_LIMITS_KEY);
 
 const TOO_LARGE = 413;
+const CONFLICT = 409;
+const SERVER_ERROR = 500;
+// Said before anything is taken: the server is not there now.
+const UNAVAILABLE = 503;
 
 // The name this screen has the words for, where the server gives none or a general one.
 function nameOfTheRefusal({ status, problem }: ApiError): string | null {
@@ -78,7 +88,7 @@ function inTheWordsOfTheUpload(error: unknown): unknown {
 }
 
 // Looked at right before each sending: the file may have waited for the network, for the token or for a second try.
-// The browser gives no more of a file changed or deleted since it was chosen, and the sending would fail as a lost connection.
+// The browser gives no more of a file changed or deleted since it was chosen, and the upload would only be not confirmed.
 async function lookAtTheFile(file: File, client: QueryClient): Promise<void> {
   try {
     await file.slice(0, 1).arrayBuffer();
@@ -92,12 +102,45 @@ async function lookAtTheFile(file: File, client: QueryClient): Promise<void> {
   }
 }
 
+// Not a refusal: the file has gone, and either nothing has come back, or a server on the way has answered in place
+// of ours without a word of it, or an answer of a success cannot be read.
+function mayBeSaved(error: unknown): boolean {
+  return (
+    error instanceof UnreadableAnswer ||
+    (isApiError(error) &&
+      (error.status === NETWORK_FAILURE ||
+        // As 502, 504 or 524: the one on the way has given up waiting, and the server may still carry the upload out.
+        (error.status >= SERVER_ERROR && error.status !== UNAVAILABLE && error.problem === null)))
+  );
+}
+
+// The material may be saved or not, and nothing is sent again by itself. Told by the form, or in a message to a user
+// who has left it, as a refusal of the server.
+class OutcomeUnknown extends ApiError {
+  constructor(cause: unknown) {
+    super(
+      CONFLICT,
+      {
+        code: 'upload.outcome-unknown',
+        detail: 'Nothing confirms that the material is saved.',
+        requestId: '',
+        status: CONFLICT,
+        title: 'Not known whether it is saved',
+      },
+      cause,
+    );
+  }
+}
+
 export function useUploadMaterial() {
   return useMutation({
     ...owned(
       async (upload: Upload, asked, client) => {
+        let material: MaterialResponse | undefined;
+        let sent = false;
+        let broken: unknown;
         try {
-          await request<MaterialResponse>(
+          material = await request<MaterialResponse | undefined>(
             '/api/v1/materials',
             { method: 'POST', body: formOf(upload) },
             {
@@ -106,20 +149,32 @@ export function useUploadMaterial() {
               beforeSending: async () => {
                 await lookAtTheFile(upload.file, client);
                 await asked.beforeSending?.();
+                sent = true;
+              },
+              onRefusedToken: () => {
+                sent = false;
+                asked.onRefusedToken?.();
               },
             },
           );
         } catch (error) {
-          throw inTheWordsOfTheUpload(error);
+          if (!sent || !mayBeSaved(error)) {
+            throw inTheWordsOfTheUpload(error);
+          }
+          broken = error;
         }
-        rememberTheStudyLanguage(upload.studyLanguage);
-        // The material is saved: what is read after it neither holds the success back nor takes it away.
+        // The material is saved, or may be: what is read after it neither holds the result back nor changes it.
         void client.invalidateQueries({ queryKey: MATERIALS_KEY });
         // The first material for oneself opens a learning link of its own, and Today asks which links there are.
         if (upload.role !== 'teacher') {
           void takeTheChangeOfTheLinks(client);
           tellTheChangeOfTheLinks();
         }
+        // Only the material in the answer says that it is saved.
+        if (!material?.id) {
+          throw new OutcomeUnknown(broken);
+        }
+        rememberTheStudyLanguage(upload.studyLanguage);
       },
       { action: 'material-upload' },
     ),

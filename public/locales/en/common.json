@@ -78,7 +78,8 @@
       "size-refused": "The file is too large. Split it and upload the parts."
     },
     "upload": {
-      "role-refused": "Uploading is not available in your current role. Refresh the page."
+      "role-refused": "Uploading is not available in your current role. Refresh the page.",
+      "outcome-unknown": "The upload of the file could not be confirmed."
     }
   },
   "busy": {
