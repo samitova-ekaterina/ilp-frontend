@@ -41,32 +41,33 @@ it('is a named list of sections without the name of the product', async () => {
   const menu = screen.getByRole('navigation', { name: 'Sections' });
 
   expect(menu).not.toHaveTextContent('ILP');
-  expect(screen.getAllByRole('listitem')).toHaveLength(2);
+  expect(screen.getAllByRole('listitem')).toHaveLength(3);
 });
 
-it('shows a teacher only the sections that work: the lessons and the profile', async () => {
+it('shows a teacher only the sections that work: the lessons, the library and the profile', async () => {
   await renderMenuAt('/lessons');
 
   const links = screen.getAllByRole('link');
 
-  expect(addresses()).toEqual(['/lessons', '/profile']);
+  expect(addresses()).toEqual(['/lessons', '/library', '/profile']);
   expect(links[0]).toHaveAccessibleName('Lessons');
-  expect(links[1]).toHaveAccessibleName('Profile');
+  expect(links[1]).toHaveAccessibleName('Library');
+  expect(links[2]).toHaveAccessibleName('Profile');
 });
 
-it('shows a learner only the sections that work: today and the profile', async () => {
+it('shows a learner only the sections that work: today, the library and the profile', async () => {
   await renderMenuAt('/today');
 
   const links = screen.getAllByRole('link');
 
-  expect(addresses()).toEqual(['/today', '/profile']);
+  expect(addresses()).toEqual(['/today', '/library', '/profile']);
   expect(links[0]).toHaveAccessibleName('Today');
 });
 
 it('marks the section the open page belongs to', async () => {
   await renderMenuAt('/lessons/5');
 
-  const [lessons, profile] = screen.getAllByRole('link');
+  const [lessons, , profile] = screen.getAllByRole('link');
 
   expect(lessons).toHaveAttribute('aria-current', 'page');
   expect(profile).not.toHaveAttribute('aria-current');
@@ -75,7 +76,7 @@ it('marks the section the open page belongs to', async () => {
 it('shows the sections of a teacher on a page both roles share on a new device', async () => {
   await renderMenuAt('/profile');
 
-  expect(addresses()).toEqual(['/lessons', '/profile']);
+  expect(addresses()).toEqual(['/lessons', '/library', '/profile']);
 });
 
 it('keeps the sections of a learner when a learner opens a page both roles share', async () => {
@@ -83,7 +84,7 @@ it('keeps the sections of a learner when a learner opens a page both roles share
 
   await act(() => router.navigate('/profile'));
 
-  expect(addresses()).toEqual(['/today', '/profile']);
+  expect(addresses()).toEqual(['/today', '/library', '/profile']);
 });
 
 it('makes the role of a page opened by an address the current role', async () => {
@@ -91,7 +92,7 @@ it('makes the role of a page opened by an address the current role', async () =>
 
   await renderMenuAt('/today/tasks/4');
 
-  expect(addresses()).toEqual(['/today', '/profile']);
+  expect(addresses()).toEqual(['/today', '/library', '/profile']);
   expect(useCurrentRole.getState().role).toBe('learner');
 });
 
@@ -114,8 +115,8 @@ it('keeps the remembered section when the page is in no section of the menu', as
 });
 
 it.each([
-  ['a teacher', teacher, ['/lessons', '/profile']],
-  ['a learner', learner, ['/today', '/profile']],
+  ['a teacher', teacher, ['/lessons', '/library', '/profile']],
+  ['a learner', learner, ['/today', '/library', '/profile']],
 ])('shows %s the sections of the only role on a page both roles share', async (_, user, own) => {
   useCurrentRole.setState({ role: user === teacher ? 'learner' : 'teacher' });
 
@@ -127,7 +128,7 @@ it.each([
 it('shows a learner the sections of a learner even on a page of a teacher', async () => {
   await renderMenuAt('/lessons', learner);
 
-  expect(addresses()).toEqual(['/today', '/profile']);
+  expect(addresses()).toEqual(['/today', '/library', '/profile']);
 });
 
 it('shows no menu when nobody has signed in', async () => {

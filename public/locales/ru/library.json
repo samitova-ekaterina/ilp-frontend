@@ -1,4 +1,27 @@
 {
+  "list": {
+    "empty": "Материалов пока нет",
+    "showMore": "Показать ещё",
+    "materials_one": "{{count}} материал",
+    "materials_few": "{{count}} материала",
+    "materials_many": "{{count}} материалов",
+    "materials_other": "{{count}} материала",
+    "places_one": "Мест для проверки: {{count}}",
+    "places_few": "Мест для проверки: {{count}}",
+    "places_many": "Мест для проверки: {{count}}",
+    "places_other": "Мест для проверки: {{count}}",
+    "status": {
+      "queued": "В очереди",
+      "parsing": "Идёт разбор",
+      "parsed": "Разобрано",
+      "noExercises": "Упражнений не найдено. Проверьте, что задания пронумерованы, или загрузите другой файл.",
+      "notParsed": "Не разобрано. {{reason}}"
+    },
+    "reason": {
+      "timedOut": "Разбор шёл слишком долго.",
+      "failed": "Разбор не удался."
+    }
+  },
   "upload": {
     "title": "Загрузить материал",
     "choose": "Выбрать файл",

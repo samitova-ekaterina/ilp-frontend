@@ -76,11 +76,13 @@ it.each([
 it.each([
   ['/lessons', 'teacher', 'en', 'Lessons'],
   ['/profile', 'teacher', 'en', 'Profile'],
+  ['/library', 'teacher', 'en', 'Library'],
   ['/today', 'learner', 'en', 'Today'],
   ['/profile', 'learner', 'en', 'Profile'],
   ['/lessons', 'teacher', 'ru', 'Занятия'],
   ['/profile', 'teacher', 'ru', 'Профиль'],
   ['/today', 'learner', 'ru', 'Сегодня'],
+  ['/library', 'learner', 'ru', 'Полка'],
   ['/profile', 'learner', 'ru', 'Профиль'],
 ] as const)(
   'names the section %s of a user with the role %s in the language %s "%s" in the menu and in the heading',
@@ -100,7 +102,6 @@ it.each([
 
 it.each([
   ['/students', teacher, 'Students'],
-  ['/library', learner, 'Полка'],
   ['/level', learner, 'Уровень'],
 ] as const)(
   'opens the page %s by its address, though its section is not in the menu yet',

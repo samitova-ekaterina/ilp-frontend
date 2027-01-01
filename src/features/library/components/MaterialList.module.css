@@ -1,0 +1,28 @@
+.levels {
+  display: grid;
+  gap: var(--space-16);
+}
+
+.cards,
+.table {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.cards {
+  display: grid;
+  gap: var(--space-10);
+}
+
+.table,
+.cards > * {
+  border: var(--line-width) solid var(--color-line);
+  border-radius: var(--radius-card);
+  background: var(--color-surface);
+  box-shadow: var(--shadow-card);
+}
+
+.table > :not(:first-child) {
+  border-top: var(--line-width) solid var(--color-line);
+}

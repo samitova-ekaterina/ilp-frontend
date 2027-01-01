@@ -106,7 +106,7 @@ export const router = createBrowserRouter([
           },
           {
             path: 'library',
-            lazy: page(() => import('../features/library/pages/AuthorLibraryPage')),
+            lazy: page(() => import('../features/library/pages/AuthorLibraryPage'), 'library'),
           },
           {
             path: 'library/upload',
