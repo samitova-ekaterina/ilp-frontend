@@ -1,5 +1,7 @@
 .menu {
   position: sticky;
+  /* Above the fields of a form, which would be drawn over it on a low screen; clouds and messages are above it. */
+  z-index: 1;
   inset-block-end: 0;
   order: 1;
   padding: var(--space-6) var(--space-8) var(--space-10);

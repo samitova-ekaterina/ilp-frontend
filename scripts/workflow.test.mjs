@@ -114,6 +114,8 @@ test('every end-to-end test runs once in three browsers and two window sizes, on
       [
         ['testDir', 'e2e'],
         ['fullyParallel', true],
+        // A minute stops a test that hangs; it does not repeat a test and does not leave one out.
+        ['timeout', 60_000],
         ['forbidOnly', Boolean(values.CI)],
       ],
       row,

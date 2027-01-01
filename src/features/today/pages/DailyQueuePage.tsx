@@ -1,10 +1,17 @@
 import { useTranslation } from 'react-i18next';
+import { ButtonLink } from '../../../shared/components/ButtonLink';
 import { EmptyText } from '../../../shared/components/EmptyText';
 import { ErrorMessage } from '../../../shared/components/ErrorMessage';
 import { LoadingPlaceholder } from '../../../shared/components/LoadingPlaceholder';
+import { MainActions } from '../../../shared/components/MainActions';
 import { PageHeading } from '../../../shared/components/PageHeading';
 import { RoleSwitch } from '../../../shared/components/RoleSwitch';
-import { hasTeacher, useLearningLinks } from '../../../shared/services/learningLinks';
+import {
+  hasTeacher,
+  mayLearnAlone,
+  useLearningLinks,
+} from '../../../shared/services/learningLinks';
+import { UPLOAD_PATH } from '../../../shared/services/libraryPaths';
 import { failureKey } from '../../../shared/services/request';
 
 export default function DailyQueuePage() {
@@ -28,7 +35,16 @@ export default function DailyQueuePage() {
       {links.data === undefined ? (
         <LoadingPlaceholder />
       ) : (
-        <EmptyText>{t(hasTeacher(links.data) ? 'empty.withTeacher' : 'empty.none')}</EmptyText>
+        <>
+          <EmptyText>{t(hasTeacher(links.data) ? 'empty.withTeacher' : 'empty.none')}</EmptyText>
+          {mayLearnAlone(links.data) ? (
+            <MainActions>
+              <ButtonLink main to={UPLOAD_PATH}>
+                {t('common:uploadMaterial')}
+              </ButtonLink>
+            </MainActions>
+          ) : null}
+        </>
       )}
     </>
   );

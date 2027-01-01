@@ -19,7 +19,8 @@
 
 .button:hover,
 .button:focus-visible,
-.button:active {
+.button:active,
+.button[aria-expanded='true'] {
   background: var(--color-surface-muted);
 }
 
@@ -31,6 +32,7 @@
 }
 
 /* Last, so that a button that cannot be pressed does not change under the pointer. */
+.button:disabled,
 .button[aria-disabled='true'] {
   background: var(--color-surface);
   color: var(--color-disabled);

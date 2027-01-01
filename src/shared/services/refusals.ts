@@ -1,6 +1,6 @@
 import type { TFunction } from 'i18next';
 import { languageOfTheTexts } from '../i18n/i18n';
-import { ApiError } from './request';
+import { ApiError, isApiError } from './request';
 
 const SECONDS_IN_A_MINUTE = 60;
 const SPARE_TEXT = 'errors.unexpected';
@@ -43,6 +43,9 @@ export class RefusedToAGuest extends ApiError {
   }
 }
 
+// What the words of a refusal name, as a limit of the server or the age of consent of the country chosen.
+export type ValuesOfTheTexts = Record<string, string | number | undefined>;
+
 // The server may name no reason and still say how long to wait: the time is kept without the reason.
 export type Refusal = {
   code: string | null;
@@ -61,6 +64,29 @@ export function refusalOf(error: ApiError): Refusal | null {
     : { code, waitSeconds: waitOf(error) };
 }
 
+// Found here before anything was sent, as a file that can no longer be read: only the form tells it, since who leaves takes the action back.
+export class RefusedHere extends Error {
+  readonly code: string;
+
+  constructor(code: string, options?: ErrorOptions) {
+    super(`Not sent: ${code}`, options);
+    this.name = 'RefusedHere';
+    this.code = code;
+  }
+}
+
+export function isRefusedHere(error: unknown): error is RefusedHere {
+  return error instanceof RefusedHere;
+}
+
+// The reason of an action that was not carried out, whoever has named it: the server or the application itself.
+export function reasonOf(error: unknown): Refusal | null {
+  if (isRefusedHere(error)) {
+    return { code: error.code, waitSeconds: null };
+  }
+  return isApiError(error) ? refusalOf(error) : null;
+}
+
 // The browser builds the whole phrase, so every language gets its own word order and word forms.
 export function waitPhrase(seconds: number, language: string): string {
   const phrase = new Intl.RelativeTimeFormat(language);
@@ -70,9 +96,9 @@ export function waitPhrase(seconds: number, language: string): string {
 }
 
 // The pause is said in the language of the texts around it.
-export function refusalText(refusal: Refusal, t: TFunction): string {
+export function refusalText(refusal: Refusal, t: TFunction, values: ValuesOfTheTexts = {}): string {
   // A refusal without a reason has no text of its own either, so it gets the spare text the same way.
-  const reason = t([`refusals.${refusal.code}`, SPARE_TEXT]);
+  const reason = t([`refusals.${refusal.code}`, SPARE_TEXT], values);
   return refusal.waitSeconds === null
     ? reason
     : `${reason} ${t('refusals.wait', { when: waitPhrase(refusal.waitSeconds, languageOfTheTexts()) })}`;

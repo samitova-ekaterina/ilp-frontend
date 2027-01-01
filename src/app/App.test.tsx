@@ -50,7 +50,7 @@ it.each([
   ['/students/7/proposals/3', 'Adaptation proposal with rationale'],
   ['/students/7/homework/new', 'Homework assignment'],
   ['/library', 'Library'],
-  ['/library/upload', 'Material upload'],
+  ['/library/upload', 'Upload material'],
   ['/library/materials/2/split', 'Document split'],
   ['/library/materials/2/report', 'Parsing report'],
   ['/library/materials/2/flagged', 'Confirmation of flagged items'],
@@ -214,7 +214,7 @@ it('sends a guest from a closed page to the sign-in page and remembers the page'
 it('returns a user who is signed in from the sign-in page to the remembered page', async () => {
   await openAppAt('/sign-in?from=%2Flibrary%2Fupload%3Flevel%3DA2', teacher);
 
-  expect(await screen.findByRole('heading', { level: 1, name: 'Material upload' })).toBeVisible();
+  expect(await screen.findByRole('heading', { level: 1, name: 'Upload material' })).toBeVisible();
   expect(address()).toBe('/library/upload?level=A2');
 });
 
@@ -302,7 +302,7 @@ it('opens the sign-in page with a message when the session ends in the middle of
     ),
   );
   await openAppAt('/library/upload?level=A2', teacher);
-  await screen.findByRole('heading', { level: 1, name: 'Material upload' });
+  await screen.findByRole('heading', { level: 1, name: 'Upload material' });
 
   await act(async () => {
     await queryClient
@@ -319,7 +319,7 @@ it('opens the sign-in page with a message when the session ends in the middle of
 
 it('opens the sign-in page with a message when the server stops knowing the user', async () => {
   await openAppAt('/library/upload', teacher);
-  await screen.findByRole('heading', { level: 1, name: 'Material upload' });
+  await screen.findByRole('heading', { level: 1, name: 'Upload material' });
   server.use(nobodySignedIn);
 
   await act(() => queryClient.refetchQueries({ queryKey: ['me'] }));

@@ -7,15 +7,27 @@ type TextButtonProps = {
   lang?: string;
   // While its request is on its way the button is closed, so a second press sends nothing.
   disabled?: boolean;
+  // A button the width of its row, as Terms in the window about the rights.
+  wide?: boolean;
+  // Whether what the button opens under itself is open now.
+  expanded?: boolean;
   children: ReactNode;
 };
 
-export function TextButton({ onClick, lang, disabled = false, children }: TextButtonProps) {
+export function TextButton({
+  onClick,
+  lang,
+  disabled = false,
+  wide = false,
+  expanded,
+  children,
+}: TextButtonProps) {
   return (
     <button
       type="button"
       lang={lang}
-      className={styles.action}
+      aria-expanded={expanded}
+      className={wide ? `${styles.action} ${styles.wide}` : styles.action}
       disabled={disabled}
       onClick={onClick}
     >

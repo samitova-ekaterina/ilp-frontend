@@ -112,9 +112,11 @@ export function isAskedOnAFormOpenedAgain(context: MutationFunctionContext): boo
 }
 
 // What an action gives each of its requests: whose it is and the check before each change is sent.
-export type Owner = Required<
-  Pick<Asked, 'owner' | 'beforeSending' | 'onRefusedToken' | 'onAccepted'>
->;
+export type Owner = Required<Pick<Asked, 'owner' | 'onRefusedToken' | 'onAccepted'>> & {
+  // The last look at what is sent is given to this check and not done before it: the check itself may wait for the
+  // server, and what is sent may change meanwhile.
+  beforeSending: (lastLook?: () => void | Promise<void>) => Promise<void>;
+};
 
 type Run<TData, TVariables> = (
   variables: TVariables,
@@ -224,11 +226,12 @@ export function owned<TData, TVariables = void>(
       let sent = false;
       // Until the request goes, the lifts are counted from the start: the last count is the one of the sending.
       let liftedAtTheSending = timesLifted(once.action);
-      const beforeSending = async () => {
+      const beforeSending: Owner['beforeSending'] = async (lastLook) => {
         const now = await sameUserAsBefore(
           context.client,
           saved !== undefined && hasMissedAChange(),
         );
+        await lastLook?.();
         if (isOutOfDate(waiting, { user: now, asked: theQuestions().answered })) {
           throw toldWhenOutdated ? new ChangedElsewhere() : new ActionTakenBack();
         }
@@ -243,6 +246,10 @@ export function owned<TData, TVariables = void>(
       const onRefusedToken = () => {
         sent = false;
         backToWaiting(once.action, once.number);
+        // Left after it was sent: there is no second try, so no new token is waited for either.
+        if (isTakenBack(once.action, once.number)) {
+          throw new ActionTakenBack();
+        }
       };
       const onAccepted = () => {
         noteAnActionDone(nameOf(once.action));

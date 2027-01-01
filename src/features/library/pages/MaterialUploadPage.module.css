@@ -1,0 +1,5 @@
+/* The place to press keeps its 48; only its top goes into the padding above it. */
+.back {
+  display: flex;
+  margin-block-start: calc(-1 * var(--space-12));
+}

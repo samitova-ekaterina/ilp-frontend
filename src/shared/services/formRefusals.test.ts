@@ -9,6 +9,7 @@ import {
   refusalOfALeftForm,
 } from './formRefusals';
 import { problem } from '../testing/server';
+import { RefusedHere } from './refusals';
 import { ApiError, NETWORK_FAILURE } from './request';
 
 type Values = { email: string; password: string };
@@ -36,6 +37,8 @@ describe('which refusals a form shows itself', () => {
     ['a text the server cannot read', refused(400, 'common.bad-request')],
     ['wrong data of a sign-in', refused(401, 'auth.invalid-credentials')],
     ['a taken e-mail', refused(409, 'user.email-taken')],
+    ['a file too large', refused(413, null)],
+    ['a file of another kind', refused(415, 'material.unreadable-file')],
     ['a pause', refused(429, 'auth.too-many-attempts', undefined, 58)],
   ])('shows %s', (_, error) => {
     expect(isShownByTheForm(error)).toBe(true);
@@ -63,6 +66,25 @@ describe('a refusal put into the form', () => {
 
     expect(forTheForm).toEqual({ code: 'auth.email-taken', waitSeconds: null });
     expect(setError).not.toHaveBeenCalled();
+  });
+
+  it('gives the reason found here, though the server has said nothing', () => {
+    const setError = vi.fn();
+    const error = new RefusedHere('material.file-changed');
+
+    expect(isShownByTheForm(error)).toBe(true);
+    expect(applyRefusal<Values>(error, setError, FIELDS)).toEqual({
+      code: 'material.file-changed',
+      waitSeconds: null,
+    });
+    expect(setError).not.toHaveBeenCalled();
+  });
+
+  it('leaves an error of the code itself to the common handler', () => {
+    const error = new TypeError('The answer has another shape.');
+
+    expect(isShownByTheForm(error)).toBe(false);
+    expect(applyRefusal<Values>(error, vi.fn(), FIELDS)).toBeNull();
   });
 
   it('gives a refusal without a reason when the server sent a text that could not be read', () => {
@@ -196,6 +218,7 @@ describe('the words about a form the user has left', () => {
       'Name: Too many attempts. Try again in 1 minute.',
     ],
     ['a request the server could not read', new ApiError(400, null), 'Name: It did not work.'],
+    ['no access', new ApiError(403, problem(403, 'auth.forbidden')), 'Name: No access.'],
     [
       'a field without a word of its own',
       new ApiError(400, {
@@ -218,6 +241,13 @@ describe('the words about a form the user has left', () => {
     const said = refusalOfALeftForm(new ApiError(503, null), 'profile:rows.name');
 
     expect(said).toBe(`Name: ${i18n.t('errors.server')}`);
+  });
+
+  it('say of a failure of the server the same when the server names it', async () => {
+    await i18n.loadNamespaces('profile');
+    const error = new ApiError(500, problem(500, 'common.internal-error'));
+
+    expect(refusalOfALeftForm(error, 'profile:rows.name')).toBe(`Name: ${i18n.t('errors.server')}`);
   });
 
   it('name no field when the refusal is not about the fields', async () => {

@@ -2,19 +2,35 @@ import i18n, { type TFunction } from 'i18next';
 import type { FieldValues, Path, UseFormSetError } from 'react-hook-form';
 import { isTheEndOfTheSession } from './me';
 import { type ApiError, failureKey, isApiError } from './request';
-import { type Refusal, refusalOf, refusalText } from './refusals';
+import {
+  isRefusedHere,
+  reasonOf,
+  type Refusal,
+  refusalOf,
+  refusalText,
+  type ValuesOfTheTexts,
+} from './refusals';
 
 const UNAUTHORIZED = 401;
 const BAD_REQUEST = 400;
-// The answers about the form itself: what was sent, a name of a rule, a pause. The rest is told by the common handler.
-const ANSWERS_ABOUT_THE_FORM = new Set([BAD_REQUEST, UNAUTHORIZED, 409, 429]);
+const FORBIDDEN = 403;
+// The answers about the form itself: what was sent, its size or its kind, a name of a rule, a pause. The rest is told by the common handler.
+const ANSWERS_ABOUT_THE_FORM = new Set([BAD_REQUEST, UNAUTHORIZED, 409, 413, 415, 429]);
 const NO_REASON: Refusal = { code: null, waitSeconds: null };
 
 export function isShownByTheForm(error: unknown): boolean {
+  if (isRefusedHere(error)) {
+    return true;
+  }
   if (!isApiError(error) || !ANSWERS_ABOUT_THE_FORM.has(error.status)) {
     return false;
   }
   return !isTheEndOfTheSession(error);
+}
+
+// A form counts the pause of its action whatever has asked for it, as a server on the way that is out of work.
+export function isAPauseOfTheServer(error: unknown): boolean {
+  return isApiError(error) && error.retryAfterSeconds !== null;
 }
 
 // The fields of a form are named as the fields of the request, so a refused field gets its error with no table between them.
@@ -23,12 +39,13 @@ export function applyRefusal<T extends FieldValues>(
   setError: UseFormSetError<T>,
   fields: readonly Path<T>[],
 ): Refusal | null {
-  if (!isApiError(error) || !isShownByTheForm(error)) {
+  if (!isShownByTheForm(error)) {
     return null;
   }
-  const pairs = error.status === BAD_REQUEST ? (error.problem?.errors ?? []) : [];
+  const pairs =
+    isApiError(error) && error.status === BAD_REQUEST ? (error.problem?.errors ?? []) : [];
   if (pairs.length === 0) {
-    return refusalOf(error) ?? NO_REASON;
+    return reasonOf(error) ?? NO_REASON;
   }
   const ours = pairs.filter((pair) => fields.includes(pair.field as Path<T>));
   ours.forEach((pair, index) => {
@@ -51,9 +68,6 @@ export function fieldErrorText(
   return t([`fields.${field}.${reason}`, `fields.${reason}`, 'common:fields.check'], values);
 }
 
-// What the words of a refusal name besides the field, as the age of consent of the country chosen.
-export type ValuesOfTheTexts = Record<string, string | number | undefined>;
-
 // "Role: Check this field." - a refusal told where its field or its form is not seen.
 export function namedRefusal(name: string, text: string): string {
   // The words under a field stand there without a full stop.
@@ -71,12 +85,15 @@ export function refusalOfALeftForm(
   const t = i18n.getFixedT(null, name.split(':')[0]);
   const field = error.status === BAD_REQUEST ? error.problem?.errors?.at(0) : undefined;
   const refusal = refusalOf(error);
-  const named = refusal !== null && isShownByTheForm(error);
+  // No access is told by the common handler, and with its reason: a form that was left keeps the reason too.
+  const named =
+    refusal !== null &&
+    (isShownByTheForm(error) || error.status === FORBIDDEN || isAPauseOfTheServer(error));
   const text =
     field !== undefined
       ? fieldErrorText(t, field.field, field.code, values)
       : named
-        ? refusalText(refusal, i18n.t)
+        ? refusalText(refusal, i18n.t, values)
         : i18n.t(failureKey(error));
   return namedRefusal(i18n.t(name), text);
 }

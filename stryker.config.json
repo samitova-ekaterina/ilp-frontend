@@ -41,7 +41,14 @@
     "src/shared/services/thePage.ts",
     "src/app/openedRoute.ts",
     "src/app/queryClient.ts",
-    "src/shared/services/emailAddress.ts"
+    "src/shared/services/emailAddress.ts",
+    "src/features/library/services/uploadLimits.ts",
+    "src/features/library/services/cefrLevels.ts",
+    "src/features/library/services/studyLanguages.ts",
+    "src/features/library/services/fileCheck.ts",
+    "src/features/library/services/chosenFile.ts",
+    "src/features/library/services/materialUpload.ts",
+    "src/shared/services/lastPress.ts"
   ],
   "coverageAnalysis": "perTest",
   "timeoutMS": 180000,

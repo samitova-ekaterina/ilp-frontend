@@ -1,7 +1,7 @@
 /* The list lets the pointer through where there is no message: it stands over the top of the page. */
 .list {
   position: fixed;
-  z-index: 1;
+  z-index: 2;
   inset-block-start: var(--space-10);
   inset-inline: var(--space-16);
   display: grid;

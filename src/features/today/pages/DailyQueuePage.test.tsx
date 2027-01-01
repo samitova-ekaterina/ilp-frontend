@@ -81,6 +81,21 @@ it.each([
   expect(screen.queryByText('Nothing to practise yet')).not.toBeInTheDocument();
 });
 
+it.each([
+  ['no link', [], true],
+  ['only a link of the own learning', [own], true],
+  ['both kinds of link', [own, withTeacher], true],
+  ['only a link with a teacher', [withTeacher], false],
+])('offers the upload to a learner with %s: %o', async (_, links, offered) => {
+  openThePage(links);
+  await screen.findByText(/Nothing to practise yet|No tasks for today/);
+
+  const upload = screen.queryByRole('link', { name: 'Upload material' });
+
+  expect(upload?.getAttribute('href')).toBe(offered ? '/library/upload' : undefined);
+  expect(upload?.className.includes('main')).toBe(offered ? true : undefined);
+});
+
 it('shows that the page is loading until the links have come', async () => {
   const answer = anAnswerHeldBack();
   server.use(

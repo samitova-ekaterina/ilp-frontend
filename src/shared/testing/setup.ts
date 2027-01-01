@@ -10,6 +10,7 @@ import { startAnotherSession } from '../services/request';
 import { forgetThePauses } from '../services/shownRefusal';
 import { useCurrentRole } from '../services/currentRole';
 import { useToasts } from '../services/toasts';
+import { takeTheFilesOfNode } from './files';
 import { installScreenWidth, setWideScreen } from './screenWidth';
 import { server } from './server';
 import { installSight } from './sight';
@@ -35,6 +36,7 @@ Element.prototype.scrollIntoView ??= () => {};
 
 installScreenWidth();
 installSight();
+await takeTheFilesOfNode();
 
 let unpreparedRequests: string[] = [];
 

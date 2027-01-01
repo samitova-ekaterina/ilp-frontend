@@ -11,6 +11,7 @@ import {
   NETWORK_FAILURE,
   request,
   startAnotherSession,
+  UnreadableAnswer,
 } from './request';
 
 const PATH = '/api/v1/things';
@@ -129,6 +130,39 @@ it.each([
     });
   },
 );
+
+it.each([
+  ['is not JSON', () => new Response('{"id":"mat', { status: 201 })],
+  [
+    'breaks off',
+    () =>
+      new Response(
+        new ReadableStream({ start: (body) => body.error(new TypeError('terminated')) }),
+        { status: 201 },
+      ),
+  ],
+])('says that a change was accepted when its answer %s', async (_, answer) => {
+  theBrowserHolds('XSRF-TOKEN=token-of-the-cookie');
+  vi.spyOn(window, 'fetch').mockImplementationOnce(() => Promise.resolve(answer()));
+
+  const failure = await failureOf(request(PATH, { method: 'POST' }));
+
+  expect(failure).toBeInstanceOf(UnreadableAnswer);
+  expect((failure as Error).cause).toBeInstanceOf(Error);
+});
+
+it('takes an accepted change for done only when its answer is the expected one', async () => {
+  server.use(http.post(PATH, () => HttpResponse.json({ id: 'a-thing' }, { status: 201 })));
+  const isExpected = vi.fn(() => true);
+
+  expect(await request(PATH, { method: 'POST' }, { isExpected })).toEqual({ id: 'a-thing' });
+  expect(isExpected).toHaveBeenCalledExactlyOnceWith(201, { id: 'a-thing' });
+
+  isExpected.mockReturnValue(false);
+  const failure = await failureOf(request(PATH, { method: 'POST' }, { isExpected }));
+
+  expect(failure).toBeInstanceOf(UnreadableAnswer);
+});
 
 it('keeps only the status when the body of a failed answer is not JSON', async () => {
   server.use(http.get(PATH, () => new HttpResponse('<html>Bad gateway</html>', { status: 502 })));
@@ -457,6 +491,27 @@ it.each([
 
   expect(error).toMatchObject({ status: 429, retryAfterSeconds: null });
 });
+
+it.each([
+  [400, null],
+  [413, null],
+  [415, null],
+  [403, 58],
+  [409, 58],
+  [429, 58],
+  [503, 58],
+])(
+  'takes a time to wait from a refusal %i only when a wait may help: %j',
+  async (status, seconds) => {
+    server.use(
+      http.get(PATH, () => new HttpResponse(null, { status, headers: { 'Retry-After': '58' } })),
+    );
+
+    const error = await failureOf(request(PATH));
+
+    expect(error).toMatchObject({ status, problem: null, retryAfterSeconds: seconds });
+  },
+);
 
 it('keeps no time to wait in an error that is made without it', () => {
   const error = new ApiError(500, null);

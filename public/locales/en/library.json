@@ -1,6 +1,22 @@
 {
   "upload": {
-    "title": "Material upload"
+    "title": "Upload material",
+    "choose": "Choose a file",
+    "chooseAnother": "Choose another file",
+    "about": "About the file",
+    "hint_one": "PDF with selectable text, up to {{count}} page and {{size}} MB",
+    "hint_other": "PDF with selectable text, up to {{count}} pages and {{size}} MB",
+    "hint_no-limit": "PDF with selectable text",
+    "level": "Material level",
+    "notChosen": "Not chosen",
+    "studyLanguage": "Study language",
+    "submit": "Upload",
+    "rights": {
+      "question": "Do you have the rights to this material?",
+      "terms": "Terms",
+      "confirm": "Yes, upload"
+    },
+    "done": "Material uploaded."
   },
   "split": {
     "title": "Document split"
@@ -13,5 +29,17 @@
   },
   "presentation": {
     "title": "Exercise presentation"
+  },
+  "fields": {
+    "file": {
+      "missing": "Choose a PDF file",
+      "empty": "The file is not a PDF or is damaged. Upload another PDF file."
+    },
+    "level": {
+      "not-blank": "Choose the material level"
+    },
+    "studyLanguage": {
+      "not-blank": "Choose the study language"
+    }
   }
 }

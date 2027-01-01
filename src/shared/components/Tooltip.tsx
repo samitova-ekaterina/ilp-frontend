@@ -1,4 +1,4 @@
-import { type ReactNode, useEffect, useId, useLayoutEffect, useRef, useState } from 'react';
+import { type ReactNode, useId, useLayoutEffect, useRef, useState } from 'react';
 import styles from './Tooltip.module.css';
 
 // The design keeps a cloud at least this far from the edges of the screen, as --space-16.
@@ -64,22 +64,35 @@ export function isSeen(box: Area, area: Area): boolean {
   );
 }
 
+// For an element whose cloud opens by a press: whether it is open, and what the press does.
+type CloudByAPress = { open: boolean; toggle: () => void };
+
 type TooltipProps = {
   text: string;
   // The text adds to the name of the element; a text equal to the name is not read twice.
   describes?: boolean;
-  children: (describedBy: string | undefined) => ReactNode;
+  // Pointed at: by the pointer, the focus of the keyboard or a held finger. Pressed: only by a press, also to close it.
+  opensWhen?: 'pointedAt' | 'pressed';
+  children: (describedBy: string | undefined, press: CloudByAPress) => ReactNode;
 };
 
-export function Tooltip({ text, describes = false, children }: TooltipProps) {
+export function Tooltip({
+  text,
+  describes = false,
+  opensWhen = 'pointedAt',
+  children,
+}: TooltipProps) {
   const id = useId();
+  const owner = useRef<HTMLSpanElement>(null);
   const cloud = useRef<HTMLSpanElement>(null);
   const [pointerOver, setPointerOver] = useState(false);
   const [keyboardFocus, setKeyboardFocus] = useState(false);
   const [dismissed, setDismissed] = useState(false);
-  const open = (pointerOver || keyboardFocus) && !dismissed;
+  const [pressed, setPressed] = useState(false);
+  const open = opensWhen === 'pressed' ? pressed : (pointerOver || keyboardFocus) && !dismissed;
 
-  useEffect(() => {
+  // Before the cloud is seen: a key or a press at the very moment it shows must not be lost.
+  useLayoutEffect(() => {
     if (!open) {
       return;
     }
@@ -87,10 +100,26 @@ export function Tooltip({ text, describes = false, children }: TooltipProps) {
     const hideOnEscape = (event: KeyboardEvent) => {
       if (event.key === 'Escape') {
         setDismissed(true);
+        setPressed(false);
+      }
+    };
+    // A cloud opened by a press goes once the user presses or moves the focus elsewhere: it would cover what is in use.
+    const hideFromElsewhere = ({ type, target }: Event) => {
+      const place = target as Node;
+      // A press on words gives the focus to the page around them: that is not a move to another place.
+      const around = type === 'focusin' && place.contains(owner.current);
+      if (!around && !owner.current?.contains(place)) {
+        setPressed(false);
       }
     };
     document.addEventListener('keydown', hideOnEscape);
-    return () => document.removeEventListener('keydown', hideOnEscape);
+    document.addEventListener('pointerdown', hideFromElsewhere);
+    document.addEventListener('focusin', hideFromElsewhere);
+    return () => {
+      document.removeEventListener('keydown', hideOnEscape);
+      document.removeEventListener('pointerdown', hideFromElsewhere);
+      document.removeEventListener('focusin', hideFromElsewhere);
+    };
   }, [open]);
 
   useLayoutEffect(() => {
@@ -125,6 +154,7 @@ export function Tooltip({ text, describes = false, children }: TooltipProps) {
 
   return (
     <span
+      ref={owner}
       className={styles.anchor}
       onPointerEnter={() => {
         setPointerOver(true);
@@ -140,7 +170,7 @@ export function Tooltip({ text, describes = false, children }: TooltipProps) {
       }}
       onBlur={() => setKeyboardFocus(false)}
     >
-      {children(describes ? id : undefined)}
+      {children(describes ? id : undefined, { open, toggle: () => setPressed(!pressed) })}
       <span
         ref={cloud}
         id={id}

@@ -1,6 +1,6 @@
 .skipLink {
   position: absolute;
-  z-index: 2;
+  z-index: 3;
   inset-block-start: var(--space-8);
   inset-inline-start: var(--space-8);
   padding: var(--space-8) var(--space-16);

@@ -2,11 +2,15 @@ import { test as base, expect, type Page } from '@playwright/test';
 import { keepTheAnswers } from './answers.ts';
 import { countThePresses, repeatThePressesLost } from './presses.ts';
 import type {
+  CefrLevelResponse,
   CountryResponse,
   FindAllResponse,
+  LanguageResponse,
+  MaterialResponse,
   MeResponse,
   PolicyVersionResponse,
   Problem,
+  UploadLimitsResponse,
 } from '../src/shared/models/api/index.ts';
 
 const languages: FindAllResponse = [
@@ -18,6 +22,14 @@ export const countries: CountryResponse[] = [
   { code: 'LT', consentAge: 14, name: 'Lithuania' },
   { code: 'PL', consentAge: 16, name: 'Poland' },
 ];
+
+const cefrLevels: CefrLevelResponse[] = ['A1', 'A2', 'B1', 'B2', 'C1', 'C2'].map((name) => ({
+  name,
+}));
+
+const studyLanguages: LanguageResponse[] = [{ code: 'en', name: 'English' }];
+
+const uploadLimits: UploadLimitsResponse = { maxFileSizeBytes: 50 * 1024 * 1024, maxPageCount: 30 };
 
 // Long enough to scroll in its box on a phone and on a computer.
 export const policy: PolicyVersionResponse = {
@@ -60,6 +72,26 @@ type Fixtures = {
   preparedServer: void;
 };
 
+// What the server answers to an upload it has taken.
+export const material: MaterialResponse = {
+  id: 'material-1',
+  name: 'Travel',
+  audience: 'students',
+  level: 'A2',
+  studyLanguage: 'en',
+  status: 'processing',
+  pageCount: 2,
+  sizeBytes: 1000,
+  uploadedAt: '2026-12-30T10:00:00Z',
+};
+
+// What the page Upload material asks for as it opens; another tab of a test needs the answers too.
+export async function withTheListsOfTheUpload(page: Page): Promise<void> {
+  await page.route('**/api/v1/cefr-levels', (route) => route.fulfill({ json: cefrLevels }));
+  await page.route('**/api/v1/study-languages', (route) => route.fulfill({ json: studyLanguages }));
+  await page.route('**/api/v1/upload-limits', (route) => route.fulfill({ json: uploadLimits }));
+}
+
 // The repository holds no server, so the tests answer the requests of the application themselves.
 export const test = base.extend<Fixtures>({
   user: [teacherAndLearner, { option: true }],
@@ -87,6 +119,7 @@ export const test = base.extend<Fixtures>({
       await page.route('**/api/v1/policy-versions/current', (route) =>
         route.fulfill({ json: policy }),
       );
+      await withTheListsOfTheUpload(page);
       await page.route('**/api/v1/users/me', (route) =>
         user === GUEST
           ? route.fulfill({ status: 401, json: nobodySignedIn })
@@ -156,7 +189,7 @@ export const PAGES = [
   { path: '/students/7/proposals/3', heading: 'Adaptation proposal with rationale' },
   { path: '/students/7/homework/new', heading: 'Homework assignment' },
   { path: '/library', heading: 'Library' },
-  { path: '/library/upload', heading: 'Material upload' },
+  { path: '/library/upload', heading: 'Upload material' },
   { path: '/library/materials/2/split', heading: 'Document split' },
   { path: '/library/materials/2/report', heading: 'Parsing report' },
   { path: '/library/materials/2/flagged', heading: 'Confirmation of flagged items' },

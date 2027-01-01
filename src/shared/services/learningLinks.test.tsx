@@ -8,6 +8,7 @@ import { anAnswerHeldBack } from '../testing/heldAnswer';
 import {
   hasTeacher,
   LEARNING_LINKS_KEY,
+  mayLearnAlone,
   takeTheChangeOfTheLinks,
   useLearningLinks,
 } from './learningLinks';
@@ -47,6 +48,15 @@ it.each([
   const result = hasTeacher(links);
 
   expect(result).toBe(expected);
+});
+
+it.each([
+  ['no link', [], true],
+  ['only a link of the own learning', [own], true],
+  ['only a link with a teacher', [withTeacher], false],
+  ['both kinds of link', [withTeacher, own], true],
+])('tells whether a learner with %s may learn alone', (_, links, expected) => {
+  expect(mayLearnAlone(links)).toBe(expected);
 });
 
 it.each([

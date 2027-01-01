@@ -5,7 +5,7 @@ import { expect, test } from './app.ts';
 import { problemsOn } from './axe.ts';
 import { SHOWCASE_MARK } from './showcase/mark.ts';
 
-const SHOWCASE = 'http://localhost:4174/';
+const SHOWCASE = 'http://127.0.0.1:4174/';
 // The design gives a user 48 by 48 to press and 8 between separate places, more than WCAG 2.2 asks at level AA.
 const PLACE_TO_PRESS = 48;
 const GAP_BETWEEN = 8;
@@ -25,7 +25,8 @@ type Pressable = {
 // The sizes are measured in the font of the design: before it loads, the words have another width.
 async function openTheShowcase(page: Page, sample?: string) {
   await page.goto(sample ? `${SHOWCASE}?sample=${sample}` : SHOWCASE);
-  await expect(page.locator(`[data-showcase="${SHOWCASE_MARK}"]`)).toBeVisible();
+  // Not built: its files come one by one, on a slow computer for more than four seconds.
+  await expect(page.locator(`[data-showcase="${SHOWCASE_MARK}"]`)).toBeVisible({ timeout: 20_000 });
   await page.evaluate(() => document.fonts.ready);
 }
 
@@ -451,6 +452,93 @@ test('a cloud waits unseen while its element is out of the block and shows again
   await expect(cloud).toBeHidden();
 });
 
+// Every cloud of the showcase, also one added later: the check finds them itself, by their role.
+for (const [where, sample, atLeast] of [
+  ['on the showcase', undefined, 5],
+  ['in a block that scrolls', 'cloud-in-a-block', 2],
+  ['at the edges of the screen', 'clouds-at-the-edges', 8],
+] as const) {
+  // The element stands at the top of its block or at the bottom: a test for each, so that none comes near the limit of time.
+  for (const block of ['start', 'end'] as const) {
+    test(`every cloud ${where} is seen whole or hidden together with its element, at the ${block}`, async ({
+      page,
+    }) => {
+      await openTheShowcase(page, sample);
+      const owners = page.locator(':has(> [role="tooltip"])');
+      const count = await owners.count();
+      expect(count).toBeGreaterThanOrEqual(atLeast);
+
+      for (let index = 0; index < count; index += 1) {
+        const element = owners.nth(index).locator('button');
+        const cloud = owners.nth(index).locator('[role="tooltip"] > span');
+        const name = (await element.getAttribute('aria-label')) ?? '';
+        const opensByAPress = (await element.getAttribute('aria-expanded')) !== null;
+        await element.evaluate((shown, block) => shown.scrollIntoView({ block }), block);
+        if (opensByAPress) {
+          await element.click();
+        } else {
+          await element.hover();
+        }
+        await expect(cloud, name).toBeInViewport({ ratio: 1 });
+        await page.keyboard.press('Escape');
+        await expect(cloud, `${name} after Esc`).toBeHidden();
+        await page.mouse.move(0, 0);
+      }
+    });
+  }
+}
+
+// The key comes with the very change that shows the cloud, sooner than any user or test could press it.
+for (const [how, name, open] of [
+  ['under the pointer', 'Sort by the level of the material at the top right', 'hover'],
+  ['opened by a press', 'A hint at the top right', 'click'],
+] as const) {
+  test(`Esc hides a cloud ${how} also at the moment it shows`, async ({ page }) => {
+    await openTheShowcase(page, 'clouds-at-the-edges');
+    const button = page.getByRole('button', { name });
+    const cloud = button.locator('xpath=..').locator('[role="tooltip"]');
+    await cloud.evaluate((shown) => {
+      const pressed = new MutationObserver(() => {
+        if (!shown.hasAttribute('hidden')) {
+          pressed.disconnect();
+          shown.setAttribute('data-seen', '');
+          document.body.dispatchEvent(
+            new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }),
+          );
+        }
+      });
+      pressed.observe(shown, { attributes: true, attributeFilter: ['hidden'] });
+    });
+
+    await button[open]();
+
+    await expect(cloud).toHaveAttribute('data-seen');
+    await expect(cloud).toBeHidden();
+  });
+}
+
+test('a hint opened by a press waits unseen while its button is out of the block and shows again', async ({
+  page,
+}) => {
+  await openTheShowcase(page, 'cloud-in-a-block');
+  const block = page.getByTestId('block');
+  const button = page.getByRole('button', { name: 'About the file' });
+  const hint = page.getByText('PDF with selectable text, up to 30 pages and 50 MB');
+  await button.click();
+  await expect(hint).toBeInViewport({ ratio: 1 });
+  const before = await block.evaluate((element) => element.scrollTop);
+
+  await block.evaluate((element) => element.scrollTo(0, 0));
+
+  await expect(button).not.toBeInViewport();
+  await expect(hint).toBeHidden();
+  await expect(button).toHaveAttribute('aria-expanded', 'true');
+
+  await block.evaluate((element, top) => element.scrollTo(0, top), before);
+
+  await expect(hint).toBeInViewport({ ratio: 1 });
+});
+
 test('the icon of the current role is pressed: a light fill, a line and an icon of the main colour', async ({
   page,
 }) => {
@@ -571,7 +659,7 @@ test('the question window puts the focus on Cancel, keeps it inside, closes on E
 
 const QUESTION_WINDOWS = [
   { opener: 'Ask before deleting', question: 'Delete material?', places: ['Cancel', 'Delete'] },
-  // The link in the content stands over the buttons, so the gap between them is measured as well.
+  // The button in the content stands over the buttons, so the gap between them is measured as well.
   {
     opener: 'Ask about the rights',
     question: 'Do you have the rights to this material?',
@@ -610,25 +698,25 @@ for (const { opener, question, places } of QUESTION_WINDOWS) {
       buttons.push(await button.textContent());
     }
 
-    // WebKit, as Safari, takes Tab past a link, so the link Terms is not a stop there.
+    expect(buttons).toEqual(places);
+    expect(stops).toEqual(expect.arrayContaining(places));
     expect(places).toEqual(expect.arrayContaining(stops));
-    expect(stops).toEqual(expect.arrayContaining(buttons));
     expect([...forward.withoutOutline, ...backward.withoutOutline]).toEqual([]);
   });
 }
 
-test('the link Terms in the window about the rights is a row as wide as the window, 48 px high', async ({
+test('the button Terms in the window about the rights is a row as wide as the window, 48 px high', async ({
   page,
 }) => {
   await openTheShowcase(page);
   await page.getByRole('button', { name: 'Ask about the rights' }).click();
-  const link = page.getByRole('dialog').getByRole('link', { name: 'Terms' });
+  const terms = page.getByRole('dialog').getByRole('button', { name: 'Terms' });
 
-  const row = (await link.boundingBox())!;
-  const content = (await link.locator('..').boundingBox())!;
-  // A press near the right edge of the row is a press on the link, not on the window.
+  const row = (await terms.boundingBox())!;
+  const content = (await terms.locator('..').boundingBox())!;
+  // A press near the right edge of the row is a press on the button, not on the window.
   const pressed = await page.evaluate(
-    ({ x, y }) => document.elementFromPoint(x, y)?.closest('a')?.textContent ?? null,
+    ({ x, y }) => document.elementFromPoint(x, y)?.closest('button')?.textContent ?? null,
     { x: row.x + row.width - 8, y: row.y + row.height / 2 },
   );
 

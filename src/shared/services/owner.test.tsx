@@ -1708,29 +1708,35 @@ describe('an action whose token the server has refused', () => {
     expect(refused.tries()).toBe(2);
   });
 
-  it.each(['before the refusal', 'while the new token is asked for'])(
-    'is not sent again when its page was left %s',
-    async (when) => {
-      const refused = theFirstTokenIsRefused();
-      const { unmount, ends, error } = await sentAndNotAnswered(refused);
+  it('is not sent again, and asks for no new token, when its page was left before the refusal', async () => {
+    const refused = theFirstTokenIsRefused();
+    const { unmount, ends, error } = await sentAndNotAnswered(refused);
+    unmount();
 
-      if (when === 'before the refusal') {
-        unmount();
-        refused.answer.letItGo();
-        await waitFor(() => expect(refused.token.asked()).toBe(1));
-      } else {
-        act(refused.answer.letItGo);
-        await waitFor(() => expect(refused.token.asked()).toBe(1));
-        unmount();
-      }
-      expect(isOnItsWay('sign-in')).toBe(false);
-      refused.token.letItGo();
+    refused.answer.letItGo();
 
-      await ends();
-      expect(error()).toBeInstanceOf(ActionTakenBack);
-      expect(refused.tries()).toBe(1);
-    },
-  );
+    // It ends although the new token would never come.
+    await ends();
+    expect(error()).toBeInstanceOf(ActionTakenBack);
+    expect(isOnItsWay('sign-in')).toBe(false);
+    expect(refused.token.asked()).toBe(0);
+    expect(refused.tries()).toBe(1);
+  });
+
+  it('is not sent again when its page was left while the new token is asked for', async () => {
+    const refused = theFirstTokenIsRefused();
+    const { unmount, ends, error } = await sentAndNotAnswered(refused);
+    act(refused.answer.letItGo);
+    await waitFor(() => expect(refused.token.asked()).toBe(1));
+
+    unmount();
+
+    expect(isOnItsWay('sign-in')).toBe(false);
+    refused.token.letItGo();
+    await ends();
+    expect(error()).toBeInstanceOf(ActionTakenBack);
+    expect(refused.tries()).toBe(1);
+  });
 });
 
 it('keeps the pause of the action when the action fails without an answer of the server', async () => {

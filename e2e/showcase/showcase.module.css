@@ -147,3 +147,20 @@
 .checkboxes {
   display: grid;
 }
+
+/* One screen with a corner in each end of it, right at the edges. */
+.corners {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  align-content: space-between;
+  height: 100dvh;
+}
+
+.corner {
+  display: flex;
+  gap: var(--space-8);
+}
+
+.corner:nth-child(even) {
+  justify-content: flex-end;
+}

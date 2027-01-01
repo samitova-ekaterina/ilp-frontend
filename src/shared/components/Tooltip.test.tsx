@@ -27,6 +27,12 @@ function renderTheIconOfAState(describes = true) {
   };
 }
 
+// A press alone, without the move of the focus that comes with it in a browser.
+function pressOn(place: HTMLElement) {
+  fireEvent.pointerDown(place);
+  fireEvent.pointerUp(place);
+}
+
 // jsdom lays nothing out: the stand-in puts the element 48 px high at the given top and the cloud 64 px high under it.
 function placeOnAScreen(screenHeight: number) {
   const where = { top: 400, screenHeight };
@@ -103,6 +109,19 @@ it('hides its text when the focus of the keyboard leaves the element', async () 
   expect(cloud).not.toBeVisible();
 });
 
+it('stays under the pointer while the user presses and moves the focus elsewhere', async () => {
+  const user = userEvent.setup();
+  const { icon, cloud } = renderTheIconOfAState();
+  await user.hover(icon);
+
+  pressOn(screen.getByRole('button', { name: 'Next' }));
+  await user.tab();
+  await user.tab();
+  expect(screen.getByRole('button', { name: 'Next' })).toHaveFocus();
+
+  expect(cloud).toBeVisible();
+});
+
 it('does not stay after a click, when the pointer is gone and the focus is not of the keyboard', async () => {
   const user = userEvent.setup();
   const { icon, cloud } = renderTheIconOfAState();
@@ -112,6 +131,16 @@ it('does not stay after a click, when the pointer is gone and the focus is not o
 
   expect(icon).toHaveFocus();
   expect(cloud).not.toBeVisible();
+});
+
+it('stays with the focus of the keyboard while a press falls elsewhere', async () => {
+  const user = userEvent.setup();
+  const { cloud } = renderTheIconOfAState();
+  await user.tab();
+
+  pressOn(screen.getByRole('button', { name: 'Next' }));
+
+  expect(cloud).toBeVisible();
 });
 
 it('hides on Esc while the pointer stays over the element and the focus is elsewhere', async () => {

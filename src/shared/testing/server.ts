@@ -2,11 +2,15 @@ import { readFile } from 'node:fs/promises';
 import { http, HttpResponse } from 'msw';
 import { setupServer } from 'msw/node';
 import type {
+  CefrLevelResponse,
   CountryResponse,
   FindAllResponse,
+  LanguageResponse,
+  MaterialResponse,
   MeResponse,
   PolicyVersionResponse,
   Problem,
+  UploadLimitsResponse,
 } from '../models/api';
 
 export const LANGUAGES_PATH = '/api/v1/languages';
@@ -14,6 +18,10 @@ export const ME_PATH = '/api/v1/users/me';
 export const LEARNING_LINKS_PATH = '/api/v1/learning-links';
 export const COUNTRIES_PATH = '/api/v1/countries';
 export const POLICY_PATH = '/api/v1/policy-versions/current';
+export const CEFR_LEVELS_PATH = '/api/v1/cefr-levels';
+export const STUDY_LANGUAGES_PATH = '/api/v1/study-languages';
+export const UPLOAD_LIMITS_PATH = '/api/v1/upload-limits';
+export const MATERIALS_PATH = '/api/v1/materials';
 
 export const languages: FindAllResponse = [
   { code: 'en', name: 'English' },
@@ -24,6 +32,29 @@ export const countries: CountryResponse[] = [
   { code: 'LT', consentAge: 14, name: 'Lithuania' },
   { code: 'PL', consentAge: 16, name: 'Poland' },
 ];
+
+export const cefrLevels: CefrLevelResponse[] = ['A1', 'A2', 'B1', 'B2', 'C1', 'C2'].map((name) => ({
+  name,
+}));
+
+export const studyLanguages: LanguageResponse[] = [{ code: 'en', name: 'English' }];
+
+export const uploadLimits: UploadLimitsResponse = {
+  maxFileSizeBytes: 50 * 1024 * 1024,
+  maxPageCount: 30,
+};
+
+export const material: MaterialResponse = {
+  id: 'material-1',
+  name: 'Travel',
+  audience: 'students',
+  level: 'A2',
+  studyLanguage: 'en',
+  status: 'processing',
+  pageCount: 2,
+  sizeBytes: 1000,
+  uploadedAt: '2026-12-30T10:00:00Z',
+};
 
 export const policy: PolicyVersionResponse = {
   versionNumber: '1.1',
@@ -118,4 +149,9 @@ export const server = setupServer(
   // The page Create account asks for both as it opens: a test of that page prepares its own answers.
   http.get(COUNTRIES_PATH, () => HttpResponse.json(countries)),
   http.get(POLICY_PATH, () => HttpResponse.json(policy)),
+  // So does the page Upload material.
+  http.get(CEFR_LEVELS_PATH, () => HttpResponse.json(cefrLevels)),
+  http.get(STUDY_LANGUAGES_PATH, () => HttpResponse.json(studyLanguages)),
+  http.get(UPLOAD_LIMITS_PATH, () => HttpResponse.json(uploadLimits)),
+  http.post(MATERIALS_PATH, () => HttpResponse.json(material, { status: 201 })),
 );

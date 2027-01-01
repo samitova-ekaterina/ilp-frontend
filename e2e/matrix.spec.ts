@@ -1,7 +1,16 @@
 import type { Locator, Page } from '@playwright/test';
 import type { MeResponse } from '../src/shared/models/api/index.ts';
 import type { LetterAction, OnceAtATime } from '../src/shared/services/actions.ts';
-import { expect, GUEST, learner, teacherAndLearner, test, withTheToken } from './app.ts';
+import {
+  expect,
+  GUEST,
+  learner,
+  material,
+  teacherAndLearner,
+  test,
+  withTheListsOfTheUpload,
+  withTheToken,
+} from './app.ts';
 import { countTheMessages, everythingHasGone, untilUsed } from './answers.ts';
 import { aLink, bob, type Held, heldBack } from './twoUsers.ts';
 
@@ -25,6 +34,8 @@ type Row = {
   comeBack: (page: Page) => Promise<unknown>;
   // Come back to before the answer: how the place shows that the action is on its way, unless by the closed button.
   onItsWay?: (page: Page) => Promise<unknown>;
+  // The answer to an accepted action, unless it is one without a body.
+  accepted?: Answer;
   // What the server does with an accepted action.
   apply?: (user: MeResponse | null) => MeResponse | null;
   // An action not sent yet: taken back when the user leaves, or sent once the network is back.
@@ -35,7 +46,10 @@ type Row = {
   // The message at the top of the screen in Russian, or nothing for a result shown by the page itself.
   saidInRussian: string | null;
   refusal: Answer;
-  refused: (page: Page) => Locator;
+  // What is said of the refusal, as the form shows it: a message puts the name of the form before it and ends it.
+  refused: { form?: string; reason: string };
+  // The place of the action counts a pause of the server itself: its button is the one of a form, or closes for it.
+  countsThePause?: (page: Page) => Promise<unknown>;
   // The result waits on the page of its own letter; any other is told wherever the user is by then.
   toldOnItsPage?: true;
   // After its answer the profile is read anew.
@@ -69,8 +83,9 @@ const PAUSE_TEXT = /Too many attempts\. Try again in/;
 
 const text = (words: string | RegExp) => (page: Page) => page.getByText(words).first();
 const heading = (name: string) => (page: Page) => page.getByRole('heading', { level: 1, name });
-const inTheMenu = (name: string) => (page: Page) =>
-  page.getByRole('navigation').getByRole('link', { name, exact: true }).click();
+const ofTheMenu = (page: Page, name: string) =>
+  page.getByRole('navigation').getByRole('link', { name, exact: true });
+const inTheMenu = (name: string) => (page: Page) => ofTheMenu(page, name).click();
 const theRow = (name: RegExp) => (page: Page) => page.getByRole('link', { name }).click();
 const submit = (page: Page) => page.locator('form button[type=submit]');
 const inTheWindow = (page: Page) => page.getByRole('dialog').getByRole('button').last();
@@ -82,6 +97,12 @@ async function closeTheWindow(page: Page): Promise<void> {
     await expect(window).toBeHidden();
   }
 }
+
+// As a message says it, wherever the user is by then.
+const toldRefusal =
+  ({ refused: { form, reason } }: Row) =>
+  (page: Page) =>
+    text(form === undefined ? reason : `${form}: ${reason.replace(/\.?$/, '.')}`)(page);
 
 // A row of the profile with a screen of its own.
 const ofTheProfile = (row: RegExp) => ({
@@ -105,7 +126,7 @@ const onTheProfile = {
   notSentYet: 'goes' as const,
   doneInAnotherTab: 'not sent' as const,
   refusal: NOT_DONE,
-  refused: text('It did not work.'),
+  refused: { reason: 'It did not work.' },
 };
 
 const consent = {
@@ -162,7 +183,7 @@ const ROWS: Record<OnceAtATime | LetterAction, Row | Record<string, Row>> = {
     done: text('Name saved.'),
     saidInRussian: 'Имя сохранено.',
     refusal: refusedField('displayName', 'size'),
-    refused: text('Name: At most 100 characters.'),
+    refused: { form: 'Name', reason: 'At most 100 characters' },
     seenInAnotherTab: text('Nina'),
   },
   'time-zone': {
@@ -176,7 +197,7 @@ const ROWS: Record<OnceAtATime | LetterAction, Row | Record<string, Row>> = {
     done: text('Time zone saved.'),
     saidInRussian: 'Часовой пояс сохранён.',
     refusal: refusedField('timeZone', 'unknown'),
-    refused: text('Time zone: Check this field.'),
+    refused: { form: 'Time zone', reason: 'Check this field' },
     seenInAnotherTab: text('Europe/Paris'),
   },
   language: {
@@ -191,7 +212,7 @@ const ROWS: Record<OnceAtATime | LetterAction, Row | Record<string, Row>> = {
     // It is the change of the language itself.
     saidInRussian: null,
     refusal: refusedField('interfaceLanguage', 'unknown'),
-    refused: text('Language: Check this field.'),
+    refused: { form: 'Language', reason: 'Check this field' },
     seenInAnotherTab: heading('Профиль'),
   },
   email: {
@@ -208,7 +229,7 @@ const ROWS: Record<OnceAtATime | LetterAction, Row | Record<string, Row>> = {
     done: text('E-mail changed.'),
     saidInRussian: 'Почта изменена. Подтвердите её по ссылке из нового письма.',
     refusal: refusedField('currentPassword', 'incorrect'),
-    refused: text('E-mail: Current password is incorrect.'),
+    refused: { form: 'E-mail', reason: 'Current password is incorrect' },
     seenInAnotherTab: text('new@example.com'),
   },
   password: {
@@ -226,7 +247,7 @@ const ROWS: Record<OnceAtATime | LetterAction, Row | Record<string, Row>> = {
     done: text('Password changed. Other devices are signed out.'),
     saidInRussian: 'Пароль изменён. На других устройствах выполнен выход.',
     refusal: refusedField('currentPassword', 'incorrect'),
-    refused: text('Change password: Current password is incorrect.'),
+    refused: { form: 'Change password', reason: 'Current password is incorrect' },
   },
   'statistics-consent': {
     'by the switch of the profile': {
@@ -303,13 +324,15 @@ const ROWS: Record<OnceAtATime | LetterAction, Row | Record<string, Row>> = {
     button: submit,
     leave: inTheMenu('Create account'),
     comeBack: inTheMenu('Sign in'),
+    // Answered with no body: the session is in the cookie.
+    accepted: { status: 201 },
     apply: () => learner,
     notSentYet: 'taken back',
     doneInAnotherTab: 'no data',
     done: heading('Today'),
     saidInRussian: null,
     refusal: { status: 401, json: problem('auth.invalid-credentials') },
-    refused: text('Sign in: Incorrect e-mail or password.'),
+    refused: { form: 'Sign in', reason: 'Incorrect e-mail or password.' },
     readsTheProfile: true,
     ofAnyUser: true,
   },
@@ -332,13 +355,15 @@ const ROWS: Record<OnceAtATime | LetterAction, Row | Record<string, Row>> = {
     button: submit,
     leave: inTheMenu('Sign in'),
     comeBack: inTheMenu('Create account'),
+    // Answered with no body: the session is in the cookie.
+    accepted: { status: 201 },
     apply: () => learner,
     notSentYet: 'taken back',
     doneInAnotherTab: 'no data',
     done: heading('Today'),
     saidInRussian: null,
     refusal: { status: 409, json: problem('user.email-taken') },
-    refused: text('Create account: An account with this e-mail already exists.'),
+    refused: { form: 'Create account', reason: 'An account with this e-mail already exists.' },
     readsTheProfile: true,
     ofAnyUser: true,
   },
@@ -356,7 +381,7 @@ const ROWS: Record<OnceAtATime | LetterAction, Row | Record<string, Row>> = {
     done: text('If an account with this e-mail exists'),
     saidInRussian: 'Если аккаунт с этой почтой есть, письмо со ссылкой уже в пути.',
     refusal: NOT_DONE,
-    refused: text('Forgot password: It did not work.'),
+    refused: { form: 'Forgot password', reason: 'It did not work.' },
   },
   'password-reset': {
     user: GUEST,
@@ -373,9 +398,40 @@ const ROWS: Record<OnceAtATime | LetterAction, Row | Record<string, Row>> = {
     done: text('Password changed. Sign in with the new password.'),
     saidInRussian: null,
     refusal: refusedField('password', 'compromised'),
-    refused: text('Found among leaked passwords'),
+    refused: { reason: 'Found among leaked passwords' },
     toldOnItsPage: true,
     ofAnyUser: true,
+  },
+  'material-upload': {
+    user: teacherAndLearner,
+    path: '/library/upload',
+    method: 'POST',
+    api: '**/api/v1/materials',
+    prepare: async (page) => {
+      await page.locator('input[type=file]').setInputFiles({
+        name: 'Travel.pdf',
+        mimeType: 'application/pdf',
+        buffer: Buffer.from('%PDF'),
+      });
+      await page.getByLabel('Material level').selectOption('A2');
+      await page.getByRole('button', { name: 'Upload', exact: true }).click();
+    },
+    // The question closes with the press, and the button of the form says from then on that the file is on its way.
+    button: (page) => page.getByRole('button', { name: /^(Yes, upload|Uploading…)$/ }),
+    leave: inTheMenu('Lessons'),
+    comeBack: (page) => page.goBack(),
+    notSentYet: 'taken back',
+    // Another tab uploads a material of its own.
+    doneInAnotherTab: 'goes',
+    accepted: { status: 201, json: material },
+    countsThePause: (page) => expect(submit(page)).toBeDisabled(),
+    done: text('Material uploaded.'),
+    saidInRussian: 'Материал загружен.',
+    refusal: { status: 400, json: problem('material.too-many-pages') },
+    refused: {
+      form: 'Upload material',
+      reason: 'The file has more than 30 pages. Split it and upload the parts.',
+    },
   },
   'email-confirmation': {
     user: GUEST,
@@ -390,7 +446,7 @@ const ROWS: Record<OnceAtATime | LetterAction, Row | Record<string, Row>> = {
     done: text('Your e-mail is confirmed.'),
     saidInRussian: null,
     refusal: { status: 409, json: problem('auth.link-expired') },
-    refused: text('The link has expired.'),
+    refused: { reason: 'The link has expired.' },
     toldOnItsPage: true,
     readsTheProfile: true,
     ofAnyUser: true,
@@ -424,7 +480,9 @@ class TheServer {
   sent = 0;
   held: Held | null = null;
   heldToken: Held | null = null;
+  askedForTheHeldToken = 0;
   heldProfile: Held | null = null;
+  askedForTheHeldProfile = 0;
   profileFails = 0;
   // The first request is refused with its token, and the new one comes once it is let go.
   newToken: Held | null = null;
@@ -441,12 +499,15 @@ class TheServer {
     this.row = row;
     this.apply = row.apply;
     this.user = row.user;
+    this.answer = row.accepted ?? this.answer;
   }
 
   async serve(page: Page): Promise<void> {
     await withTheToken(page);
+    await withTheListsOfTheUpload(page);
     await page.route('**/api/v1/languages', async (route) => {
       if (this.heldToken !== null) {
+        this.askedForTheHeldToken += 1;
         await this.heldToken.done;
         await withTheToken(page);
       }
@@ -474,6 +535,7 @@ class TheServer {
       if (fails) {
         this.profileFails -= 1;
       }
+      this.askedForTheHeldProfile += this.heldProfile === null ? 0 : 1;
       await this.heldProfile?.done;
       return route
         .fulfill(
@@ -551,6 +613,11 @@ async function expectPressed(page: Page, row: Row): Promise<void> {
   await expect(row.button!(page)).toBeDisabled();
 }
 
+// A closed button tells only that the press was taken: that the token is asked for is told by the request itself.
+async function untilItWaitsForTheToken(server: TheServer): Promise<void> {
+  await expect.poll(() => server.askedForTheHeldToken).toBeGreaterThan(0);
+}
+
 // Its button is closed while it waits; a role got in another tab has no button at all.
 async function isOnItsWay(page: Page, row: Row): Promise<boolean> {
   // Read at once: a button that goes away with its page must not be waited for.
@@ -622,7 +689,7 @@ for (const { name, row } of rows) {
         if (own || (row.toldOnItsPage && row.user === GUEST)) {
           await row.comeBack(page);
         }
-        await expect(row[what](page)).toBeVisible();
+        await expect((what === 'done' ? row.done : toldRefusal(row))(page)).toBeVisible();
         expect(server.sent).toBe(1);
       });
     }
@@ -655,6 +722,9 @@ for (const { name, row } of rows) {
             server.heldToken = token;
           }
         });
+        if (wait === 'the token') {
+          await untilItWaitsForTheToken(server);
+        }
         await left(page, row);
         expect(server.sent).toBe(0);
 
@@ -687,6 +757,19 @@ for (const { name, row } of rows) {
 
         if (moment === 'before its token is refused') {
           await left(page, row);
+          if (row.notSentYet === 'taken back') {
+            // It ends with the refusal: there is no second try, so no new token is asked for.
+            await everythingHasGone(page, pathOf(row));
+            const refused = page.waitForResponse(row.api);
+            refusal.letGo();
+            await refused;
+            server.newToken.letGo();
+            await everythingHasGone(page);
+            // The one question is of this test: with it everythingHasGone sees that nothing more comes.
+            expect(server.askedAfterTheRefusal).toBe(1);
+            expect(server.sent).toBe(1);
+            return;
+          }
           await theTokenIsRefused();
         } else {
           await theTokenIsRefused();
@@ -727,9 +810,11 @@ for (const { name, row } of rows) {
       }
       await expect(page.getByText(PAUSE_TEXT).first()).toBeVisible();
       // The form opened again counts the same pause.
-      if (row.button === submit && !row.toldOnItsPage) {
+      if ((row.button === submit || row.countsThePause) && !row.toldOnItsPage) {
         await row.comeBack(page);
         await expect(page.getByRole('main').getByText(PAUSE_TEXT)).toBeVisible();
+        await row.countsThePause?.(page);
+        await expect(page.getByText(PAUSE_TEXT)).toHaveCount(1);
       }
     });
 
@@ -789,25 +874,37 @@ for (const { name, row } of rows) {
           await expect.poll(() => server.sent).toBe(1);
           const other = await page.context().newPage();
           await other.goto('/');
-          server.user = { ...bob, emailConfirmed: false };
+          // The next user has the other role, so the menu tells whose profile is shown.
+          const taught = row.user?.roles[0] === 'learner';
+          server.user = { ...bob, roles: [taught ? 'teacher' : 'learner'], emailConfirmed: false };
+          // What is shown before the profile is read, and what is told after it.
+          const profile = heldBack();
+          server.heldProfile = profile;
+          server.askedForTheHeldProfile = 0;
           await other.evaluate(() => new BroadcastChannel('ilp.user').postMessage('user-changed'));
-          await expect(page.getByRole('dialog')).toBeHidden();
+          // Only the question "who am I" tells that this tab has heard of the change.
+          await expect.poll(() => server.askedForTheHeldProfile).toBeGreaterThan(0);
+          const nothingOfTheUserBefore = async () => {
+            await expect(page.getByRole('dialog')).toHaveCount(0);
+            await expect(row.done(page)).toHaveCount(0);
+            await expect(page.getByText(row.refused.reason)).toHaveCount(0);
+            await expect(page.getByText('Travel.pdf')).toHaveCount(0);
+          };
+          await nothingOfTheUserBefore();
           const answered = page.waitForResponse(row.api);
 
           // The server has carried it out for the user who asked, not for the one signed in now.
           server.apply = undefined;
-          // What is shown before the profile is read, and what is told after it.
-          const profile = heldBack();
-          server.heldProfile = profile;
           server.held.letGo();
           await answered;
           await everythingHasGone(page, /\/users\/me$/);
-          await expect(row.done(page)).toHaveCount(0);
-          profile.letGo();
+          await nothingOfTheUserBefore();
+          await untilUsed(page, '/api/v1/users/me', profile.letGo);
           await everythingHasGone(page);
 
-          await expect(row.done(page)).toHaveCount(0);
-          await expect(row.refused(page)).toHaveCount(0);
+          await expect(ofTheMenu(page, taught ? 'Lessons' : 'Today')).toBeVisible();
+          await expect(ofTheMenu(page, taught ? 'Today' : 'Lessons')).toHaveCount(0);
+          await nothingOfTheUserBefore();
         });
       }
     }
@@ -833,6 +930,9 @@ for (const { name, row } of rows) {
             }
           });
           await expectPressed(page, row);
+          if (wait === 'the token') {
+            await untilItWaitsForTheToken(server);
+          }
           await withTheToken(page);
           const heard = await countTheMessages(page);
 

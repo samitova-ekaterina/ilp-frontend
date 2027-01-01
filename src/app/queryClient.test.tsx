@@ -19,9 +19,14 @@ import {
 } from '../shared/services/me';
 import { ActionTakenBack } from '../shared/services/actions';
 import { owned } from '../shared/services/owner';
+import { RefusedHere } from '../shared/services/refusals';
 import { request } from '../shared/services/request';
 import { aNewUserHasSignedIn } from '../shared/services/session';
-import { letTheOpenFormsTell, useShownRefusal } from '../shared/services/shownRefusal';
+import {
+  forgetThePauses,
+  letTheOpenFormsTell,
+  useShownRefusal,
+} from '../shared/services/shownRefusal';
 import { rememberTheAddresses } from '../shared/services/openAddress';
 import { useToasts } from '../shared/services/toasts';
 import { anAnswerHeldBack } from '../shared/testing/heldAnswer';
@@ -411,6 +416,26 @@ it.each([
   },
 );
 
+it.each([
+  ['the form that shows it', true, []],
+  ['a message, when no form shows it', false, ['errors.unexpected']],
+])('leaves what was found here before the sending to %s', async (_, refusalShownByForm, told) => {
+  const refused = new RefusedHere('material.file-changed');
+  const action = new MutationObserver(queryClient, {
+    mutationFn: () => Promise.reject(refused),
+    meta: { refusalShownByForm },
+  });
+
+  await untilItFails(action.mutate());
+
+  expect(messages()).toEqual(told);
+  expect(errorLog).toHaveBeenCalledWith(
+    '[ILP] An action was refused before it was sent',
+    refused,
+    {},
+  );
+});
+
 it('still tells the end of the session when an action of a form gets it', async () => {
   queryClient.setQueryData(ME_KEY, teacher);
   theServerAnswers(401, 'auth.unauthenticated');
@@ -715,6 +740,78 @@ describe('a refusal of a form', () => {
     await answered(held);
 
     expect(said()).toEqual([]);
+  });
+
+  const outOfWork = () => new HttpResponse(null, { status: 503, headers: { 'Retry-After': '90' } });
+  const noAccess = () =>
+    HttpResponse.json(problem(403, 'auth.forbidden'), {
+      status: 403,
+      headers: { 'Retry-After': '90' },
+    });
+
+  it.each([
+    ['a server out of work', outOfWork, 'Name: It did not work. Try again in 2 minutes.'],
+    ['no access', noAccess, 'Name: No access. Try again in 2 minutes.'],
+  ])('is told once also as a pause of %s, and with its time', async (_, answer, afterwards) => {
+    const held = theAnswerIsHeldBack(answer);
+    const form = await asked(held);
+    await answered(held);
+    // The form on the screen counts the pause itself.
+    expect(said()).toEqual([]);
+    form.unmount();
+    act(() => forgetThePauses());
+
+    const heldAgain = theAnswerIsHeldBack(answer);
+    const next = await asked(heldAgain);
+    next.unmount();
+    await answered(heldAgain);
+
+    expect(said()).toEqual([afterwards]);
+  });
+
+  it('is told as a pause to a user on the way from a form with no name, before the form has gone', async () => {
+    rememberTheAddresses('/profile/name', '/profile/name');
+    const held = theAnswerIsHeldBack(outOfWork);
+    const form = await asked(held, openTheForm('name', undefined, { nameOfTheForm: undefined }));
+    rememberTheAddresses('/today', '/today');
+
+    await answered(held);
+
+    expect(messages()).toEqual(['errors.server']);
+    form.unmount();
+    rememberTheAddresses(null, null);
+  });
+
+  it('as a pause of a server out of work goes when the user stays: the form counts it itself', async () => {
+    rememberTheAddresses('/profile/name', '/profile/name');
+    const held = theAnswerIsHeldBack(outOfWork);
+    const form = await asked(held);
+    rememberTheAddresses('/today', '/today');
+    await answered(held);
+    expect(said()).toEqual(['Name: It did not work. Try again in 2 minutes.']);
+
+    rememberTheAddresses('/profile/name', '/profile/name');
+    letTheOpenFormsTell();
+
+    expect(said()).toEqual([]);
+    form.unmount();
+    rememberTheAddresses(null, null);
+  });
+  it('of a server that asks for no pause stays when the user stays: the form does not show it', async () => {
+    rememberTheAddresses('/profile/name', '/profile/name');
+    const held = theAnswerIsHeldBack(() =>
+      HttpResponse.json(problem(500, 'common.internal'), { status: 500 }),
+    );
+    const form = await asked(held);
+    rememberTheAddresses('/today', '/today');
+    await answered(held);
+
+    rememberTheAddresses('/profile/name', '/profile/name');
+    letTheOpenFormsTell();
+
+    expect(said()).toEqual([`Name: ${i18n.t('errors.server')}`]);
+    form.unmount();
+    rememberTheAddresses(null, null);
   });
 
   it('goes when the action is asked for once more', async () => {

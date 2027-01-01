@@ -8,9 +8,9 @@ import {
 } from '@tanstack/react-query';
 import { logError } from '../shared/services/logger';
 import {
+  isAPauseOfTheServer,
   isShownByTheForm,
   refusalOfALeftForm,
-  type ValuesOfTheTexts,
 } from '../shared/services/formRefusals';
 import { forgetTheUser, isTheEndOfTheSession } from '../shared/services/me';
 import { isActionTakenBack } from '../shared/services/actions';
@@ -20,7 +20,7 @@ import {
   isAskedOnAFormOpenedAgain,
   isLeft,
 } from '../shared/services/owner';
-import { refusalOf } from '../shared/services/refusals';
+import { isRefusedHere, refusalOf, type ValuesOfTheTexts } from '../shared/services/refusals';
 import {
   type ApiError,
   failureKey,
@@ -88,7 +88,7 @@ declare module '@tanstack/react-query' {
 function report(
   error: unknown,
   shownByThePage: boolean,
-  toldThere: (error: ApiError) => boolean,
+  toldThere: (error: unknown) => boolean,
   window: symbol | null = null,
   action?: string,
 ): void {
@@ -98,8 +98,16 @@ function report(
     return;
   }
   if (!isApiError(error)) {
-    logError('A request failed before its answer could be used', error);
-    useToasts.getState().show('errors.unexpected', undefined, window);
+    const refusedHere = isRefusedHere(error);
+    logError(
+      refusedHere
+        ? 'An action was refused before it was sent'
+        : 'A request failed before its answer could be used',
+      error,
+    );
+    if (!(refusedHere && toldThere(error))) {
+      useToasts.getState().show('errors.unexpected', undefined, window);
+    }
     return;
   }
   logError('A request failed', error, {
@@ -116,6 +124,11 @@ function report(
     return;
   }
   tell(error, shownByThePage, window, action);
+}
+
+// A form that is not left counts a pause itself, also one asked for by a server that is out of work.
+function isCountedByTheForm(error: unknown, context: MutationFunctionContext): boolean {
+  return isAPauseOfTheServer(error) && !isLeft(context);
 }
 
 // A refusal that comes after its form was left names the form: the user may be busy with another one by then.
@@ -148,7 +161,7 @@ function tellAboutALeftForm(
       text: () => refusalOfALeftForm(error, name, values),
       action: actionOf(context),
       shownByTheForm:
-        isShownByTheForm(error) && !mayBeOnAnotherScreen?.(error)
+        (isShownByTheForm(error) || isAPauseOfTheServer(error)) && !mayBeOnAnotherScreen?.(error)
           ? askedOnTheForm(context)
           : undefined,
     });
@@ -168,7 +181,8 @@ export const queryClient = new QueryClient({
         false,
         (refused) =>
           tellAboutALeftForm(refused, mutation.meta ?? {}, sent, context) ||
-          (mutation.meta?.refusalShownByForm === true && isShownByTheForm(refused)),
+          (mutation.meta?.refusalShownByForm === true &&
+            (isShownByTheForm(refused) || isCountedByTheForm(refused, context))),
         windowOf(context),
         actionOf(context),
       ),

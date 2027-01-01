@@ -4,6 +4,10 @@ export type ClientOptions = {
     baseUrl: `${string}://${string}` | (string & {});
 };
 
+export type CefrLevelResponse = {
+    name: string;
+};
+
 export type CountryResponse = {
     code: string;
     /**
@@ -155,6 +159,47 @@ export type LinkGroupResponse = {
      */
     id: string;
     name: string;
+};
+
+export type MaterialResponse = {
+    /**
+     * Whom the material is for, students or self.
+     */
+    audience: string;
+    id: string;
+    level: string;
+    name: string;
+    pageCount: number;
+    sizeBytes: number;
+    /**
+     * One of the words processing, parsed, text_not_extracted and not_parsed.
+     */
+    status: string;
+    studyLanguage: string;
+    uploadedAt: string;
+};
+
+export type MaterialUploadRequest = {
+    /**
+     * Whom the material is for, students or self, and self when the field is not sent.
+     */
+    audience?: string;
+    /**
+     * A PDF within the limits of an upload, and its name becomes the name of the material.
+     */
+    file: Blob | File;
+    /**
+     * The name of a level from the list of levels.
+     */
+    level: string;
+    /**
+     * Must be true, the user confirms the right to upload the file.
+     */
+    rightsConfirmed: string;
+    /**
+     * The code of a language from the list of languages of materials.
+     */
+    studyLanguage: string;
 };
 
 export type MeResponse = {
@@ -369,6 +414,44 @@ export type StatisticsConsentRequest = {
     given: boolean;
 };
 
+export type UploadLimitsResponse = {
+    maxFileSizeBytes: number;
+    maxPageCount: number;
+};
+
+export type CefrLevelsData = {
+    body?: never;
+    path?: never;
+    query?: never;
+    url: '/api/v1/cefr-levels';
+};
+
+export type CefrLevelsErrors = {
+    /**
+     * auth.unauthenticated: Sign in to continue.
+     */
+    401: Problem;
+    /**
+     * auth.forbidden: This action is not allowed for the account.
+     */
+    403: Problem;
+    /**
+     * Any error, with the same body for every status.
+     */
+    default: Problem;
+};
+
+export type CefrLevelsError = CefrLevelsErrors[keyof CefrLevelsErrors];
+
+export type CefrLevelsResponses = {
+    /**
+     * The list of levels, from the lowest to the highest.
+     */
+    200: Array<CefrLevelResponse>;
+};
+
+export type CefrLevelsResponse = CefrLevelsResponses[keyof CefrLevelsResponses];
+
 export type FindAllCountriesData = {
     body?: never;
     path?: never;
@@ -544,6 +627,10 @@ export type CreateErrors = {
      */
     403: Problem;
     /**
+     * The client does not take JSON. common.bad-request: The request cannot be processed as it was sent.
+     */
+    406: Problem;
+    /**
      * Any error, with the same body for every status.
      */
     default: Problem;
@@ -685,6 +772,10 @@ export type RenewInvitationErrors = {
      * common.not-found: The requested address does not exist.
      */
     404: Problem;
+    /**
+     * The client does not take JSON. common.bad-request: The request cannot be processed as it was sent.
+     */
+    406: Problem;
     /**
      * Any error, with the same body for every status.
      */
@@ -877,6 +968,10 @@ export type PreviewErrors = {
      */
     403: Problem;
     /**
+     * The client does not take JSON. common.bad-request: The request cannot be processed as it was sent.
+     */
+    406: Problem;
+    /**
      * invitation.expired: The time of the invitation has passed. invitation.revoked: The teacher has revoked the invitation. invitation.own-group: The teacher of the group cannot join it.
      */
     409: Problem;
@@ -959,6 +1054,61 @@ export type OwnLinksResponses = {
 
 export type OwnLinksResponse = OwnLinksResponses[keyof OwnLinksResponses];
 
+export type UploadData = {
+    body: MaterialUploadRequest;
+    headers: {
+        /**
+         * The anti-forgery token, the value of the XSRF-TOKEN cookie that the server has given.
+         */
+        'X-XSRF-TOKEN': string;
+    };
+    path?: never;
+    query?: never;
+    url: '/api/v1/materials';
+};
+
+export type UploadErrors = {
+    /**
+     * common.bad-request: The request cannot be processed as it was sent. material.password-protected: The file opens only with a password or a certificate. material.extraction-not-allowed: The owner of the file does not allow taking its text. material.too-many-pages: The file has more pages than allowed. material.no-text-layer: The file has no text that can be read.
+     */
+    400: Problem;
+    /**
+     * auth.unauthenticated: Sign in to continue.
+     */
+    401: Problem;
+    /**
+     * auth.forbidden: This action is not allowed for the account. auth.csrf: The request has no valid anti-forgery token.
+     */
+    403: Problem;
+    /**
+     * The client does not take JSON. common.bad-request: The request cannot be processed as it was sent.
+     */
+    406: Problem;
+    /**
+     * material.file-too-large: The file, or the form it is sent in, is larger than allowed.
+     */
+    413: Problem;
+    /**
+     * common.unsupported-media-type: The type of the sent data is not supported. material.unreadable-file: The file is not a PDF, is damaged or is too complex to read.
+     */
+    415: Problem;
+    /**
+     * Any error, with the same body for every status.
+     */
+    default: Problem;
+};
+
+export type UploadError = UploadErrors[keyof UploadErrors];
+
+export type UploadResponses = {
+    /**
+     * The material is saved and waits for parsing.
+     */
+    201: MaterialResponse;
+};
+
+export type UploadResponse = UploadResponses[keyof UploadResponses];
+
 export type JoinData = {
     body: MembershipRequest;
     headers: {
@@ -985,6 +1135,10 @@ export type JoinErrors = {
      * auth.forbidden: This action is not allowed for the account. auth.csrf: The request has no valid anti-forgery token.
      */
     403: Problem;
+    /**
+     * The client does not take JSON. common.bad-request: The request cannot be processed as it was sent.
+     */
+    406: Problem;
     /**
      * invitation.expired: The time of the invitation has passed. invitation.revoked: The teacher has revoked the invitation. invitation.own-group: The teacher of the group cannot join it.
      */
@@ -1208,6 +1362,72 @@ export type SignOutResponses = {
 };
 
 export type SignOutResponse = SignOutResponses[keyof SignOutResponses];
+
+export type StudyLanguagesData = {
+    body?: never;
+    path?: never;
+    query?: never;
+    url: '/api/v1/study-languages';
+};
+
+export type StudyLanguagesErrors = {
+    /**
+     * auth.unauthenticated: Sign in to continue.
+     */
+    401: Problem;
+    /**
+     * auth.forbidden: This action is not allowed for the account.
+     */
+    403: Problem;
+    /**
+     * Any error, with the same body for every status.
+     */
+    default: Problem;
+};
+
+export type StudyLanguagesError = StudyLanguagesErrors[keyof StudyLanguagesErrors];
+
+export type StudyLanguagesResponses = {
+    /**
+     * The list of languages, sorted by name.
+     */
+    200: Array<LanguageResponse>;
+};
+
+export type StudyLanguagesResponse = StudyLanguagesResponses[keyof StudyLanguagesResponses];
+
+export type UploadLimitsData = {
+    body?: never;
+    path?: never;
+    query?: never;
+    url: '/api/v1/upload-limits';
+};
+
+export type UploadLimitsErrors = {
+    /**
+     * auth.unauthenticated: Sign in to continue.
+     */
+    401: Problem;
+    /**
+     * auth.forbidden: This action is not allowed for the account.
+     */
+    403: Problem;
+    /**
+     * Any error, with the same body for every status.
+     */
+    default: Problem;
+};
+
+export type UploadLimitsError = UploadLimitsErrors[keyof UploadLimitsErrors];
+
+export type UploadLimitsResponses = {
+    /**
+     * The size of a file and the number of its pages.
+     */
+    200: UploadLimitsResponse;
+};
+
+export type UploadLimitsResponse2 = UploadLimitsResponses[keyof UploadLimitsResponses];
 
 export type RegisterData = {
     body: RegistrationRequest;

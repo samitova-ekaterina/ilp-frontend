@@ -16,6 +16,12 @@ it('tells a teacher that there are no lessons yet', async () => {
 
   expect(await screen.findByRole('heading', { level: 1, name: 'Lessons' })).toBeVisible();
   expect(screen.getByText('No lessons yet')).toBeVisible();
+  expect(screen.getByRole('link', { name: 'Upload material' })).toHaveAttribute(
+    'href',
+    '/library/upload',
+  );
+  // The place of the main button is of the invitation of a student.
+  expect(screen.getByRole('link', { name: 'Upload material' }).className).toContain('accent');
 });
 
 it('gives a user with both roles the icons of the roles, Teaching pressed', async () => {
