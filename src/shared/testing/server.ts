@@ -6,8 +6,11 @@ import type {
   CountryResponse,
   FindAllResponse,
   LanguageResponse,
+  MaterialLevelCountResponse,
   MaterialResponse,
+  MaterialSummaryResponse,
   MeResponse,
+  PagedModelMaterialSummaryResponse,
   PolicyVersionResponse,
   Problem,
   UploadLimitsResponse,
@@ -22,6 +25,7 @@ export const CEFR_LEVELS_PATH = '/api/v1/cefr-levels';
 export const STUDY_LANGUAGES_PATH = '/api/v1/study-languages';
 export const UPLOAD_LIMITS_PATH = '/api/v1/upload-limits';
 export const MATERIALS_PATH = '/api/v1/materials';
+export const LEVEL_COUNTS_PATH = '/api/v1/material-level-counts';
 
 export const languages: FindAllResponse = [
   { code: 'en', name: 'English' },
@@ -57,6 +61,42 @@ export const material: MaterialResponse = {
   sizeBytes: 1000,
   uploadedAt: '2026-12-30T10:00:00Z',
 };
+
+// A material of the library that is parsed and has nothing to check, unless the test says otherwise.
+export function inTheLibrary(
+  name: string,
+  other: Partial<MaterialSummaryResponse> = {},
+): MaterialSummaryResponse {
+  return {
+    id: `id-of-${name}`,
+    name,
+    level: 'A2',
+    status: 'parsed',
+    state: null,
+    outcome: null,
+    exerciseCount: 3,
+    pendingFlagCount: 0,
+    approvedExerciseCount: 0,
+    canDelete: true,
+    ...other,
+  };
+}
+
+export function pageOfMaterials(
+  content: MaterialSummaryResponse[],
+  number = 0,
+  totalPages = 1,
+): PagedModelMaterialSummaryResponse {
+  return { content, page: { number, size: 20, totalElements: content.length, totalPages } };
+}
+
+export function countedByLevel(materials: MaterialSummaryResponse[]): MaterialLevelCountResponse[] {
+  const levels = [...new Set(materials.map(({ level }) => level))];
+  return levels.map((level) => ({
+    level,
+    count: materials.filter((material) => material.level === level).length,
+  }));
+}
 
 export const policy: PolicyVersionResponse = {
   versionNumber: '1.1',
@@ -155,5 +195,8 @@ export const server = setupServer(
   http.get(CEFR_LEVELS_PATH, () => HttpResponse.json(cefrLevels)),
   http.get(STUDY_LANGUAGES_PATH, () => HttpResponse.json(studyLanguages)),
   http.get(UPLOAD_LIMITS_PATH, () => HttpResponse.json(uploadLimits)),
+  // An empty library: a test of the library prepares its own materials.
+  http.get(MATERIALS_PATH, () => HttpResponse.json(pageOfMaterials([]))),
+  http.get(LEVEL_COUNTS_PATH, () => HttpResponse.json([])),
   http.post(MATERIALS_PATH, () => HttpResponse.json(material, { status: 201 })),
 );

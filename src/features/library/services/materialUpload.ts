@@ -26,6 +26,17 @@ import { UPLOAD_LIMITS_KEY, valuesOfTheLimits } from './uploadLimits';
 // Every list of the materials of the user starts with this key.
 export const MATERIALS_KEY = ['materials'];
 
+// The materials have changed. A reading on its way, as of the next page the user has asked for, is not broken off:
+// it may have been answered before the change, so all is read once more after it.
+export async function readTheMaterialsAgain(client: QueryClient): Promise<void> {
+  const all = { queryKey: MATERIALS_KEY };
+  const isOnItsWay = client.isFetching(all) > 0;
+  await client.invalidateQueries(all, { cancelRefetch: false });
+  if (isOnItsWay) {
+    await client.invalidateQueries(all, { cancelRefetch: false });
+  }
+}
+
 export type Upload = {
   file: File;
   level: string;
@@ -179,7 +190,7 @@ export function useUploadMaterial() {
           unconfirmed = new OutcomeUnknown(error);
         }
         // The material is saved, or may be: what is read after it neither holds the result back nor changes it.
-        void client.invalidateQueries({ queryKey: MATERIALS_KEY });
+        void readTheMaterialsAgain(client);
         // The first material for oneself opens a learning link of its own, and Today asks which links there are.
         if (upload.role !== 'teacher') {
           void takeTheChangeOfTheLinks(client);

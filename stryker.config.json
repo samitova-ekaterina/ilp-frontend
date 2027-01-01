@@ -48,7 +48,11 @@
     "src/features/library/services/fileCheck.ts",
     "src/features/library/services/chosenFile.ts",
     "src/features/library/services/materialUpload.ts",
-    "src/shared/services/lastPress.ts"
+    "src/shared/services/lastPress.ts",
+    "src/features/library/services/audience.ts",
+    "src/features/library/services/materials.ts",
+    "src/features/library/services/materialLevelCounts.ts",
+    "src/features/library/services/materialView.ts"
   ],
   "coverageAnalysis": "perTest",
   "timeoutMS": 180000,
