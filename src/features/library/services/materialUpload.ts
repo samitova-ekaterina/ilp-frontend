@@ -169,7 +169,11 @@ export function useUploadMaterial() {
             },
           );
         } catch (error) {
-          if (!sent || !mayBeSaved(error)) {
+          // Refused before it has gone, as the token or the answer "who am I": that says nothing of the file.
+          if (!sent) {
+            throw error;
+          }
+          if (!mayBeSaved(error)) {
             throw inTheWordsOfTheUpload(error, upload.file, client);
           }
           unconfirmed = new OutcomeUnknown(error);

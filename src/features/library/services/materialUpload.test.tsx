@@ -356,6 +356,32 @@ it.each([
   expect(failure).toMatchObject({ status: NETWORK_FAILURE, problem: null });
 });
 
+it.each([
+  ['the first token', [], 403, 'auth.forbidden'],
+  ['a new token', ['XSRF-TOKEN=out-of-date; Path=/'], 403, 'auth.forbidden'],
+  ['the first token', [], 413, 'common.too-large'],
+  ['a new token', ['XSRF-TOKEN=out-of-date; Path=/'], 413, 'common.too-large'],
+])(
+  'does not call a refusal of %s one of the file or of the role: %j %i',
+  async (_, cookies, status, code) => {
+    silenceTheErrorLog();
+    cookies.forEach((cookie) => {
+      document.cookie = cookie;
+    });
+    server.use(
+      http.get(LANGUAGES_PATH, () => HttpResponse.json(problem(status, code), { status })),
+      http.post(MATERIALS_PATH, () =>
+        HttpResponse.json(problem(403, 'auth.csrf'), { status: 403 }),
+      ),
+    );
+    const { result } = renderTheUpload();
+
+    const failure = await act(() => result.current.mutateAsync(upload).catch((error) => error));
+
+    expect(failure).toMatchObject({ status, problem: { code } });
+  },
+);
+
 it('is not sent again when it is taken back while a new token is asked for', async () => {
   document.cookie = 'XSRF-TOKEN=out-of-date; Path=/';
   const token = anAnswerHeldBack();
@@ -403,6 +429,44 @@ it('does not call the outcome unknown when nothing was sent: the check of the us
   expect(failure).toBeInstanceOf(SyntaxError);
   expect(sent).toBe(0);
 });
+
+it.each([
+  ['before the first sending', 'XSRF-TOKEN=a-token; Path=/', 0],
+  ['before the second sending', 'XSRF-TOKEN=out-of-date; Path=/', 1],
+])(
+  'does not call a refusal to say who is signed in one of the role: %s',
+  async (_, cookie, posts) => {
+    silenceTheErrorLog();
+    vi.spyOn(otherTabs, 'canHearTheOtherTabs').mockReturnValue(false);
+    document.cookie = cookie;
+    let sent = 0;
+    let asked = 0;
+    server.use(
+      http.get(ME_PATH, () => {
+        asked += 1;
+        return asked > posts
+          ? HttpResponse.json(problem(403, 'auth.forbidden'), { status: 403 })
+          : HttpResponse.json(teacher);
+      }),
+      http.get(LANGUAGES_PATH, () => {
+        document.cookie = 'XSRF-TOKEN=in-time; Path=/';
+        return HttpResponse.json([]);
+      }),
+      http.post(MATERIALS_PATH, () => {
+        sent += 1;
+        return HttpResponse.json(problem(403, 'auth.csrf'), { status: 403 });
+      }),
+    );
+    const requests = newRequests();
+    requests.setQueryData(ME_KEY, teacher);
+    const { result } = renderTheUpload(requests);
+
+    const failure = await act(() => result.current.mutateAsync(upload).catch((error) => error));
+
+    expect(failure).toMatchObject({ status: 403, problem: { code: 'auth.forbidden' } });
+    expect(sent).toBe(posts);
+  },
+);
 
 it('sends nothing for a user who has left while the file was looked at', async () => {
   document.cookie = 'XSRF-TOKEN=a-token; Path=/';
