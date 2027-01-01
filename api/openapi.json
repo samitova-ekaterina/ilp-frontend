@@ -56,6 +56,152 @@
         "required" : [ "currentPassword", "email" ],
         "type" : "object"
       },
+      "FlaggedPlace" : {
+        "properties" : {
+          "actions" : {
+            "description" : "What the author can do here now, from the words confirm, correct and exclude.",
+            "items" : {
+              "type" : "string"
+            },
+            "type" : "array"
+          },
+          "checked" : {
+            "description" : "True for a place its author confirmed or corrected.",
+            "type" : "boolean"
+          },
+          "content" : {
+            "anyOf" : [ {
+              "$ref" : "#/components/schemas/FlaggedPlaceContent"
+            }, {
+              "type" : "null"
+            } ],
+            "description" : "Null unless the flag is on the whole exercise and its reason is type_not_recognized."
+          },
+          "exercise" : {
+            "$ref" : "#/components/schemas/FlaggedPlaceExercise"
+          },
+          "id" : {
+            "description" : "The short value that stands for the flag in addresses.",
+            "type" : "string"
+          },
+          "originalValue" : {
+            "description" : "What parsing could not use here or what a correction replaced, or null when neither is kept.",
+            "type" : [ "string", "null" ]
+          },
+          "page" : {
+            "description" : "The page of the task, or of the exercise when the flag is on the whole exercise.",
+            "format" : "int32",
+            "type" : "integer"
+          },
+          "placeInTask" : {
+            "description" : "The id of a part of the task body, or null when the flag is on no single part.",
+            "type" : [ "string", "null" ]
+          },
+          "reason" : {
+            "description" : "The permanent name of the reason, such as key_not_matched.",
+            "type" : "string"
+          },
+          "task" : {
+            "anyOf" : [ {
+              "$ref" : "#/components/schemas/FlaggedPlaceTask"
+            }, {
+              "type" : "null"
+            } ],
+            "description" : "Null when the flag is on the whole exercise."
+          }
+        },
+        "required" : [ "actions", "checked", "content", "exercise", "id", "originalValue", "page", "placeInTask", "reason", "task" ],
+        "type" : "object"
+      },
+      "FlaggedPlaceContent" : {
+        "properties" : {
+          "sharedBody" : {
+            "additionalProperties" : { },
+            "description" : "What all tasks share, such as a word bank, or null when they share nothing.",
+            "type" : [ "object", "null" ]
+          },
+          "tasks" : {
+            "items" : {
+              "$ref" : "#/components/schemas/FlaggedPlaceTask"
+            },
+            "type" : "array"
+          }
+        },
+        "required" : [ "sharedBody", "tasks" ],
+        "type" : "object"
+      },
+      "FlaggedPlaceExercise" : {
+        "properties" : {
+          "hasType" : {
+            "description" : "False for an exercise without a type.",
+            "type" : "boolean"
+          },
+          "id" : {
+            "description" : "The short value that stands for the exercise in addresses.",
+            "type" : "string"
+          },
+          "instruction" : {
+            "description" : "Null when the document gives no instruction.",
+            "type" : [ "string", "null" ]
+          },
+          "number" : {
+            "description" : "The number of the exercise in the document, or null when it has none.",
+            "type" : [ "string", "null" ]
+          },
+          "status" : {
+            "description" : "One of the words draft and approved.",
+            "type" : "string"
+          },
+          "title" : {
+            "description" : "Null for an exercise without a title.",
+            "type" : [ "string", "null" ]
+          }
+        },
+        "required" : [ "hasType", "id", "instruction", "number", "status", "title" ],
+        "type" : "object"
+      },
+      "FlaggedPlaceTask" : {
+        "properties" : {
+          "body" : {
+            "additionalProperties" : { },
+            "description" : "The task body as it is saved, with an empty key in a part whose answer is not found.",
+            "type" : "object"
+          },
+          "number" : {
+            "description" : "The number of the task in its exercise, from 1.",
+            "format" : "int32",
+            "type" : "integer"
+          },
+          "text" : {
+            "type" : "string"
+          }
+        },
+        "required" : [ "body", "number", "text" ],
+        "type" : "object"
+      },
+      "FlaggedPlacesResponse" : {
+        "properties" : {
+          "pendingFlagCount" : {
+            "description" : "The pending flags of the last completed parsing run, except those of exercises that are excluded or have no type.",
+            "format" : "int64",
+            "type" : "integer"
+          },
+          "places" : {
+            "description" : "The places in the order of the document, checked ones too, so there may be more than pendingFlagCount.",
+            "items" : {
+              "$ref" : "#/components/schemas/FlaggedPlace"
+            },
+            "type" : "array"
+          },
+          "readyExerciseCount" : {
+            "description" : "The drafts of the last completed parsing run that have a type and no pending flag and are not excluded.",
+            "format" : "int64",
+            "type" : "integer"
+          }
+        },
+        "required" : [ "pendingFlagCount", "places", "readyExerciseCount" ],
+        "type" : "object"
+      },
       "GroupCreationRequest" : {
         "properties" : {
           "displayName" : {
@@ -240,6 +386,63 @@
         "required" : [ "id", "name" ],
         "type" : "object"
       },
+      "MaterialExerciseResponse" : {
+        "properties" : {
+          "excluded" : {
+            "type" : "boolean"
+          },
+          "id" : {
+            "description" : "The short value that stands for the exercise in addresses.",
+            "type" : "string"
+          },
+          "instruction" : {
+            "description" : "Null when the document gives no instruction.",
+            "type" : [ "string", "null" ]
+          },
+          "number" : {
+            "description" : "The number of the exercise in the document, or null when it has none.",
+            "type" : [ "string", "null" ]
+          },
+          "page" : {
+            "description" : "The page of the document where the exercise begins.",
+            "format" : "int32",
+            "type" : "integer"
+          },
+          "pendingFlagCount" : {
+            "description" : "The pending flags on the exercise and its tasks, or zero when it is excluded or has no type.",
+            "format" : "int64",
+            "type" : "integer"
+          },
+          "status" : {
+            "description" : "One of the words draft and approved.",
+            "type" : "string"
+          },
+          "title" : {
+            "description" : "Null for an exercise without a title.",
+            "type" : [ "string", "null" ]
+          },
+          "type" : {
+            "description" : "The code of the type, such as gap_bank, or null for an exercise without a type.",
+            "type" : [ "string", "null" ]
+          }
+        },
+        "required" : [ "excluded", "id", "instruction", "number", "page", "pendingFlagCount", "status", "title", "type" ],
+        "type" : "object"
+      },
+      "MaterialLevelCountResponse" : {
+        "properties" : {
+          "count" : {
+            "format" : "int64",
+            "type" : "integer"
+          },
+          "level" : {
+            "description" : "Null for the materials without a level.",
+            "type" : [ "string", "null" ]
+          }
+        },
+        "required" : [ "count", "level" ],
+        "type" : "object"
+      },
       "MaterialResponse" : {
         "properties" : {
           "audience" : {
@@ -250,10 +453,15 @@
             "type" : "string"
           },
           "level" : {
-            "type" : "string"
+            "description" : "Null for a material without a level.",
+            "type" : [ "string", "null" ]
           },
           "name" : {
             "type" : "string"
+          },
+          "outcome" : {
+            "description" : "Null unless the status is not_parsed and the last parsing run ended timed_out or failed, then that word.",
+            "type" : [ "string", "null" ]
           },
           "pageCount" : {
             "format" : "int32",
@@ -262,6 +470,10 @@
           "sizeBytes" : {
             "format" : "int32",
             "type" : "integer"
+          },
+          "state" : {
+            "description" : "While the status is processing, one of the words queued and parsing, otherwise null.",
+            "type" : [ "string", "null" ]
           },
           "status" : {
             "description" : "One of the words processing, parsed, text_not_extracted and not_parsed.",
@@ -275,7 +487,55 @@
             "type" : "string"
           }
         },
-        "required" : [ "audience", "id", "level", "name", "pageCount", "sizeBytes", "status", "studyLanguage", "uploadedAt" ],
+        "required" : [ "audience", "id", "level", "name", "outcome", "pageCount", "sizeBytes", "state", "status", "studyLanguage", "uploadedAt" ],
+        "type" : "object"
+      },
+      "MaterialSummaryResponse" : {
+        "properties" : {
+          "approvedExerciseCount" : {
+            "description" : "The exercises of the last completed parsing run that are approved and not excluded.",
+            "format" : "int64",
+            "type" : "integer"
+          },
+          "canDelete" : {
+            "description" : "False while the material is processed or has an approved exercise, excluded ones too.",
+            "type" : "boolean"
+          },
+          "exerciseCount" : {
+            "description" : "The exercises of the last completed parsing run, the excluded ones too.",
+            "format" : "int64",
+            "type" : "integer"
+          },
+          "id" : {
+            "description" : "The short value that stands for the material in addresses.",
+            "type" : "string"
+          },
+          "level" : {
+            "description" : "Null for a material without a level.",
+            "type" : [ "string", "null" ]
+          },
+          "name" : {
+            "type" : "string"
+          },
+          "outcome" : {
+            "description" : "Null unless the status is not_parsed and the last parsing run ended timed_out or failed, then that word.",
+            "type" : [ "string", "null" ]
+          },
+          "pendingFlagCount" : {
+            "description" : "The pending flags of the last completed parsing run, except those of exercises that are excluded or have no type.",
+            "format" : "int64",
+            "type" : "integer"
+          },
+          "state" : {
+            "description" : "While the status is processing, one of the words queued and parsing, otherwise null.",
+            "type" : [ "string", "null" ]
+          },
+          "status" : {
+            "description" : "One of the words processing, parsed, text_not_extracted and not_parsed.",
+            "type" : "string"
+          }
+        },
+        "required" : [ "approvedExerciseCount", "canDelete", "exerciseCount", "id", "level", "name", "outcome", "pendingFlagCount", "state", "status" ],
         "type" : "object"
       },
       "MaterialUploadRequest" : {
@@ -398,6 +658,137 @@
           }
         },
         "required" : [ "groupId", "groupName", "learningLinkId", "teacherName" ],
+        "type" : "object"
+      },
+      "PageMetadata" : {
+        "properties" : {
+          "number" : {
+            "format" : "int64",
+            "type" : "integer"
+          },
+          "size" : {
+            "format" : "int64",
+            "type" : "integer"
+          },
+          "totalElements" : {
+            "format" : "int64",
+            "type" : "integer"
+          },
+          "totalPages" : {
+            "format" : "int64",
+            "type" : "integer"
+          }
+        },
+        "required" : [ "number", "size", "totalElements", "totalPages" ],
+        "type" : "object"
+      },
+      "PagedModelMaterialSummaryResponse" : {
+        "properties" : {
+          "content" : {
+            "items" : {
+              "$ref" : "#/components/schemas/MaterialSummaryResponse"
+            },
+            "type" : "array"
+          },
+          "page" : {
+            "$ref" : "#/components/schemas/PageMetadata"
+          }
+        },
+        "required" : [ "content", "page" ],
+        "type" : "object"
+      },
+      "ParsingReportReason" : {
+        "properties" : {
+          "pendingFlagCount" : {
+            "format" : "int64",
+            "type" : "integer"
+          },
+          "reason" : {
+            "description" : "The permanent name of the reason, such as key_not_matched.",
+            "type" : "string"
+          }
+        },
+        "required" : [ "pendingFlagCount", "reason" ],
+        "type" : "object"
+      },
+      "ParsingReportResponse" : {
+        "properties" : {
+          "approvedExerciseCount" : {
+            "description" : "The exercises of the last completed parsing run that are approved and not excluded.",
+            "format" : "int64",
+            "type" : "integer"
+          },
+          "canDelete" : {
+            "description" : "False while an exercise of the material is approved, excluded ones too.",
+            "type" : "boolean"
+          },
+          "exerciseCount" : {
+            "description" : "The exercises of the last completed parsing run, the excluded ones too.",
+            "format" : "int64",
+            "type" : "integer"
+          },
+          "id" : {
+            "type" : "string"
+          },
+          "name" : {
+            "type" : "string"
+          },
+          "pagesWithoutText" : {
+            "description" : "The numbers of the pages where parsing found no text.",
+            "items" : {
+              "format" : "int32",
+              "type" : "integer"
+            },
+            "type" : "array"
+          },
+          "pendingFlagCount" : {
+            "description" : "The pending flags of the last completed parsing run, except those of exercises that are excluded or have no type.",
+            "format" : "int64",
+            "type" : "integer"
+          },
+          "readyExerciseCount" : {
+            "description" : "The drafts of the last completed parsing run that have a type and no pending flag and are not excluded.",
+            "format" : "int64",
+            "type" : "integer"
+          },
+          "reasons" : {
+            "description" : "The reasons that have pending flags, whose numbers add up to pendingFlagCount.",
+            "items" : {
+              "$ref" : "#/components/schemas/ParsingReportReason"
+            },
+            "type" : "array"
+          },
+          "tasks" : {
+            "$ref" : "#/components/schemas/ParsingReportTasks",
+            "description" : "The tasks of the last completed parsing run, without those of excluded exercises."
+          }
+        },
+        "required" : [ "approvedExerciseCount", "canDelete", "exerciseCount", "id", "name", "pagesWithoutText", "pendingFlagCount", "readyExerciseCount", "reasons", "tasks" ],
+        "type" : "object"
+      },
+      "ParsingReportTasks" : {
+        "properties" : {
+          "flagged" : {
+            "description" : "The tasks of exercises with a type that have a pending flag on them or on the exercise.",
+            "format" : "int64",
+            "type" : "integer"
+          },
+          "notParsed" : {
+            "description" : "The tasks of exercises without a type.",
+            "format" : "int64",
+            "type" : "integer"
+          },
+          "recognized" : {
+            "description" : "The tasks of exercises with a type that have no pending flag on them or on the exercise.",
+            "format" : "int64",
+            "type" : "integer"
+          },
+          "total" : {
+            "format" : "int64",
+            "type" : "integer"
+          }
+        },
+        "required" : [ "flagged", "notParsed", "recognized", "total" ],
         "type" : "object"
       },
       "PasswordChangeRequest" : {
@@ -2331,7 +2722,265 @@
         "tags" : [ "Learning links" ]
       }
     },
+    "/api/v1/material-level-counts" : {
+      "get" : {
+        "description" : "Returns how many materials the signed-in user has at each level. The levels go from the lowest up, and the materials without a level come last. A level without materials is left out. Archived materials are not counted. The numbers agree with the list of materials.",
+        "operationId" : "ownMaterialsByLevel",
+        "parameters" : [ {
+          "description" : "Whom the materials are for, students or self, and without it the materials for both.",
+          "in" : "query",
+          "name" : "audience",
+          "schema" : {
+            "enum" : [ "students", "self" ],
+            "type" : "string"
+          }
+        } ],
+        "responses" : {
+          "200" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "items" : {
+                    "$ref" : "#/components/schemas/MaterialLevelCountResponse"
+                  },
+                  "type" : "array"
+                }
+              }
+            },
+            "description" : "The levels that have materials, each with their number.",
+            "headers" : {
+              "X-Request-Id" : {
+                "description" : "The number the server gave to this request.",
+                "required" : true,
+                "schema" : {
+                  "type" : "string"
+                }
+              }
+            }
+          },
+          "400" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "common.bad-request: The request cannot be processed as it was sent.",
+            "headers" : {
+              "X-Request-Id" : {
+                "description" : "The number the server gave to this request.",
+                "required" : true,
+                "schema" : {
+                  "type" : "string"
+                }
+              }
+            }
+          },
+          "401" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "auth.unauthenticated: Sign in to continue.",
+            "headers" : {
+              "X-Request-Id" : {
+                "description" : "The number the server gave to this request.",
+                "required" : true,
+                "schema" : {
+                  "type" : "string"
+                }
+              }
+            }
+          },
+          "403" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "auth.forbidden: This action is not allowed for the account.",
+            "headers" : {
+              "X-Request-Id" : {
+                "description" : "The number the server gave to this request.",
+                "required" : true,
+                "schema" : {
+                  "type" : "string"
+                }
+              }
+            }
+          },
+          "default" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "Any error, with the same body for every status.",
+            "headers" : {
+              "X-Request-Id" : {
+                "description" : "The number the server gave to this request.",
+                "required" : true,
+                "schema" : {
+                  "type" : "string"
+                }
+              }
+            }
+          }
+        },
+        "summary" : "Count the materials by level",
+        "tags" : [ "Materials" ]
+      }
+    },
     "/api/v1/materials" : {
+      "get" : {
+        "description" : "Returns the materials of the signed-in user page by page, by the level. Inside a level the material uploaded last comes first, and materials without a level come last. Archived materials are left out. A page after the last one is empty.",
+        "operationId" : "ownMaterials",
+        "parameters" : [ {
+          "description" : "The page number from 0, where a value outside 0 to 2147483647 or no whole number counts as 0.",
+          "in" : "query",
+          "name" : "page",
+          "schema" : {
+            "default" : 0,
+            "maximum" : 2147483647,
+            "minimum" : 0,
+            "type" : "integer"
+          }
+        }, {
+          "description" : "Materials per page from 1 to 100, where 101 to 2147483647 counts as 100 and any other value as 20.",
+          "in" : "query",
+          "name" : "size",
+          "schema" : {
+            "default" : 20,
+            "maximum" : 100,
+            "minimum" : 1,
+            "type" : "integer"
+          }
+        }, {
+          "description" : "The order by the level, from the lowest up or from the highest down.",
+          "in" : "query",
+          "name" : "sort",
+          "schema" : {
+            "default" : "level,asc",
+            "enum" : [ "level,asc", "level,desc" ],
+            "type" : "string"
+          }
+        }, {
+          "description" : "Whom the materials are for, students or self, and without it the materials for both.",
+          "in" : "query",
+          "name" : "audience",
+          "schema" : {
+            "enum" : [ "students", "self" ],
+            "type" : "string"
+          }
+        } ],
+        "responses" : {
+          "200" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/PagedModelMaterialSummaryResponse"
+                }
+              }
+            },
+            "description" : "A page of the materials and the number of all of them.",
+            "headers" : {
+              "X-Request-Id" : {
+                "description" : "The number the server gave to this request.",
+                "required" : true,
+                "schema" : {
+                  "type" : "string"
+                }
+              }
+            }
+          },
+          "400" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "common.bad-request: The request cannot be processed as it was sent.",
+            "headers" : {
+              "X-Request-Id" : {
+                "description" : "The number the server gave to this request.",
+                "required" : true,
+                "schema" : {
+                  "type" : "string"
+                }
+              }
+            }
+          },
+          "401" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "auth.unauthenticated: Sign in to continue.",
+            "headers" : {
+              "X-Request-Id" : {
+                "description" : "The number the server gave to this request.",
+                "required" : true,
+                "schema" : {
+                  "type" : "string"
+                }
+              }
+            }
+          },
+          "403" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "auth.forbidden: This action is not allowed for the account.",
+            "headers" : {
+              "X-Request-Id" : {
+                "description" : "The number the server gave to this request.",
+                "required" : true,
+                "schema" : {
+                  "type" : "string"
+                }
+              }
+            }
+          },
+          "default" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "Any error, with the same body for every status.",
+            "headers" : {
+              "X-Request-Id" : {
+                "description" : "The number the server gave to this request.",
+                "required" : true,
+                "schema" : {
+                  "type" : "string"
+                }
+              }
+            }
+          }
+        },
+        "summary" : "List the materials",
+        "tags" : [ "Materials" ]
+      },
       "post" : {
         "description" : "Saves a PDF as a material of the signed-in user. Its name is the name of the file without the path and the ending .pdf, cut to 100 characters. The answer comes before the material is parsed. Only teachers may upload for students, only learners for themselves. The first own material in a language opens an own course.",
         "operationId" : "upload",
@@ -2519,6 +3168,529 @@
         },
         "summary" : "Upload a material",
         "tags" : [ "Materials" ]
+      }
+    },
+    "/api/v1/materials/{id}" : {
+      "get" : {
+        "description" : "Returns a material of the signed-in user with the state of its parsing. While the material is processed, the answer tells after how many seconds to ask again. Only the user's own materials that are not archived are found.",
+        "operationId" : "ownMaterial",
+        "parameters" : [ {
+          "description" : "The short value that stands for the material in addresses.",
+          "in" : "path",
+          "name" : "id",
+          "required" : true,
+          "schema" : {
+            "type" : "string"
+          }
+        } ],
+        "responses" : {
+          "200" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/MaterialResponse"
+                }
+              }
+            },
+            "description" : "The material with the state of its parsing.",
+            "headers" : {
+              "Retry-After" : {
+                "description" : "The number of seconds to wait before the next reading, sent only while the material is processed.",
+                "schema" : {
+                  "type" : "integer"
+                },
+                "style" : "simple"
+              },
+              "X-Request-Id" : {
+                "description" : "The number the server gave to this request.",
+                "required" : true,
+                "schema" : {
+                  "type" : "string"
+                }
+              }
+            }
+          },
+          "401" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "auth.unauthenticated: Sign in to continue.",
+            "headers" : {
+              "X-Request-Id" : {
+                "description" : "The number the server gave to this request.",
+                "required" : true,
+                "schema" : {
+                  "type" : "string"
+                }
+              }
+            }
+          },
+          "403" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "auth.forbidden: This action is not allowed for the account.",
+            "headers" : {
+              "X-Request-Id" : {
+                "description" : "The number the server gave to this request.",
+                "required" : true,
+                "schema" : {
+                  "type" : "string"
+                }
+              }
+            }
+          },
+          "404" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "material.not-found: The user has no such material.",
+            "headers" : {
+              "X-Request-Id" : {
+                "description" : "The number the server gave to this request.",
+                "required" : true,
+                "schema" : {
+                  "type" : "string"
+                }
+              }
+            }
+          },
+          "default" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "Any error, with the same body for every status.",
+            "headers" : {
+              "X-Request-Id" : {
+                "description" : "The number the server gave to this request.",
+                "required" : true,
+                "schema" : {
+                  "type" : "string"
+                }
+              }
+            }
+          }
+        },
+        "summary" : "Show a material",
+        "tags" : [ "Materials" ]
+      }
+    },
+    "/api/v1/materials/{id}/exercises" : {
+      "get" : {
+        "description" : "Returns the exercises of a material of the signed-in user in the order of the document. Excluded exercises are in the list too. The list is empty when parsing found none.",
+        "operationId" : "ownExercises",
+        "parameters" : [ {
+          "description" : "The short value that stands for the material in addresses.",
+          "in" : "path",
+          "name" : "id",
+          "required" : true,
+          "schema" : {
+            "type" : "string"
+          }
+        } ],
+        "responses" : {
+          "200" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "items" : {
+                    "$ref" : "#/components/schemas/MaterialExerciseResponse"
+                  },
+                  "type" : "array"
+                }
+              }
+            },
+            "description" : "All exercises of the material, without pages.",
+            "headers" : {
+              "X-Request-Id" : {
+                "description" : "The number the server gave to this request.",
+                "required" : true,
+                "schema" : {
+                  "type" : "string"
+                }
+              }
+            }
+          },
+          "401" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "auth.unauthenticated: Sign in to continue.",
+            "headers" : {
+              "X-Request-Id" : {
+                "description" : "The number the server gave to this request.",
+                "required" : true,
+                "schema" : {
+                  "type" : "string"
+                }
+              }
+            }
+          },
+          "403" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "auth.forbidden: This action is not allowed for the account.",
+            "headers" : {
+              "X-Request-Id" : {
+                "description" : "The number the server gave to this request.",
+                "required" : true,
+                "schema" : {
+                  "type" : "string"
+                }
+              }
+            }
+          },
+          "404" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "material.not-found: The user has no such material.",
+            "headers" : {
+              "X-Request-Id" : {
+                "description" : "The number the server gave to this request.",
+                "required" : true,
+                "schema" : {
+                  "type" : "string"
+                }
+              }
+            }
+          },
+          "409" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "material.not-parsed: The material is not parsed, so there is nothing to check in it.",
+            "headers" : {
+              "X-Request-Id" : {
+                "description" : "The number the server gave to this request.",
+                "required" : true,
+                "schema" : {
+                  "type" : "string"
+                }
+              }
+            }
+          },
+          "default" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "Any error, with the same body for every status.",
+            "headers" : {
+              "X-Request-Id" : {
+                "description" : "The number the server gave to this request.",
+                "required" : true,
+                "schema" : {
+                  "type" : "string"
+                }
+              }
+            }
+          }
+        },
+        "summary" : "List the exercises of a material",
+        "tags" : [ "Parsing check" ]
+      }
+    },
+    "/api/v1/materials/{id}/flagged-places" : {
+      "get" : {
+        "description" : "Returns the flagged places of a material of the signed-in user in the order of the document. Checked places stay in the list, except those a user flagged and the author corrected. Places of excluded exercises are left out. A place of an exercise without a type is not counted in pendingFlagCount.",
+        "operationId" : "ownPlaces",
+        "parameters" : [ {
+          "description" : "The short value that stands for the material in addresses.",
+          "in" : "path",
+          "name" : "id",
+          "required" : true,
+          "schema" : {
+            "type" : "string"
+          }
+        } ],
+        "responses" : {
+          "200" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/FlaggedPlacesResponse"
+                }
+              }
+            },
+            "description" : "The flagged places of the material, without pages.",
+            "headers" : {
+              "X-Request-Id" : {
+                "description" : "The number the server gave to this request.",
+                "required" : true,
+                "schema" : {
+                  "type" : "string"
+                }
+              }
+            }
+          },
+          "401" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "auth.unauthenticated: Sign in to continue.",
+            "headers" : {
+              "X-Request-Id" : {
+                "description" : "The number the server gave to this request.",
+                "required" : true,
+                "schema" : {
+                  "type" : "string"
+                }
+              }
+            }
+          },
+          "403" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "auth.forbidden: This action is not allowed for the account.",
+            "headers" : {
+              "X-Request-Id" : {
+                "description" : "The number the server gave to this request.",
+                "required" : true,
+                "schema" : {
+                  "type" : "string"
+                }
+              }
+            }
+          },
+          "404" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "material.not-found: The user has no such material.",
+            "headers" : {
+              "X-Request-Id" : {
+                "description" : "The number the server gave to this request.",
+                "required" : true,
+                "schema" : {
+                  "type" : "string"
+                }
+              }
+            }
+          },
+          "409" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "material.not-parsed: The material is not parsed, so there is nothing to check in it.",
+            "headers" : {
+              "X-Request-Id" : {
+                "description" : "The number the server gave to this request.",
+                "required" : true,
+                "schema" : {
+                  "type" : "string"
+                }
+              }
+            }
+          },
+          "default" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "Any error, with the same body for every status.",
+            "headers" : {
+              "X-Request-Id" : {
+                "description" : "The number the server gave to this request.",
+                "required" : true,
+                "schema" : {
+                  "type" : "string"
+                }
+              }
+            }
+          }
+        },
+        "summary" : "List the flagged places",
+        "tags" : [ "Parsing check" ]
+      }
+    },
+    "/api/v1/materials/{id}/parsing-report" : {
+      "get" : {
+        "description" : "Returns what parsing found in a material of the signed-in user and what is left to check. A material without exercises has zeros. The report exists only for a parsed material. Only the user's own materials that are not archived are found.",
+        "operationId" : "ownReport",
+        "parameters" : [ {
+          "description" : "The short value that stands for the material in addresses.",
+          "in" : "path",
+          "name" : "id",
+          "required" : true,
+          "schema" : {
+            "type" : "string"
+          }
+        } ],
+        "responses" : {
+          "200" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ParsingReportResponse"
+                }
+              }
+            },
+            "description" : "The numbers of the report at this moment.",
+            "headers" : {
+              "X-Request-Id" : {
+                "description" : "The number the server gave to this request.",
+                "required" : true,
+                "schema" : {
+                  "type" : "string"
+                }
+              }
+            }
+          },
+          "401" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "auth.unauthenticated: Sign in to continue.",
+            "headers" : {
+              "X-Request-Id" : {
+                "description" : "The number the server gave to this request.",
+                "required" : true,
+                "schema" : {
+                  "type" : "string"
+                }
+              }
+            }
+          },
+          "403" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "auth.forbidden: This action is not allowed for the account.",
+            "headers" : {
+              "X-Request-Id" : {
+                "description" : "The number the server gave to this request.",
+                "required" : true,
+                "schema" : {
+                  "type" : "string"
+                }
+              }
+            }
+          },
+          "404" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "material.not-found: The user has no such material.",
+            "headers" : {
+              "X-Request-Id" : {
+                "description" : "The number the server gave to this request.",
+                "required" : true,
+                "schema" : {
+                  "type" : "string"
+                }
+              }
+            }
+          },
+          "409" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "material.not-parsed: The material is not parsed, so there is nothing to check in it.",
+            "headers" : {
+              "X-Request-Id" : {
+                "description" : "The number the server gave to this request.",
+                "required" : true,
+                "schema" : {
+                  "type" : "string"
+                }
+              }
+            }
+          },
+          "default" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "Any error, with the same body for every status.",
+            "headers" : {
+              "X-Request-Id" : {
+                "description" : "The number the server gave to this request.",
+                "required" : true,
+                "schema" : {
+                  "type" : "string"
+                }
+              }
+            }
+          }
+        },
+        "summary" : "Show the report of parsing",
+        "tags" : [ "Parsing check" ]
       }
     },
     "/api/v1/memberships" : {

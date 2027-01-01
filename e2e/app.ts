@@ -80,6 +80,8 @@ export const material: MaterialResponse = {
   level: 'A2',
   studyLanguage: 'en',
   status: 'processing',
+  state: 'queued',
+  outcome: null,
   pageCount: 2,
   sizeBytes: 1000,
   uploadedAt: '2026-12-30T10:00:00Z',
