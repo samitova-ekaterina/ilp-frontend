@@ -4,6 +4,8 @@ import styles from './Button.module.css';
 type ButtonProps = {
   variant: 'main' | 'secondary' | 'accent' | 'danger';
   disabled?: boolean;
+  // Cannot be pressed for a while and stays where it is, as Show more: unlike a disabled one it keeps the focus.
+  busy?: boolean;
   // The id of the words that add to the name, as the name of the chosen file or why it is refused.
   describedBy?: string;
   ref?: Ref<HTMLButtonElement>;
@@ -15,6 +17,7 @@ export function Button({
   variant,
   type = 'button',
   disabled = false,
+  busy = false,
   describedBy,
   ref,
   onClick,
@@ -25,9 +28,10 @@ export function Button({
       ref={ref}
       type={type}
       disabled={disabled}
+      aria-disabled={busy || undefined}
       aria-describedby={describedBy}
       className={`${styles.button} ${styles[variant]}`}
-      onClick={onClick}
+      onClick={busy ? undefined : onClick}
     >
       {children}
     </button>
