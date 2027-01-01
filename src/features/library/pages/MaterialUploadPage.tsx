@@ -3,8 +3,8 @@ import { BackLink } from '../../../shared/components/BackLink';
 import { ErrorMessage } from '../../../shared/components/ErrorMessage';
 import { LoadingPlaceholder } from '../../../shared/components/LoadingPlaceholder';
 import { PageHeading } from '../../../shared/components/PageHeading';
-import type { Role } from '../../../shared/models/role';
-import { currentRoleOf, HOME_OF_ROLE, useCurrentRole } from '../../../shared/services/currentRole';
+import { currentRoleOf, useCurrentRole } from '../../../shared/services/currentRole';
+import { LIBRARY_PATH } from '../../../shared/services/libraryPaths';
 import { useMe } from '../../../shared/services/me';
 import { failureKey } from '../../../shared/services/request';
 import { UploadForm } from '../components/UploadForm';
@@ -13,11 +13,10 @@ import { useStudyLanguages } from '../services/studyLanguages';
 import { useUploadLimits } from '../services/uploadLimits';
 import styles from './MaterialUploadPage.module.css';
 
-// Back leads to the home page of the current role: the library has no place in the menu yet.
-function BackToTheHomePage({ role }: { role: Role | null }) {
+function BackToTheLibrary() {
   return (
     <div className={styles.back}>
-      <BackLink to={role === null ? '/' : HOME_OF_ROLE[role]} />
+      <BackLink to={LIBRARY_PATH} />
     </div>
   );
 }
@@ -39,7 +38,7 @@ export default function MaterialUploadPage() {
   if (failed.length > 0) {
     return (
       <>
-        <BackToTheHomePage role={role} />
+        <BackToTheLibrary />
         <ErrorMessage
           title={t('common:errors.page.title')}
           reason={t(`common:${failureKey(failed[0].error)}`)}
@@ -53,7 +52,7 @@ export default function MaterialUploadPage() {
   }
   return (
     <>
-      <BackToTheHomePage role={role} />
+      <BackToTheLibrary />
       <PageHeading>{t('upload.title')}</PageHeading>
       {levels.data && studyLanguages.data ? (
         <UploadForm

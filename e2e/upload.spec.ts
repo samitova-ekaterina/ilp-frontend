@@ -170,17 +170,13 @@ for (const interfaceLanguage of ['en', 'ru'] as const) {
   });
 }
 
-test.describe('the upload of a learner', () => {
-  test.use({ user: learner });
+test('Back leads to the library', async ({ page }) => {
+  await openTheUpload(page);
 
-  test('Back leads to the home page of the learner', async ({ page }) => {
-    await openTheUpload(page);
+  await page.getByRole('link', { name: 'Back' }).click();
 
-    await page.getByRole('link', { name: 'Back' }).click();
-
-    await expect(page).toHaveURL(/\/today$/);
-    await expect(page.getByRole('heading', { level: 1, name: 'Today' })).toBeVisible();
-  });
+  await expect(page).toHaveURL(/\/library$/);
+  await expect(page.getByRole('heading', { level: 1, name: 'Library' })).toBeVisible();
 });
 
 test('the address of the upload opens the same page whatever its letters and its last slash', async ({
@@ -863,7 +859,8 @@ for (const [who, user, home] of [
       await expect(page).toHaveURL(/\/library\/upload$/);
       await expect(page.getByRole('heading', { level: 1 })).toHaveText('Upload material');
       await page.getByRole('link', { name: 'Back' }).click();
-      await expect(page).toHaveURL(new RegExp(`${home}$`));
+      // Back is the way of the sections, not of the browser: the page belongs to the library.
+      await expect(page).toHaveURL(/\/library$/);
     });
   });
 }

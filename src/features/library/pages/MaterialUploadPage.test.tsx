@@ -21,7 +21,6 @@ import {
   MATERIALS_PATH,
   material,
   ME_PATH,
-  nobodySignedIn,
   problem,
   server,
   signedInAs,
@@ -104,24 +103,12 @@ it('opens with the language of the last upload from the device', async () => {
 });
 
 it.each([
-  ['a teacher', teacher, null, '/lessons'],
-  ['a learner', liza, null, '/today'],
-  ['a user of both roles who learns now', teacherAndLearner, 'learner' as const, '/today'],
-])('leads %s back to the home page of the current role', async (_, user, role, home) => {
-  useCurrentRole.setState({ role });
+  ['a teacher', teacher],
+  ['a learner', liza],
+])('leads %s back to the library', async (_, user) => {
   openTheUpload(user);
 
-  await waitFor(() =>
-    expect(screen.getByRole('link', { name: 'Back' })).toHaveAttribute('href', home),
-  );
-});
-
-it('leads back to the first page while it is not known who the user is', async () => {
-  silenceTheErrorLog();
-  server.use(nobodySignedIn);
-  render(<MemoryRouter>{withRequests(<MaterialUploadPage />)}</MemoryRouter>);
-
-  expect(await screen.findByRole('link', { name: 'Back' })).toHaveAttribute('href', '/');
+  expect(await screen.findByRole('link', { name: 'Back' })).toHaveAttribute('href', '/library');
 });
 
 it('names the chosen file and lets the user choose another one', async () => {
