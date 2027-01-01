@@ -854,7 +854,8 @@ for (const [who, user, home] of [
       await page.goto(home);
       const upload = page.getByRole('main').getByRole('link', { name: 'Upload material' });
       await expect(upload).toBeInViewport({ ratio: 1 });
-      expect((await upload.boundingBox())!.height).toBeGreaterThanOrEqual(44);
+      const box = (await upload.boundingBox())!;
+      expect(Math.min(box.width, box.height)).toBeGreaterThanOrEqual(48);
       expect(await problemsOn(page)).toEqual([]);
 
       await upload.click();
