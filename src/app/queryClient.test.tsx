@@ -195,6 +195,22 @@ it('tells nothing above the page when the page shows the failure of its request 
   expect(messages()).toEqual([]);
 });
 
+it('tells of a failure at the top of the screen only once the place of the data has something to show', async () => {
+  const reading = {
+    queryKey: ['shown-in-place'],
+    queryFn: () => request(PATH),
+    meta: { failureShownByThePage: 'untilRead' as const },
+  };
+  theServerAnswers(500, 'internal');
+
+  await untilItFails(queryClient.fetchQuery(reading));
+  expect(messages()).toEqual([]);
+
+  queryClient.setQueryData(reading.queryKey, 'read before');
+  await untilItFails(queryClient.fetchQuery(reading));
+  expect(messages()).toEqual(['errors.server']);
+});
+
 it('asks two more times when there is no answer and then tells about the connection', async () => {
   theServerDoesNotAnswer();
 

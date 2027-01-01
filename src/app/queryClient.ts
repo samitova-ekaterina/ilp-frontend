@@ -3,6 +3,7 @@ import {
   type MutationFunctionContext,
   type MutationMeta,
   onlineManager,
+  type Query,
   QueryCache,
   QueryClient,
 } from '@tanstack/react-query';
@@ -81,7 +82,8 @@ declare module '@tanstack/react-query' {
       mayBeOnAnotherScreen?: (refused: ApiError) => boolean;
     };
     // A page that puts the failure of its request in place of itself marks the request, so it is not told twice.
-    queryMeta: { failureShownByThePage?: boolean };
+    // Until read: once the page shows what was read, a failure of a new reading is told at the top of the screen.
+    queryMeta: { failureShownByThePage?: boolean | 'untilRead' };
   }
 }
 
@@ -169,10 +171,14 @@ function tellAboutALeftForm(
   return true;
 }
 
+function isShownByItsPage({ meta, state }: Query<unknown, unknown>): boolean {
+  const shown = meta?.failureShownByThePage;
+  return shown === true || (shown === 'untilRead' && state.data === undefined);
+}
+
 export const queryClient = new QueryClient({
   queryCache: new QueryCache({
-    onError: (error, query) =>
-      report(error, true, () => query.meta?.failureShownByThePage === true),
+    onError: (error, query) => report(error, true, () => isShownByItsPage(query)),
   }),
   mutationCache: new MutationCache({
     onError: (error, sent, _result, mutation, context) =>
