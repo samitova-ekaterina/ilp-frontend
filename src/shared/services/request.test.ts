@@ -492,6 +492,27 @@ it.each([
   expect(error).toMatchObject({ status: 429, retryAfterSeconds: null });
 });
 
+it.each([
+  [400, null],
+  [413, null],
+  [415, null],
+  [403, 58],
+  [409, 58],
+  [429, 58],
+  [503, 58],
+])(
+  'takes a time to wait from a refusal %i only when a wait may help: %j',
+  async (status, seconds) => {
+    server.use(
+      http.get(PATH, () => new HttpResponse(null, { status, headers: { 'Retry-After': '58' } })),
+    );
+
+    const error = await failureOf(request(PATH));
+
+    expect(error).toMatchObject({ status, problem: null, retryAfterSeconds: seconds });
+  },
+);
+
 it('keeps no time to wait in an error that is made without it', () => {
   const error = new ApiError(500, null);
 

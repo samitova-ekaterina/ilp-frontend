@@ -1085,22 +1085,29 @@ it.each([
   },
 );
 
-it('keeps a refusal of the file with that file also when the server asks to wait', async () => {
+it.each([
+  ['the reason of the file', () => problem(400, 'material.no-text-layer'), /^The file has no text/],
+  [
+    'an error of the field of the file',
+    () => ({
+      ...problem(400, 'common.bad-request'),
+      errors: [{ field: 'file', code: 'missing' }],
+    }),
+    'Choose a PDF file',
+  ],
+])('keeps %s with that file also when the server asks to wait', async (_, body, reason) => {
   silenceTheErrorLog();
   takeTheUploads(() =>
-    HttpResponse.json(problem(400, 'material.no-text-layer'), {
-      status: 400,
-      headers: { 'Retry-After': '60' },
-    }),
+    HttpResponse.json(body(), { status: 400, headers: { 'Retry-After': '60' } }),
   );
   const user = openTheUpload();
   await askAboutTheRights(user);
   await user.click(button('Yes, upload'));
-  expect(await screen.findByRole('alert')).toHaveTextContent(/^The file has no text/);
+  expect(await screen.findByRole('alert')).toHaveTextContent(reason);
 
   await choose(user, 'Choose another file', aFile('Other.pdf'));
 
-  expect(screen.queryByText(/The file has no text/)).toBeNull();
+  expect(screen.queryByText(reason)).toBeNull();
   expect(button('Upload')).toBeEnabled();
 });
 

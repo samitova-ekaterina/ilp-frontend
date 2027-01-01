@@ -96,7 +96,13 @@ async function readProblem(response: Response): Promise<Problem | null> {
   return isProblem(body) ? body : null;
 }
 
+// Refused for what was sent: a wait makes it no better, and a pause would close the form for what is sent next.
+const REFUSED_AS_SENT = new Set([400, 413, 415]);
+
 function retryAfterOf(response: Response): number | null {
+  if (REFUSED_AS_SENT.has(response.status)) {
+    return null;
+  }
   const seconds = response.headers.get('Retry-After');
   return seconds?.match(/^\d+$/) ? Number(seconds) : null;
 }

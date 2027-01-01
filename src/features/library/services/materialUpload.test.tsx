@@ -435,10 +435,12 @@ it('sends nothing for a user who has left while the file was looked at', async (
 it.each([
   [413, 'material.file-too-large', null],
   [400, 'material.no-text-layer', null],
+  [400, 'common.bad-request', null],
   [415, 'material.unreadable-file', null],
   [403, 'auth.forbidden', 60],
   [429, 'common.too-many-requests', 60],
-])('leaves the time to wait out only for a refused file: %i %s', async (status, code, seconds) => {
+  [503, 'common.unavailable', 60],
+])('leaves the time to wait out only for what was sent: %i %s', async (status, code, seconds) => {
   silenceTheErrorLog();
   server.use(
     http.post(MATERIALS_PATH, () =>

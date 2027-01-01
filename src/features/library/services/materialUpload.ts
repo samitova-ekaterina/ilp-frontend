@@ -89,8 +89,7 @@ function inTheWordsOfTheUpload(error: unknown, file: File, client: QueryClient):
     status,
     { requestId: '', title: 'Refused', ...problem, code, detail: message, status },
     error,
-    // A pause does not make a refused file better, and it would keep the refusal beside the next file.
-    code.startsWith('material.') ? null : retryAfterSeconds,
+    retryAfterSeconds,
   );
 }
 
