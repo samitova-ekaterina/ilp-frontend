@@ -774,7 +774,7 @@ it('shows a refusal of a field at that field and puts the focus there', async ()
   silenceTheErrorLog();
   takeTheUploads(() =>
     HttpResponse.json(
-      { ...problem(400, 'common.validation'), errors: [{ field: 'level', code: 'unknown' }] },
+      { ...problem(400, 'common.bad-request'), errors: [{ field: 'level', code: 'unknown' }] },
       { status: 400 },
     ),
   );
@@ -913,17 +913,17 @@ it.each([
   ],
   [
     'an empty file',
-    () => refusedWith(400, 'common.validation', [{ field: 'file', code: 'empty' }]),
+    () => refusedWith(400, 'common.bad-request', [{ field: 'file', code: 'empty' }]),
     NOT_A_PDF,
   ],
   [
     'a file that has not come',
-    () => refusedWith(400, 'common.validation', [{ field: 'file', code: 'missing' }]),
+    () => refusedWith(400, 'common.bad-request', [{ field: 'file', code: 'missing' }]),
     'Choose a PDF file',
   ],
   [
     'a file with no name',
-    () => refusedWith(400, 'common.validation', [{ field: 'file', code: 'not-blank' }]),
+    () => refusedWith(400, 'common.bad-request', [{ field: 'file', code: 'not-blank' }]),
     'Check this field',
   ],
 ])('says under the name of the file that the server refuses %s', async (_, answer, reason) => {
