@@ -198,6 +198,8 @@ export type Asked = {
   isExpected?: Expected;
   // Called at the answer itself, before the caller reads anything else.
   onAccepted?: () => void;
+  // How long the server asks to wait before the next question, also in an answer that is not a refusal; null: not said.
+  onRetryAfter?: (seconds: number | null) => void;
 };
 
 export async function request<T>(
@@ -210,6 +212,7 @@ export async function request<T>(
     onRefusedToken,
     isExpected = () => true,
     onAccepted,
+    onRetryAfter,
   }: Asked = {},
 ): Promise<T> {
   const theSameSession = () => {
@@ -227,7 +230,7 @@ export async function request<T>(
   };
   let answer: T;
   try {
-    answer = await ask<T>(path, init, stillTheOwner, isExpected, onRefusedToken);
+    answer = await ask<T>(path, init, stillTheOwner, isExpected, onRefusedToken, onRetryAfter);
   } catch (error) {
     throw owner === session ? error : new AnswerOfAnEarlierSession(error);
   }
@@ -244,10 +247,13 @@ async function ask<T>(
   stillTheOwner: (changing: boolean) => Promise<void>,
   isExpected: Expected,
   onRefusedToken?: () => void,
+  onRetryAfter?: (seconds: number | null) => void,
 ): Promise<T> {
   const changing = (init?.method ?? READING_METHOD).toUpperCase() !== READING_METHOD;
-  const read = (answer: Response) =>
-    changing ? answerToAChange<T>(answer, isExpected) : bodyOf<T>(answer);
+  const read = (answer: Response) => {
+    onRetryAfter?.(retryAfterOf(answer));
+    return changing ? answerToAChange<T>(answer, isExpected) : bodyOf<T>(answer);
+  };
   const token = changing ? (tokenInTheBrowser() ?? (await tokenFromTheServer())) : null;
   await stillTheOwner(changing);
   let response = await answerTo(path, init, token);

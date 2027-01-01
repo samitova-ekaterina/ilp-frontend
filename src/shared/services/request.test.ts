@@ -513,6 +513,25 @@ it.each([
   },
 );
 
+it.each([
+  ['5', 5],
+  ['0', 0],
+  ['soon', null],
+  [null, null],
+])(
+  'tells how long an accepted answer asks to wait: the header %j is %j',
+  async (header, seconds) => {
+    const headers: Record<string, string> = header === null ? {} : { 'Retry-After': header };
+    server.use(http.get(PATH, () => HttpResponse.json({ name: 'Travel' }, { headers })));
+    const told = vi.fn();
+
+    const answer = await request(PATH, undefined, { onRetryAfter: told });
+
+    expect(answer).toEqual({ name: 'Travel' });
+    expect(told.mock.calls).toEqual([[seconds]]);
+  },
+);
+
 it('keeps no time to wait in an error that is made without it', () => {
   const error = new ApiError(500, null);
 
