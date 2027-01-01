@@ -143,6 +143,19 @@ export async function withTheLibrary(page: Page, materials: MaterialSummaryRespo
     };
     return route.fulfill({ json: answer });
   });
+  // Asked about again and again while a material is in the queue or parsed now.
+  await page.route(/\/api\/v1\/materials\/[^/?]+$/, (route) => {
+    const id = decodeURIComponent(new URL(route.request().url()).pathname.split('/').at(-1)!);
+    const one = materials.find((its) => its.id === id);
+    if (one === undefined) {
+      return route.fulfill({ status: 404, json: { code: 'common.not-found', requestId: 'r' } });
+    }
+    const { level, name, outcome, state, status } = one;
+    return route.fulfill({
+      json: { ...material, id, level, name, outcome, state, status },
+      headers: status === 'processing' ? { 'Retry-After': '1' } : {},
+    });
+  });
   await page.route(/\/api\/v1\/material-level-counts/, (route) => {
     const counts: MaterialLevelCountResponse[] = [
       ...new Set(materials.map(({ level }) => level)),

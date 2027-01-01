@@ -1,6 +1,7 @@
 {
   "list": {
     "empty": "Материалов пока нет",
+    "sort": "Порядок по уровню",
     "showMore": "Показать ещё",
     "materials_one": "{{count}} материал",
     "materials_few": "{{count}} материала",

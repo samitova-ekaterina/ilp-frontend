@@ -20,6 +20,7 @@ import {
   teacher,
   teacherAndLearner,
 } from '../../../shared/testing/server';
+import { valuesOf } from './audience';
 import { useMaterialLevelCounts } from './materialLevelCounts';
 import { useMaterials } from './materials';
 import { readTheMaterialsAgain } from './materialUpload';
@@ -57,7 +58,7 @@ it.each<[string, MeResponse, Role | null, string]>([
   useCurrentRole.setState({ role });
   const lists = asked(MATERIALS_PATH);
   const counts = asked(LEVEL_COUNTS_PATH);
-  const { result } = open(() => [useMaterials('asc'), useMaterialLevelCounts()] as const, user);
+  const { result } = open(() => [useMaterials(), useMaterialLevelCounts()] as const, user);
 
   await waitFor(() => expect(result.current.every(({ isSuccess }) => isSuccess)).toBe(true));
 
@@ -70,7 +71,7 @@ it('asks for nothing before it is known who the user is', async () => {
   const whoAmI = anAnswerHeldBack();
   const lists = asked(MATERIALS_PATH);
   const counts = asked(LEVEL_COUNTS_PATH);
-  const { result } = open(() => [useMaterials('asc'), useMaterialLevelCounts()] as const);
+  const { result } = open(() => [useMaterials(), useMaterialLevelCounts()] as const);
   server.use(
     http.get(ME_PATH, async () => {
       await whoAmI.held();
@@ -94,7 +95,7 @@ it('reads the next page after the last one read, until the server has no more', 
       return HttpResponse.json(pageOfMaterials(pages[number], number, 3));
     }),
   );
-  const { result } = open(() => useMaterials('asc'));
+  const { result } = open(() => useMaterials());
   await waitFor(() => expect(result.current.hasNextPage).toBe(true));
   expect(names(result.current.data)).toEqual(['Food']);
 
@@ -117,7 +118,7 @@ it('gives a material once when another one has moved it to the next page meanwhi
       return HttpResponse.json(pageOfMaterials(pages[number], number, 2));
     }),
   );
-  const { result } = open(() => useMaterials('asc'));
+  const { result } = open(() => useMaterials());
   await waitFor(() => expect(result.current.isSuccess).toBe(true));
 
   await act(() => result.current.fetchNextPage());
@@ -129,7 +130,7 @@ it('notes a status it does not know in the log', async () => {
   const log = silenceTheErrorLog();
   const scan = inTheLibrary('Scan', { status: 'text_not_extracted' });
   server.use(http.get(MATERIALS_PATH, () => HttpResponse.json(pageOfMaterials([food, scan]))));
-  const { result } = open(() => useMaterials('asc'));
+  const { result } = open(() => useMaterials());
 
   await waitFor(() => expect(result.current.isSuccess).toBe(true));
 
@@ -138,7 +139,7 @@ it('notes a status it does not know in the log', async () => {
 
 it('reads both lists under the name of the materials, which an upload marks as out of date', async () => {
   const { result, requests } = open(
-    () => [useMaterials('desc'), useMaterialLevelCounts()] as const,
+    () => [useMaterials(), useMaterialLevelCounts()] as const,
     teacherAndLearner,
   );
   await waitFor(() => expect(result.current.every(({ isSuccess }) => isSuccess)).toBe(true));
@@ -149,7 +150,7 @@ it('reads both lists under the name of the materials, which an upload marks as o
     .filter(({ state }) => state.data !== undefined);
 
   expect(readings.map(({ queryKey }) => queryKey)).toEqual([
-    ['materials', 'list', 'desc', 'students'],
+    ['materials', 'list', 'asc', 'students'],
     ['materials', 'level-counts', 'students'],
   ]);
 });
@@ -157,7 +158,7 @@ it('reads both lists under the name of the materials, which an upload marks as o
 it('leaves a failure of the list to the page until something is read, and that of the numbers untold', async () => {
   const refused = () => HttpResponse.json(problem(500, 'internal'), { status: 500 });
   server.use(http.get(MATERIALS_PATH, refused), http.get(LEVEL_COUNTS_PATH, refused));
-  const { result, requests } = open(() => [useMaterials('asc'), useMaterialLevelCounts()] as const);
+  const { result, requests } = open(() => [useMaterials(), useMaterialLevelCounts()] as const);
 
   await waitFor(() => expect(result.current.every(({ isError }) => isError)).toBe(true));
 
@@ -189,7 +190,7 @@ it('does not lose the next page when the materials have changed meanwhile, and r
       return HttpResponse.json(pageOfMaterials([number === 0 ? first : travel], number, 2));
     }),
   );
-  const { result, requests } = open(() => useMaterials('asc'));
+  const { result, requests } = open(() => useMaterials());
   await waitFor(() => expect(result.current.hasNextPage).toBe(true));
   act(() => result.current.showMore());
   await waitFor(() => expect(held.asked()).toBe(1));
@@ -218,7 +219,7 @@ it('does not read again after a next page that has failed', async () => {
       return HttpResponse.json(pageOfMaterials([food], 0, 2));
     }),
   );
-  const { result } = open(() => useMaterials('asc'));
+  const { result } = open(() => useMaterials());
   await waitFor(() => expect(result.current.hasNextPage).toBe(true));
   act(() => void result.current.refetch());
   await waitFor(() => expect(result.current.isRefetching).toBe(true));
@@ -229,4 +230,39 @@ it('does not read again after a next page that has failed', async () => {
   await act(() => new Promise((resolve) => setTimeout(resolve, 50)));
 
   expect(reads).toBe(3);
+});
+
+it('reads the list again once when nothing is on its way', async () => {
+  const lists = asked(MATERIALS_PATH);
+  const { result } = open(() => useMaterials());
+  await waitFor(() => expect(result.current.isSuccess).toBe(true));
+  expect(lists).toHaveLength(1);
+
+  await act(() => result.current.readAgain());
+
+  expect(lists).toHaveLength(2);
+});
+
+it('tells whether the list could be read again', async () => {
+  const { result } = open(() => useMaterials());
+  await waitFor(() => expect(result.current.isSuccess).toBe(true));
+  expect(await act(() => result.current.readAgain())).toBe(true);
+
+  const refused = () => HttpResponse.json(problem(500, 'internal'), { status: 500 });
+  server.use(http.get(MATERIALS_PATH, refused));
+
+  expect(await act(() => result.current.readAgain())).toBe(false);
+});
+
+it('tells that nothing is read after the materials of the user have been forgotten', async () => {
+  const { result, requests } = open(() => useMaterials());
+  await waitFor(() => expect(result.current.isSuccess).toBe(true));
+
+  requests.clear();
+
+  expect(await result.current.readAgain()).toBe(false);
+});
+
+it('names no audience to the server while it is not known', () => {
+  expect(valuesOf(null)).toEqual({});
 });

@@ -52,7 +52,10 @@
     "src/features/library/services/audience.ts",
     "src/features/library/services/materials.ts",
     "src/features/library/services/materialLevelCounts.ts",
-    "src/features/library/services/materialView.ts"
+    "src/features/library/services/materialView.ts",
+    "src/features/library/services/material.ts",
+    "src/features/library/services/failure.ts",
+    "src/features/library/services/parsingWatch.ts"
   ],
   "coverageAnalysis": "perTest",
   "timeoutMS": 180000,

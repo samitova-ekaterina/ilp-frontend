@@ -31,9 +31,10 @@ export const MATERIALS_KEY = ['materials'];
 export async function readTheMaterialsAgain(client: QueryClient): Promise<void> {
   const all = { queryKey: MATERIALS_KEY };
   const isOnItsWay = client.isFetching(all) > 0;
-  await client.invalidateQueries(all, { cancelRefetch: false });
+  const read = () => client.invalidateQueries(all, { cancelRefetch: false });
+  await read();
   if (isOnItsWay) {
-    await client.invalidateQueries(all, { cancelRefetch: false });
+    await read();
   }
 }
 

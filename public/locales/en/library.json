@@ -1,6 +1,7 @@
 {
   "list": {
     "empty": "No materials yet",
+    "sort": "Sort by level",
     "showMore": "Show more",
     "materials_one": "{{count}} material",
     "materials_other": "{{count}} materials",

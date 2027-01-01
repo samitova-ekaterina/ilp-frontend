@@ -111,9 +111,10 @@ for (const language of ['en', 'ru'] as const) {
         expect(sizes.aside).toBeLessThanOrEqual(0);
         expect(sizes.rows).toHaveLength(3);
         for (const { row, mark } of sizes.rows) {
-          expect(mark.width).toBeGreaterThanOrEqual(38);
-          expect(mark.height).toBe(38);
-          expect(mark.right).toBeLessThanOrEqual(row.right);
+          // Browsers count in fractions of a pixel: sizes and places are compared within half a pixel.
+          expect(mark.width).toBeGreaterThanOrEqual(37.5);
+          expect(mark.height).toBeCloseTo(38, 0);
+          expect(mark.right).toBeLessThanOrEqual(row.right + 0.5);
         }
       }
     });
@@ -315,4 +316,136 @@ test('a material uploaded in another tab comes when the user returns to this one
   await comesBackToTheTab(page);
 
   await expect(page.getByText('Numbers')).toBeVisible();
+});
+
+test('a material goes from the queue to its exercises without a press, and then nothing more is asked', async ({
+  page,
+}) => {
+  const travel = { name: 'Travel', level: 'B1' };
+  const materials = [inTheLibrary('Travel', { ...travel, status: 'processing', state: 'queued' })];
+  await withTheLibrary(page, materials);
+  let questions = 0;
+  page.on('request', (sent) => {
+    questions += /\/materials\/[^/?]+$/.test(sent.url()) ? 1 : 0;
+  });
+  await page.goto(LIBRARY);
+  await expect(page.getByRole('button', { name: /^Travel.*In queue$/ })).toBeVisible();
+
+  materials[0] = inTheLibrary('Travel', { ...travel, status: 'processing', state: 'parsing' });
+  await expect(page.getByRole('progressbar', { name: 'Parsing' })).toBeVisible();
+
+  materials[0] = inTheLibrary('Travel', { ...travel, pendingFlagCount: 2 });
+  await expect(page.getByRole('img', { name: '2 places to check' })).toBeVisible();
+  const before = questions;
+  await page.waitForTimeout(2500);
+  expect(questions).toBe(before);
+});
+
+test('a failure of the questions about three materials is told once, and they stop', async ({
+  page,
+}) => {
+  await withTheLibrary(
+    page,
+    ['Travel', 'Work', 'Weather'].map((name) =>
+      inTheLibrary(name, { status: 'processing', state: 'queued' }),
+    ),
+  );
+  let questions = 0;
+  await page.route(/\/api\/v1\/materials\/[^/?]+$/, (route) => {
+    questions += 1;
+    return failed(route);
+  });
+  await page.goto(LIBRARY);
+
+  const message = page.getByText('It did not work. Try again in a minute.');
+  await expect(message).toBeVisible({ timeout: 15_000 });
+
+  await expect(message).toHaveCount(1);
+  await expect(rowOf(page, 'Travel')).toBeVisible();
+  // Each of the three is asked about three times: the first question and two more attempts.
+  await expect.poll(() => questions).toBe(9);
+  await page.waitForTimeout(2500);
+  expect(questions).toBe(9);
+});
+
+test('the order by level turns at a press of the arrows, and the focus stays on them', async ({
+  page,
+}) => {
+  const [low, high] = [
+    inTheLibrary('Food', { level: 'A1' }),
+    inTheLibrary('Travel', { level: 'B1' }),
+  ];
+  await page.route(LIST, (route) => {
+    const isTurned = new URL(route.request().url()).searchParams.get('sort') === 'level,desc';
+    return route.fulfill({
+      json: {
+        content: isTurned ? [high, low] : [low, high],
+        page: { number: 0, size: 20, totalElements: 2, totalPages: 1 },
+      },
+    });
+  });
+  await openTheLibrary(page);
+  const rows = page.getByRole('main').getByRole('listitem');
+  await expect(rows.first()).toContainText('Food');
+  const arrows = page.getByRole('button', { name: 'Sort by level' });
+  await arrows.focus();
+
+  await page.keyboard.press('Enter');
+
+  await expect(rows.first()).toContainText('Travel');
+  await expect(arrows).toBeFocused();
+  expect(await problemsOn(page)).toEqual([]);
+});
+
+test.describe('in a low window of a computer', () => {
+  test.use({ viewport: { width: 1280, height: 620 } });
+
+  test('the main button is in sight over a long list and covers no row with the focus', async ({
+    page,
+  }) => {
+    const many = Array.from({ length: 20 }, (_, index) =>
+      inTheLibrary(`Sheet ${index + 1}.`, { status: 'not_parsed', outcome: 'failed' }),
+    );
+    await withTheLibrary(page, many);
+    await page.goto(LIBRARY);
+    const upload = page.getByRole('link', { name: 'Upload material' });
+    await expect(rowOf(page, 'Sheet')).toHaveCount(20);
+    await expect(upload).toBeInViewport({ ratio: 1 });
+    // The line parts the button from the rows under it, and goes at the end of the page, where no row is under it.
+    await expect(page.locator('[data-over]')).toHaveCount(1);
+    await page.evaluate(() => window.scrollTo(0, document.body.scrollHeight));
+    await expect(page.locator('[data-over]')).toHaveCount(0);
+
+    // Safari and the page itself scroll a moment after the focus has come.
+    const covered = () =>
+      page.evaluate(() => {
+        const row = document.activeElement!.getBoundingClientRect();
+        const place = document.querySelector('main > :last-child')!.getBoundingClientRect();
+        return Math.max(row.bottom - place.top, -row.top);
+      });
+    await rowOf(page, 'Sheet 1.').getByRole('button').focus();
+    for (let index = 1; index <= 20; index += 1) {
+      await expect(rowOf(page, `Sheet ${index}.`).getByRole('button')).toBeFocused();
+      await expect.poll(covered, { message: `row ${index}` }).toBeLessThanOrEqual(0.5);
+      await expect(upload).toBeInViewport({ ratio: 1 });
+      await page.keyboard.press('Tab');
+    }
+  });
+
+  test('the main button stands right under a short list, with no line over it', async ({
+    page,
+  }) => {
+    await withTheLibrary(page, everyState.slice(0, 2));
+    await openTheLibrary(page);
+    await expect(page.locator('[data-over]')).toHaveCount(0);
+
+    const places = await page.evaluate(() => ({
+      list: document.querySelector('main ul')!.getBoundingClientRect().bottom,
+      button: document.querySelector('main > :last-child > a')!.getBoundingClientRect().top,
+      over: document.querySelectorAll('[data-over]').length,
+    }));
+
+    expect(places.button - places.list).toBeCloseTo(24, 0);
+    expect(places.over).toBe(0);
+  });
 });

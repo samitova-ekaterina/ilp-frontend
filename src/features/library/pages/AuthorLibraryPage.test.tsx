@@ -6,6 +6,7 @@ import { http, HttpResponse } from 'msw';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import type { MaterialSummaryResponse, MeResponse } from '../../../shared/models/api';
 import { useCurrentRole } from '../../../shared/services/currentRole';
+import { useToasts } from '../../../shared/services/toasts';
 import { anAnswerHeldBack } from '../../../shared/testing/heldAnswer';
 import { silenceTheErrorLog } from '../../../shared/testing/log';
 import { openPageAt } from '../../../shared/testing/pageAt';
@@ -15,6 +16,7 @@ import {
   inTheLibrary,
   LEVEL_COUNTS_PATH,
   MATERIALS_PATH,
+  material,
   pageOfMaterials,
   problem,
   server,
@@ -207,6 +209,265 @@ describe('an empty library', () => {
     expect(screen.getByRole('link', { name: 'Upload material' })).toBeVisible();
     expect(screen.queryByRole('listitem')).toBeNull();
     expect(screen.queryByRole('button')).toBeNull();
+  });
+});
+
+describe('the order by level', () => {
+  // The list of the server in the order asked for, in pages of the given size.
+  function theServerSorts(materials: MaterialSummaryResponse[], size = 20) {
+    theServerHas(materials);
+    const queries: string[] = [];
+    server.use(
+      http.get(MATERIALS_PATH, ({ request }) => {
+        const query = new URL(request.url).searchParams;
+        const number = Number(query.get('page'));
+        queries.push(`${query.get('sort')} ${number}`);
+        const all = query.get('sort') === 'level,desc' ? materials.toReversed() : materials;
+        const pages = Math.ceil(all.length / size);
+        return HttpResponse.json(
+          pageOfMaterials(all.slice(number * size, (number + 1) * size), number, pages),
+        );
+      }),
+    );
+    return queries;
+  }
+
+  it('turns at a press and back at another one, and a folded level stays folded', async () => {
+    theServerSorts([food, past]);
+    const user = openTheLibrary();
+    await user.click(await level('A2, 1 material'));
+    const headings = () =>
+      screen
+        .getAllByRole('heading', { level: 2 })
+        .map((heading) => heading.textContent.slice(0, 2));
+    expect(headings()).toEqual(['A1', 'A2']);
+
+    await user.click(button('Sort by level'));
+    await waitFor(() => expect(headings()).toEqual(['A2', 'A1']));
+    expect(button('Sort by level')).toHaveFocus();
+    expect(screen.getByText('Past Simple')).not.toBeVisible();
+
+    await user.click(button('Sort by level'));
+    await waitFor(() => expect(headings()).toEqual(['A1', 'A2']));
+    expect(screen.getByText('Past Simple')).not.toBeVisible();
+  });
+
+  it('begins again from the first page', async () => {
+    const queries = theServerSorts([food, past, travel], 1);
+    const user = openTheLibrary();
+    await screen.findByText('Food');
+    await user.click(button('Show more'));
+    await screen.findByText('Past Simple');
+
+    await user.click(button('Sort by level'));
+
+    await screen.findByText('Travel');
+    expect(screen.queryByText('Food')).toBeNull();
+    expect(button('Show more')).not.toHaveAttribute('aria-disabled');
+    expect(queries).toEqual(['level,asc 0', 'level,asc 1', 'level,desc 0']);
+  });
+
+  it('keeps the rows till the others come, and takes only the answer of the last press', async () => {
+    theServerHas([food, past]);
+    const reversed = anAnswerHeldBack();
+    server.use(
+      http.get(MATERIALS_PATH, async ({ request }) => {
+        if (new URL(request.url).searchParams.get('sort') === 'level,desc') {
+          await reversed.held();
+          return HttpResponse.json(pageOfMaterials([past], 0, 2));
+        }
+        return HttpResponse.json(pageOfMaterials([food], 0, 2));
+      }),
+    );
+    const user = openTheLibrary();
+    await screen.findByText('Food');
+
+    await user.click(button('Sort by level'));
+    expect(screen.getByText('Food')).toBeVisible();
+    expect(button('Loading…')).toHaveAttribute('aria-disabled', 'true');
+    await user.click(button('Sort by level'));
+    expect(button('Show more')).not.toHaveAttribute('aria-disabled');
+    reversed.letItGo();
+    await act(() => new Promise((resolve) => setTimeout(resolve, 50)));
+
+    expect(screen.getByText('Food')).toBeVisible();
+    expect(screen.queryByText('Past Simple')).toBeNull();
+  });
+
+  it('stays as it was when the other one does not come, tells of it and can be asked for again', async () => {
+    silenceTheErrorLog();
+    theServerSorts([food, past]);
+    const user = openTheLibrary();
+    await screen.findByText('Food');
+    server.use(
+      http.get(MATERIALS_PATH, () => HttpResponse.json(problem(500, 'internal'), { status: 500 }), {
+        once: true,
+      }),
+    );
+
+    await user.click(button('Sort by level'));
+    await waitFor(() => expect(useToasts.getState().toasts).toHaveLength(1));
+    expect(screen.getByText('Food')).toBeVisible();
+    expect(inTheOrder()).toEqual(['Food2', 'Past Simple']);
+    expect(button('Sort by level')).toHaveFocus();
+    expect(screen.queryByRole('button', { name: 'Try again' })).toBeNull();
+
+    await user.click(button('Sort by level'));
+    await waitFor(() => expect(inTheOrder()).toEqual(['Past Simple', 'Food2']));
+  });
+
+  it('is not spoken of when the user has turned it back before it failed', async () => {
+    silenceTheErrorLog();
+    theServerSorts([food, past]);
+    const user = openTheLibrary();
+    await screen.findByText('Food');
+    const other = anAnswerHeldBack();
+    server.use(
+      http.get(
+        MATERIALS_PATH,
+        async () => {
+          await other.held();
+          return HttpResponse.json(problem(500, 'internal'), { status: 500 });
+        },
+        { once: true },
+      ),
+    );
+    await user.click(button('Sort by level'));
+    await waitFor(() => expect(other.asked()).toBe(1));
+
+    await user.click(button('Sort by level'));
+    other.letItGo();
+    await act(() => new Promise((resolve) => setTimeout(resolve, 100)));
+
+    expect(inTheOrder()).toEqual(['Food2', 'Past Simple']);
+    expect(useToasts.getState().toasts).toEqual([]);
+  });
+
+  it('is not spoken of when the role has changed before it failed', async () => {
+    silenceTheErrorLog();
+    useCurrentRole.setState({ role: 'teacher' });
+    const other = anAnswerHeldBack();
+    const ofTheLearner: (string | null)[] = [];
+    server.use(
+      http.get(MATERIALS_PATH, async ({ request }) => {
+        const query = new URL(request.url).searchParams;
+        if (query.get('audience') === 'self') {
+          ofTheLearner.push(query.get('sort'));
+          return HttpResponse.json(pageOfMaterials([past]));
+        }
+        if (query.get('sort') === 'level,desc') {
+          await other.held();
+          return HttpResponse.json(problem(500, 'internal'), { status: 500 });
+        }
+        return HttpResponse.json(pageOfMaterials([food]));
+      }),
+    );
+    const user = openTheLibrary(teacherAndLearner);
+    await screen.findByText('Food');
+    await user.click(button('Sort by level'));
+    await waitFor(() => expect(other.asked()).toBe(1));
+
+    act(() => useCurrentRole.setState({ role: 'learner' }));
+    await screen.findByText('Past Simple');
+    other.letItGo();
+    await act(() => new Promise((resolve) => setTimeout(resolve, 100)));
+
+    expect(useToasts.getState().toasts).toEqual([]);
+    expect(ofTheLearner).toEqual(['level,desc']);
+  });
+
+  it('is not spoken of when the page is left before it failed', async () => {
+    silenceTheErrorLog();
+    theServerSorts([food, past]);
+    const user = openTheLibrary();
+    await screen.findByText('Food');
+    const other = anAnswerHeldBack();
+    server.use(
+      http.get(MATERIALS_PATH, async () => {
+        await other.held();
+        return HttpResponse.json(problem(500, 'internal'), { status: 500 });
+      }),
+    );
+    await user.click(button('Sort by level'));
+    await waitFor(() => expect(other.asked()).toBe(1));
+
+    await user.click(screen.getByRole('link', { name: 'Upload material' }));
+    other.letItGo();
+    await act(() => new Promise((resolve) => setTimeout(resolve, 100)));
+
+    expect(screen.getByRole('heading', { name: 'The page behind Back' })).toBeVisible();
+    expect(useToasts.getState().toasts).toEqual([]);
+  });
+
+  it('read before stays when it cannot be read anew', async () => {
+    silenceTheErrorLog();
+    theServerSorts([food, past]);
+    const user = openTheLibrary();
+    await screen.findByText('Food');
+    await user.click(button('Sort by level'));
+    await waitFor(() => expect(inTheOrder()).toEqual(['Past Simple', 'Food2']));
+    server.use(
+      http.get(MATERIALS_PATH, () => HttpResponse.json(problem(500, 'internal'), { status: 500 })),
+    );
+
+    await user.click(button('Sort by level'));
+    await act(() => new Promise((resolve) => setTimeout(resolve, 100)));
+
+    expect(inTheOrder()).toEqual(['Food2', 'Past Simple']);
+  });
+});
+
+describe('the materials in the queue and parsed now', () => {
+  it('change their rows as they go on, without a press', async () => {
+    const held = theServerHas([weather]);
+    let now: Partial<MaterialSummaryResponse> = { status: 'processing', state: 'parsing' };
+    server.use(
+      http.get(`${MATERIALS_PATH}/:id`, () => {
+        held.materials = [{ ...weather, state: null, ...now }];
+        return HttpResponse.json({ ...material, ...weather, state: null, ...now });
+      }),
+    );
+    openTheLibrary();
+    expect(await level('Weather, In queue')).toBeVisible();
+
+    expect(await screen.findByRole('progressbar', { name: 'Parsing' })).toBeVisible();
+
+    now = { status: 'parsed', level: 'B2', pendingFlagCount: 4 };
+    expect(await screen.findByRole('img', { name: '4 places to check' })).toBeVisible();
+    // The numbers of the levels are read again together with the list.
+    expect(await level('B2, 1 material')).toBeVisible();
+  });
+
+  it('do not take away the next page the user has asked for', async () => {
+    theServerHas([weather, past], 1);
+    const next = anAnswerHeldBack();
+    let isReady = false;
+    const ready = { ...weather, status: 'parsed', state: null, pendingFlagCount: 4 };
+    server.use(
+      http.get(MATERIALS_PATH, async ({ request }) => {
+        if (new URL(request.url).searchParams.get('page') === '1') {
+          await next.held();
+          return HttpResponse.json(pageOfMaterials([past], 1, 2));
+        }
+        return HttpResponse.json(pageOfMaterials([isReady ? ready : weather], 0, 2));
+      }),
+      http.get(`${MATERIALS_PATH}/:id`, () => {
+        isReady = true;
+        return HttpResponse.json({ ...material, ...ready });
+      }),
+    );
+    const user = openTheLibrary();
+    await level('Weather, In queue');
+    await user.click(button('Show more'));
+    await waitFor(() => expect(isReady).toBe(true));
+    await act(() => new Promise((resolve) => setTimeout(resolve, 50)));
+    expect(button('Loading…')).toHaveAttribute('aria-disabled', 'true');
+
+    next.letItGo();
+
+    expect(await screen.findByText('Past Simple')).toBeVisible();
+    expect(await screen.findByRole('img', { name: '4 places to check' })).toBeVisible();
+    expect(screen.getByText('Past Simple')).toBeVisible();
   });
 });
 
@@ -403,6 +664,29 @@ it('shows the materials of the role there is now when the answer for the other o
   act(() => useCurrentRole.setState({ role: 'teacher' }));
   expect(screen.getByText('Food')).toBeVisible();
   expect(screen.queryByText('Past Simple')).toBeNull();
+});
+
+it('does not keep the rows of the other role while those of the role there is now are on their way', async () => {
+  useCurrentRole.setState({ role: 'teacher' });
+  const own = anAnswerHeldBack();
+  server.use(
+    http.get(MATERIALS_PATH, async ({ request }) => {
+      if (new URL(request.url).searchParams.get('audience') === 'self') {
+        await own.held();
+        return HttpResponse.json(pageOfMaterials([past]));
+      }
+      return HttpResponse.json(pageOfMaterials([food]));
+    }),
+  );
+  openTheLibrary(teacherAndLearner);
+  expect(await screen.findByText('Food')).toBeVisible();
+
+  act(() => useCurrentRole.setState({ role: 'learner' }));
+  expect(screen.queryByText('Food')).toBeNull();
+  expect(screen.getByRole('status')).toBeVisible();
+  own.letItGo();
+
+  expect(await screen.findByText('Past Simple')).toBeVisible();
 });
 
 it.each([

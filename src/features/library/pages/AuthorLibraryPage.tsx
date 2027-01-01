@@ -1,8 +1,10 @@
+import { ArrowDownUp } from 'lucide-react';
 import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Button } from '../../../shared/components/Button';
 import { ButtonLink } from '../../../shared/components/ButtonLink';
 import { EmptyText } from '../../../shared/components/EmptyText';
+import { IconButton } from '../../../shared/components/IconButton';
 import { ListError } from '../../../shared/components/ListError';
 import { LoadingPlaceholder } from '../../../shared/components/LoadingPlaceholder';
 import { MainActions } from '../../../shared/components/MainActions';
@@ -12,6 +14,7 @@ import { failureKey } from '../../../shared/services/request';
 import { MaterialList } from '../components/MaterialList';
 import { useMaterialLevelCounts } from '../services/materialLevelCounts';
 import { useMaterials } from '../services/materials';
+import { useParsingWatch } from '../services/parsingWatch';
 import styles from './AuthorLibraryPage.module.css';
 
 function Materials({ list }: { list: ReturnType<typeof useMaterials> }) {
@@ -32,13 +35,15 @@ function Materials({ list }: { list: ReturnType<typeof useMaterials> }) {
   if (list.data.length === 0) {
     return <EmptyText>{t('list.empty')}</EmptyText>;
   }
+  // Also while the rows come in the other order: the user sees that the press has been taken.
+  const isLoading = list.isFetchingNextPage || list.isPlaceholderData;
   return (
     <>
       <MaterialList materials={list.data} counts={counts.data} folded={folded} onFold={setFolded} />
-      {list.hasNextPage ? (
+      {list.hasNextPage || isLoading ? (
         <div className={styles.more}>
-          <Button variant="secondary" busy={list.isFetchingNextPage} onClick={list.showMore}>
-            {list.isFetchingNextPage ? t('common:loading') : t('list.showMore')}
+          <Button variant="secondary" busy={isLoading} onClick={list.showMore}>
+            {isLoading ? t('common:loading') : t('list.showMore')}
           </Button>
         </div>
       ) : null}
@@ -46,17 +51,23 @@ function Materials({ list }: { list: ReturnType<typeof useMaterials> }) {
   );
 }
 
+const NOTHING_TO_WATCH: [] = [];
+
 // The list is read here, so that the heading is drawn with it: it takes the focus of what goes from the page with a new list.
 export default function AuthorLibraryPage() {
-  const { t } = useTranslation();
-  const list = useMaterials('asc');
+  const { t } = useTranslation(['library', 'common']);
+  const list = useMaterials();
+  useParsingWatch(list.data ?? NOTHING_TO_WATCH, list.readAgain);
+  const sort = (
+    <IconButton bare label={t('list.sort')} icon={ArrowDownUp} onClick={list.turnTheOrder} />
+  );
   return (
     <>
-      <PageHeading>{t('menu.library')}</PageHeading>
+      <PageHeading aside={list.data?.length ? sort : null}>{t('common:menu.library')}</PageHeading>
       <Materials list={list} />
       <MainActions>
         <ButtonLink main to={UPLOAD_PATH}>
-          {t('uploadMaterial')}
+          {t('common:uploadMaterial')}
         </ButtonLink>
       </MainActions>
     </>
