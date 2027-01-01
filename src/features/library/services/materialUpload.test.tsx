@@ -245,6 +245,8 @@ it.each([
   [415, 'material.unreadable-file', 'material.unreadable-file'],
   [415, 'common.unsupported-media-type', 'upload.type-refused'],
   [409, 'common.conflict', 'common.conflict'],
+  // This page has no words for it, and every object of the language has a property of this name.
+  [400, 'constructor', 'constructor'],
 ])('gives the refusal %i %s the name %s', async (status, code, name) => {
   silenceTheErrorLog();
   server.use(http.post(MATERIALS_PATH, () => HttpResponse.json(problem(status, code), { status })));

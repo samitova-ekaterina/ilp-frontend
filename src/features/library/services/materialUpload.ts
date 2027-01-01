@@ -60,12 +60,12 @@ const CONFLICT = 409;
 const UNAVAILABLE = 503;
 
 // The names this screen has words of its own for, by the general names of the server.
-const NAMES_OF_THE_UPLOAD: Partial<Record<string, string>> = {
-  'auth.forbidden': 'upload.role-refused',
+const NAMES_OF_THE_UPLOAD = new Map([
+  ['auth.forbidden', 'upload.role-refused'],
   // The general words speak of a hidden character in a text, and no text is typed here.
-  'common.bad-request': 'upload.refused',
-  'common.unsupported-media-type': 'upload.type-refused',
-};
+  ['common.bad-request', 'upload.refused'],
+  ['common.unsupported-media-type', 'upload.type-refused'],
+]);
 
 function nameOfTheRefusal(
   { status, problem }: ApiError,
@@ -76,7 +76,7 @@ function nameOfTheRefusal(
     // The number is named only for a file over the limit known here: another limit may be of a server on the way.
     return fileFault(file, limits) ?? 'material.size-refused';
   }
-  return problem === null ? undefined : (NAMES_OF_THE_UPLOAD[problem.code] ?? problem.code);
+  return problem === null ? undefined : (NAMES_OF_THE_UPLOAD.get(problem.code) ?? problem.code);
 }
 
 function inTheWordsOfTheUpload(error: unknown, file: File, client: QueryClient): unknown {
