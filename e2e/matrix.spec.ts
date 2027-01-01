@@ -46,7 +46,7 @@ type Row = {
   // The message at the top of the screen in Russian, or nothing for a result shown by the page itself.
   saidInRussian: string | null;
   refusal: Answer;
-  // What is said of the refusal: the form shows the reason alone, and a message puts the name of the form before it.
+  // What is said of the refusal, as the form shows it: a message puts the name of the form before it and ends it.
   refused: { form?: string; reason: string };
   // The place of the action counts a pause of the server itself: its button is the one of a form, or closes for it.
   countsThePause?: (page: Page) => Promise<unknown>;
@@ -83,8 +83,9 @@ const PAUSE_TEXT = /Too many attempts\. Try again in/;
 
 const text = (words: string | RegExp) => (page: Page) => page.getByText(words).first();
 const heading = (name: string) => (page: Page) => page.getByRole('heading', { level: 1, name });
-const inTheMenu = (name: string) => (page: Page) =>
-  page.getByRole('navigation').getByRole('link', { name, exact: true }).click();
+const ofTheMenu = (page: Page, name: string) =>
+  page.getByRole('navigation').getByRole('link', { name, exact: true });
+const inTheMenu = (name: string) => (page: Page) => ofTheMenu(page, name).click();
 const theRow = (name: RegExp) => (page: Page) => page.getByRole('link', { name }).click();
 const submit = (page: Page) => page.locator('form button[type=submit]');
 const inTheWindow = (page: Page) => page.getByRole('dialog').getByRole('button').last();
@@ -101,7 +102,7 @@ async function closeTheWindow(page: Page): Promise<void> {
 const toldRefusal =
   ({ refused: { form, reason } }: Row) =>
   (page: Page) =>
-    text(form === undefined ? reason : `${form}: ${reason}`)(page);
+    text(form === undefined ? reason : `${form}: ${reason.replace(/\.?$/, '.')}`)(page);
 
 // A row of the profile with a screen of its own.
 const ofTheProfile = (row: RegExp) => ({
@@ -182,7 +183,7 @@ const ROWS: Record<OnceAtATime | LetterAction, Row | Record<string, Row>> = {
     done: text('Name saved.'),
     saidInRussian: 'Имя сохранено.',
     refusal: refusedField('displayName', 'size'),
-    refused: { form: 'Name', reason: 'At most 100 characters.' },
+    refused: { form: 'Name', reason: 'At most 100 characters' },
     seenInAnotherTab: text('Nina'),
   },
   'time-zone': {
@@ -196,7 +197,7 @@ const ROWS: Record<OnceAtATime | LetterAction, Row | Record<string, Row>> = {
     done: text('Time zone saved.'),
     saidInRussian: 'Часовой пояс сохранён.',
     refusal: refusedField('timeZone', 'unknown'),
-    refused: { form: 'Time zone', reason: 'Check this field.' },
+    refused: { form: 'Time zone', reason: 'Check this field' },
     seenInAnotherTab: text('Europe/Paris'),
   },
   language: {
@@ -211,7 +212,7 @@ const ROWS: Record<OnceAtATime | LetterAction, Row | Record<string, Row>> = {
     // It is the change of the language itself.
     saidInRussian: null,
     refusal: refusedField('interfaceLanguage', 'unknown'),
-    refused: { form: 'Language', reason: 'Check this field.' },
+    refused: { form: 'Language', reason: 'Check this field' },
     seenInAnotherTab: heading('Профиль'),
   },
   email: {
@@ -228,7 +229,7 @@ const ROWS: Record<OnceAtATime | LetterAction, Row | Record<string, Row>> = {
     done: text('E-mail changed.'),
     saidInRussian: 'Почта изменена. Подтвердите её по ссылке из нового письма.',
     refusal: refusedField('currentPassword', 'incorrect'),
-    refused: { form: 'E-mail', reason: 'Current password is incorrect.' },
+    refused: { form: 'E-mail', reason: 'Current password is incorrect' },
     seenInAnotherTab: text('new@example.com'),
   },
   password: {
@@ -246,7 +247,7 @@ const ROWS: Record<OnceAtATime | LetterAction, Row | Record<string, Row>> = {
     done: text('Password changed. Other devices are signed out.'),
     saidInRussian: 'Пароль изменён. На других устройствах выполнен выход.',
     refusal: refusedField('currentPassword', 'incorrect'),
-    refused: { form: 'Change password', reason: 'Current password is incorrect.' },
+    refused: { form: 'Change password', reason: 'Current password is incorrect' },
   },
   'statistics-consent': {
     'by the switch of the profile': {
@@ -873,7 +874,9 @@ for (const { name, row } of rows) {
           await expect.poll(() => server.sent).toBe(1);
           const other = await page.context().newPage();
           await other.goto('/');
-          server.user = { ...bob, emailConfirmed: false };
+          // The next user has the other role, so the menu tells whose profile is shown.
+          const taught = row.user?.roles[0] === 'learner';
+          server.user = { ...bob, roles: [taught ? 'teacher' : 'learner'], emailConfirmed: false };
           // What is shown before the profile is read, and what is told after it.
           const profile = heldBack();
           server.heldProfile = profile;
@@ -885,6 +888,7 @@ for (const { name, row } of rows) {
             await expect(page.getByRole('dialog')).toHaveCount(0);
             await expect(row.done(page)).toHaveCount(0);
             await expect(page.getByText(row.refused.reason)).toHaveCount(0);
+            await expect(page.getByText('Travel.pdf')).toHaveCount(0);
           };
           await nothingOfTheUserBefore();
           const answered = page.waitForResponse(row.api);
@@ -898,6 +902,8 @@ for (const { name, row } of rows) {
           await untilUsed(page, '/api/v1/users/me', profile.letGo);
           await everythingHasGone(page);
 
+          await expect(ofTheMenu(page, taught ? 'Lessons' : 'Today')).toBeVisible();
+          await expect(ofTheMenu(page, taught ? 'Today' : 'Lessons')).toHaveCount(0);
           await nothingOfTheUserBefore();
         });
       }
