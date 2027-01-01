@@ -155,7 +155,11 @@ export function AppLayout() {
     page =
       address === null ? (
         <>
-          {navigation.state === 'loading' ? <LoadingPlaceholder /> : null}
+          {navigation.state === 'loading' ? (
+            <div className={styles.nextPage}>
+              <LoadingPlaceholder />
+            </div>
+          ) : null}
           <Suspense fallback={<LoadingPlaceholder />}>
             <Outlet key={changesOfTheUser} />
           </Suspense>

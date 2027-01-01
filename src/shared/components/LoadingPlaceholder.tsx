@@ -17,7 +17,7 @@ export function LoadingPlaceholder({
 }: LoadingPlaceholderProps) {
   const { t } = useTranslation();
   const bar = (
-    <div className={styles.track}>
+    <div className={styles.track} data-bar>
       <div className={styles.runner} />
     </div>
   );

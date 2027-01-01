@@ -449,3 +449,103 @@ test.describe('in a low window of a computer', () => {
     expect(places.over).toBe(0);
   });
 });
+
+// The code of the next page is on its way until the test lets it go.
+async function heldCodeOf(page: Page, name: string) {
+  const code = heldBack();
+  const asked = heldBack();
+  await page.route(`**/assets/${name}-*.js`, async (route) => {
+    asked.letGo();
+    await code.done;
+    return route.fallback();
+  });
+  return { asked: asked.done, letGo: code.letGo };
+}
+
+const barsOn = (page: Page) => page.locator('[data-bar]:visible');
+
+test('the library still waiting for its list keeps its one bar while the next page is on its way', async ({
+  page,
+}) => {
+  const list = heldBack();
+  await withTheLibrary(page, [inTheLibrary('Food', {})]);
+  await page.route('**/api/v1/materials?*', async (route) => {
+    await list.done;
+    return route.fallback();
+  });
+  const profile = await heldCodeOf(page, 'ProfilePage');
+  await page.goto(LIBRARY);
+  const heading = page.getByRole('heading', { level: 1, name: 'Library' });
+  await expect(heading).toBeVisible();
+  await expect(barsOn(page)).toHaveCount(1);
+  await page.evaluate(() => document.fonts.ready);
+  const before = (await heading.boundingBox())!;
+
+  await page.getByRole('link', { name: 'Profile' }).click();
+  await profile.asked;
+
+  // The frame has put its bar in, and it is not shown.
+  await expect(page.locator('[data-bar]')).toHaveCount(2);
+  await expect(barsOn(page)).toHaveCount(1);
+  expect((await heading.boundingBox())!.y).toBeCloseTo(before.y, 0);
+  profile.letGo();
+  await expect(page.getByRole('heading', { level: 1, name: 'Profile' })).toBeVisible();
+  await expect(barsOn(page)).toHaveCount(0);
+  list.letGo();
+});
+
+test('a library that has its list shows the bar of the next page', async ({ page }) => {
+  await withTheLibrary(page, [inTheLibrary('Food', {})]);
+  const profile = await heldCodeOf(page, 'ProfilePage');
+  await openTheLibrary(page);
+  await expect(barsOn(page)).toHaveCount(0);
+
+  await page.getByRole('link', { name: 'Profile' }).click();
+
+  await expect(barsOn(page)).toHaveCount(1);
+  await expect(page.getByRole('status').filter({ hasText: 'Loading…' })).toBeVisible();
+  profile.letGo();
+  await expect(page.getByRole('heading', { level: 1, name: 'Profile' })).toBeVisible();
+});
+
+test('the bar of a file being parsed gives way to the bar of the next page', async ({ page }) => {
+  const profile = await heldCodeOf(page, 'ProfilePage');
+  await openTheLibrary(page);
+  await expect(barsOn(page)).toHaveCount(1);
+  const row = rowOf(page, 'Clothes');
+  const before = (await row.boundingBox())!;
+
+  await page.getByRole('link', { name: 'Profile' }).click();
+
+  const loading = page.getByRole('status').filter({ hasText: 'Loading…' });
+  await expect(loading.locator('[data-bar]')).toBeVisible();
+  await expect(barsOn(page)).toHaveCount(1);
+  expect((await row.boundingBox())!.height).toBeCloseTo(before.height, 0);
+  profile.letGo();
+  await expect(page.getByRole('heading', { level: 1, name: 'Profile' })).toBeVisible();
+});
+
+test('the bar of the next page is in sight also from the end of a long library', async ({
+  page,
+}) => {
+  const many = Array.from({ length: 20 }, (_, index) =>
+    inTheLibrary(
+      `Sheet ${index + 1}.`,
+      index === 19 ? { status: 'processing', state: 'parsing' } : {},
+    ),
+  );
+  await withTheLibrary(page, many);
+  const profile = await heldCodeOf(page, 'ProfilePage');
+  await page.goto(LIBRARY);
+  const last = page.getByRole('progressbar', { name: 'Parsing' });
+  await last.scrollIntoViewIfNeeded();
+  await expect(last).toBeInViewport();
+
+  await page.getByRole('link', { name: 'Profile' }).click();
+
+  const loading = page.getByRole('status').filter({ hasText: 'Loading…' });
+  await expect(loading.locator('[data-bar]')).toBeInViewport({ ratio: 1 });
+  await expect(barsOn(page)).toHaveCount(1);
+  profile.letGo();
+  await expect(page.getByRole('heading', { level: 1, name: 'Profile' })).toBeVisible();
+});
