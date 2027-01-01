@@ -254,6 +254,42 @@ it('keeps the cloud of an element still seen at the very edge of the screen', as
   expect(cloud.closest('[role="tooltip"]')).not.toHaveAttribute('data-out');
 });
 
+it('lets a text higher than the screen be scrolled from the keyboard, and stays seen while it is', async () => {
+  const where = placeOnAScreen(600);
+  const words = { scrolled: 900 };
+  vi.spyOn(HTMLElement.prototype, 'scrollHeight', 'get').mockImplementation(() => words.scrolled);
+  vi.spyOn(HTMLElement.prototype, 'clientHeight', 'get').mockImplementation(function (
+    this: HTMLElement,
+  ) {
+    return this === document.documentElement ? where.screenHeight : 500;
+  });
+  const user = userEvent.setup();
+  const { icon, cloud } = renderTheIconOfAState();
+  await user.tab();
+  expect(icon).toHaveFocus();
+
+  await user.tab();
+  expect(cloud).toHaveFocus();
+  expect(cloud).toBeVisible();
+  where.top = 700;
+  fireEvent.scroll(window);
+  expect(cloud.closest('[role="tooltip"]')).not.toHaveAttribute('data-out');
+
+  await user.keyboard('{Escape}');
+  expect(icon).toHaveFocus();
+  expect(cloud).not.toBeVisible();
+
+  await user.tab();
+  expect(screen.getByRole('button', { name: 'Next' })).toHaveFocus();
+  expect(cloud).not.toBeVisible();
+
+  // A text that fits takes no stop of the keyboard.
+  words.scrolled = 500;
+  where.top = 400;
+  await user.hover(icon);
+  expect(cloud).not.toHaveAttribute('tabindex');
+});
+
 it('leaves a closed cloud as it is when the page scrolls and the window changes', async () => {
   const where = placeOnAScreen(600);
   const user = userEvent.setup();

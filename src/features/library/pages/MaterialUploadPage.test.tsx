@@ -34,6 +34,8 @@ import {
 import MaterialUploadPage from './MaterialUploadPage';
 
 const TOO_LARGE = 'The file is larger than 50 MB. Split it and upload the parts.';
+const BEST_WITH =
+  'Works best with an English textbook where each exercise has a bold title, such as Exercise 1, the tasks are numbered, and the answers are in the Answer Key.';
 const NOT_A_PDF = 'The file is not a PDF or is damaged. Upload another PDF file.';
 
 function openTheUpload(user: MeResponse = teacher) {
@@ -246,10 +248,10 @@ it('asks for the limits together with the lists and does not wait for them', asy
   levels.letItGo();
 
   await user.click(await screen.findByRole('button', { name: 'About the file' }));
-  expect(screen.getByText('PDF with selectable text')).toBeVisible();
+  expect(screen.getByText(`PDF with selectable text. ${BEST_WITH}`)).toBeVisible();
   limits.letItGo();
   expect(
-    await screen.findByText('PDF with selectable text, up to 30 pages and 50 MB'),
+    await screen.findByText(`PDF with selectable text, up to 30 pages and 50 MB. ${BEST_WITH}`),
   ).toBeVisible();
 });
 
@@ -280,7 +282,9 @@ it('names the limits of the server in the hint', async () => {
 
   await user.click(button('About the file'));
 
-  expect(await screen.findByText('PDF with selectable text, up to 1 page and 10 MB')).toBeVisible();
+  expect(
+    await screen.findByText(`PDF with selectable text, up to 1 page and 10 MB. ${BEST_WITH}`),
+  ).toBeVisible();
 });
 
 it('works without the limits: the hint names no numbers, and a large file is left to the server', async () => {
@@ -290,7 +294,7 @@ it('works without the limits: the hint names no numbers, and a large file is lef
   await screen.findByRole('button', { name: 'Choose a file' });
 
   await user.click(button('About the file'));
-  expect(screen.getByText('PDF with selectable text')).toBeVisible();
+  expect(screen.getByText(`PDF with selectable text. ${BEST_WITH}`)).toBeVisible();
 
   const forms = takeTheUploads(() => refusedWith(400, 'material.too-many-pages'));
   await choose(user, 'Choose a file', aFile('book.pdf', uploadLimits.maxFileSizeBytes + 1));

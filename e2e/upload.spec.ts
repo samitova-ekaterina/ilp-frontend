@@ -131,6 +131,60 @@ test('the hint about the file opens over the form with the limits of the server'
   await expect(hint).toBeHidden();
 });
 
+for (const [language, size, best] of [
+  ['en', '150%', 'Works best with an English textbook'],
+  ['ru', '150%', 'Лучше всего подходит учебник английского'],
+  ['ru', '200%', 'Лучше всего подходит учебник английского'],
+] as const) {
+  test.describe(`on a phone with letters of ${size} in ${language}`, () => {
+    test.use({ user: { ...teacherAndLearner, interfaceLanguage: language } });
+
+    test('the hint about the file can be read to its end', async ({ page }) => {
+      await page.setViewportSize({ width: 360, height: 740 });
+      await page.goto(UPLOAD);
+      await expect(page.getByRole('combobox').first()).toBeVisible();
+      await page.addStyleTag({ content: `html { font-size: ${size} }` });
+      await page.locator('button[aria-expanded]').click();
+      const hint = page.getByText(best);
+
+      // The user scrolls the page to the hint, and the hint itself where it is higher than the screen.
+      await hint.evaluate((words) => {
+        words.scrollIntoView({ block: 'end' });
+        words.scrollTop = words.scrollHeight;
+      });
+
+      await expect(hint).toBeInViewport({ ratio: 1 });
+      const left = await hint.evaluate(
+        (words) => words.scrollHeight - words.clientHeight - words.scrollTop,
+      );
+      expect(left).toBeLessThanOrEqual(1);
+    });
+  });
+}
+
+test('the hint about the file is read to its end from the keyboard in a window enlarged four times', async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 320, height: 256 });
+  await openTheUpload(page);
+  await page.getByRole('button', { name: 'About the file' }).focus();
+  await page.keyboard.press('Enter');
+  const hint = page.getByText('Works best with an English textbook');
+
+  await page.keyboard.press('Tab');
+  await expect(hint).toBeFocused();
+  await page.keyboard.press('End');
+
+  await expect
+    .poll(() => hint.evaluate((words) => words.scrollHeight - words.clientHeight - words.scrollTop))
+    .toBeLessThanOrEqual(1);
+  await expect(hint).toBeVisible();
+
+  await page.keyboard.press('Escape');
+  await expect(hint).toBeHidden();
+  await expect(page.getByRole('button', { name: 'About the file' })).toBeFocused();
+});
+
 test('the file and the level stay when the window changes its width', async ({ page }) => {
   await openTheUpload(page);
   await choose(page, 'Choose a file', PDF);
@@ -239,9 +293,10 @@ test('the open hint is drawn over the menu on a very low screen', async ({ page 
   const met = await hint.evaluate((words) => {
     const box = words.getBoundingClientRect();
     const nav = document.querySelector('nav')!.getBoundingClientRect();
-    const [x, y] = [box.left + box.width / 2, box.bottom - 4];
+    // Inside the menu and inside the hint, also when the hint goes on under the bottom of the window.
+    const [x, y] = [box.left + box.width / 2, nav.top + 4];
     return {
-      overlap: nav.top < y && box.bottom > nav.top,
+      overlap: box.top < y && box.bottom > y,
       hint: words.contains(document.elementFromPoint(x, y)),
     };
   });

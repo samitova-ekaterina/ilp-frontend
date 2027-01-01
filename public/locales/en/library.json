@@ -26,6 +26,7 @@
     "hint_one": "PDF with selectable text, up to {{count}} page and {{size}} MB",
     "hint_other": "PDF with selectable text, up to {{count}} pages and {{size}} MB",
     "hint_no-limit": "PDF with selectable text",
+    "bestWith": "Works best with an English textbook where each exercise has a bold title, such as Exercise 1, the tasks are numbered, and the answers are in the Answer Key.",
     "level": "Material level",
     "notChosen": "Not chosen",
     "studyLanguage": "Study language",

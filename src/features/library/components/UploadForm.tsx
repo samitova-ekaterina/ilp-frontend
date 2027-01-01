@@ -202,7 +202,7 @@ export function UploadForm({ levels, studyLanguages, limits, role }: UploadFormP
           />
           <FileField
             file={chosen?.file ?? null}
-            hint={t('upload.hint', values)}
+            hint={`${t('upload.hint', values)}. ${t('upload.bestWith')}`}
             error={fileError}
             nameId={nameId}
             errorId={errorId}
