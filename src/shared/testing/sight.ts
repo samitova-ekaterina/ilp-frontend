@@ -11,7 +11,11 @@ const watchers = new Set<Watcher>();
 export function setInSight(target: Element, inSight: boolean): void {
   for (const watcher of watchers) {
     if (watcher.targets.has(target)) {
-      const entry = { target, isIntersecting: inSight } as IntersectionObserverEntry;
+      const entry = {
+        target,
+        isIntersecting: inSight,
+        intersectionRatio: inSight ? 1 : 0.9,
+      } as IntersectionObserverEntry;
       watcher.callback([entry], watcher.observer);
     }
   }

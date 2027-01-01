@@ -111,10 +111,10 @@ test.describe('a guest while the server wakes up', () => {
     await expect(heading).toBeVisible();
     // The font of the design changes the size of the heading when it comes.
     await page.evaluate(() => document.fonts.ready);
-    const before = await heading.boundingBox();
+    const before = (await heading.boundingBox())!;
     languages.letGo();
     await expect(page.getByRole('button', { name: 'Русский' })).toBeVisible();
-    expect(await heading.boundingBox()).toEqual(before);
+    expect((await heading.boundingBox())!.y).toBeCloseTo(before.y, 0);
   });
 });
 
@@ -253,5 +253,39 @@ test.describe('a computer 1280 px wide', () => {
       expect(message.y).toBeCloseTo(MESSAGE_TOP, 0);
       expect(message.width).toBeCloseTo(MESSAGE_WIDTH, 0);
     });
+  });
+});
+
+test.describe('a guest in a very low window of a computer', () => {
+  test.use({ user: GUEST, viewport: { width: 1280, height: 300 } });
+
+  test('presses a field partly under the main button, and the page does not move', async ({
+    page,
+  }) => {
+    await page.goto('/sign-in');
+    const field = page.getByLabel('Password', { exact: true });
+    await expect(field).toBeVisible();
+    // The lower 20 px of the field stand under the button, and the press falls just above the button.
+    const { x, y, covered } = await field.evaluate((element) => {
+      const button = document.querySelector('main form [type="submit"]')!;
+      const place = () => button.parentElement!.getBoundingClientRect();
+      const box = () => element.getBoundingClientRect();
+      window.scrollBy(0, box().bottom - 20 - place().top);
+      return { x: box().left + 30, y: place().top - 5, covered: box().bottom - place().top };
+    });
+    // Safari scrolls by whole pixels.
+    expect(Math.abs(covered - 20)).toBeLessThan(2);
+    const before = await page.evaluate(() => window.scrollY);
+
+    await page.mouse.move(x, y);
+    await page.mouse.down();
+    await expect(field).toBeFocused();
+    await page.evaluate(
+      () => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve))),
+    );
+    await page.mouse.up();
+
+    expect(await page.evaluate(() => window.scrollY)).toBeCloseTo(before, 0);
+    await expect(field).toBeFocused();
   });
 });

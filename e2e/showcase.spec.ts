@@ -173,6 +173,8 @@ test('every element a user presses on the showcase gives at least 48 by 48 px to
   await expect(page.getByRole('button', { name: 'Close the message' })).toBeVisible();
   await expect(page.getByRole('button', { name: 'Русский' })).toBeVisible();
   await expect(page.getByRole('button', { name: 'Polski' })).toBeVisible();
+  // The message stands still over a page that scrolls: it is measured where the page begins, and not over a chance row.
+  await page.evaluate(() => window.scrollTo(0, 0));
 
   const pressables = await pressablesOn(page);
 

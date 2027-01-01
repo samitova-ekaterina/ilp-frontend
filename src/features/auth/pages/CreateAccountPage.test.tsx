@@ -107,9 +107,15 @@ async function fillTheFirstScreen(user: User, country = 'LT') {
   await screen.findByLabelText('Age');
 }
 
+// The place of the main button is watched too, but it stands outside the box of the terms.
+const endOfTheTerms = () =>
+  watched()
+    .filter((element) => element.closest('[role="region"]'))
+    .at(-1);
+
 async function readTheTerms() {
   await screen.findByRole('region', { name: 'Terms and policy' });
-  act(() => setInSight(watched().at(-1)!, true));
+  act(() => setInSight(endOfTheTerms()!, true));
 }
 
 async function asAnAdult(user: User, role = 'teacher') {
@@ -559,14 +565,14 @@ it('reads the terms anew also when the server gives the same version again', asy
   const { user } = open();
   await fillTheFirstScreen(user);
   await asAnAdult(user);
-  const oldEnd = watched().at(-1);
+  const oldEnd = endOfTheTerms();
 
   await user.click(screen.getByRole('button', { name: 'Create account' }));
   await screen.findByText('The terms have changed. Read them again and agree.');
   const agree = screen.getByRole('checkbox', { name: 'I agree to the Terms and policy' });
   expect(agree).toBeDisabled();
   // The old text has gone: the end of the text that has come again is watched anew.
-  await waitFor(() => expect(watched().at(-1)).not.toBe(oldEnd));
+  await waitFor(() => expect(endOfTheTerms()).not.toBe(oldEnd));
   await readTheTerms();
 
   expect(agree).toBeEnabled();
