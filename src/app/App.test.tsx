@@ -56,7 +56,7 @@ it.each([
   ['/library/upload', 'Upload material'],
   ['/library/materials/2/split', 'Document split'],
   ['/library/materials/2/report', 'Clothes worksheet'],
-  ['/library/materials/2/flagged', 'Confirmation of flagged items'],
+  ['/library/materials/2/flagged', 'Flagged places'],
   ['/library/exercises/9/presentation', 'Exercise presentation'],
   ['/today', 'Today'],
   ['/today/tasks/4', 'Task and answer result'],

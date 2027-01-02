@@ -83,6 +83,15 @@ export function useOnItsWay(key: ActionKey): boolean {
   return actions((state) => onItsWay(key, state[key]));
 }
 
+// Actions that change the same thing go one at a time: none of them is asked for while another one is on its way.
+export function isAnyOnItsWay(keys: readonly ActionKey[]): boolean {
+  return keys.some(isOnItsWay);
+}
+
+export function useAnyOnItsWay(keys: readonly ActionKey[]): boolean {
+  return actions((state) => keys.some((key) => onItsWay(key, state[key])));
+}
+
 // The choice on its way, or nothing: a switch shows it, not the saved choice, until the answer comes.
 export function useChoiceOnItsWay(key: ActionKey): { value: unknown } | null {
   const action = actions((state) => state[key]);

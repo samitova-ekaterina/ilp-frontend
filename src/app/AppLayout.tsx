@@ -2,6 +2,7 @@ import { useQueryClient } from '@tanstack/react-query';
 import { type ReactNode, Suspense, useEffect } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Outlet, useLocation, useNavigation } from 'react-router';
+import { ActionMessage } from '../shared/components/ActionMessage';
 import { ErrorMessage } from '../shared/components/ErrorMessage';
 import { LanguageSwitcher } from '../shared/components/LanguageSwitcher';
 import { LoadingPlaceholder } from '../shared/components/LoadingPlaceholder';
@@ -46,7 +47,7 @@ export function AppLayout() {
   const { t } = useTranslation();
   const navigation = useNavigation();
   const { pathname, search, hash } = useLocation();
-  const { forGuest, forEveryone, ownSignIn, role } = useOpenedRoute();
+  const { forGuest, forEveryone, ownSignIn, noMenuOnPhone, role } = useOpenedRoute();
   const me = useMe();
   // A page for everyone looks as a page of a guest to a guest and as a page of the sections to a signed-in user.
   const guestLook = forGuest || (forEveryone && me.data === null);
@@ -180,6 +181,7 @@ export function AppLayout() {
       <div
         className={guestLook ? `${styles.shell} ${styles.guest}` : styles.shell}
         data-layout={guestLook ? 'guest' : undefined}
+        data-no-menu-on-phone={noMenuOnPhone || undefined}
       >
         {guestLook ? (
           <div className={styles.language}>
@@ -190,6 +192,7 @@ export function AppLayout() {
         )}
         <div className={styles.content}>
           <main id={CONTENT_ID} tabIndex={-1} className={styles.main}>
+            <ActionMessage />
             {/* Under the heading of every page, as on the frame ProfileUnconfirmed. */}
             <UnderTheHeading value={unconfirmed ? <EmailConfirmationLine /> : null}>
               {page}

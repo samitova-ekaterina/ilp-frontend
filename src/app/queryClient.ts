@@ -85,7 +85,10 @@ declare module '@tanstack/react-query' {
     // A page that puts the failure of its request in place of itself marks the request, so it is not told twice.
     // Until read: once the page shows what was read, a failure of a new reading is told at the top of the screen,
     // and after the page is left it is told nowhere: it says nothing of what the user does by then.
-    queryMeta: { failureShownByThePage?: boolean | 'untilRead' };
+    // A page that shows nothing of what it has read once that is out of date says itself when it is so.
+    queryMeta: {
+      failureShownByThePage?: boolean | 'untilRead' | ((answer: unknown) => boolean);
+    };
   }
 }
 
@@ -176,6 +179,9 @@ function tellAboutALeftForm(
 
 function isShownByItsPage(query: Query<unknown, unknown>): boolean {
   const shown = query.meta?.failureShownByThePage;
+  if (typeof shown === 'function') {
+    return !query.isActive() || shown(query.state.data);
+  }
   return (
     shown === true ||
     (shown === 'untilRead' && (query.state.data === undefined || !query.isActive()))

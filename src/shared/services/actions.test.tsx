@@ -17,6 +17,7 @@ import {
   goingOut,
   holdBack,
   isActionTakenBack,
+  isAnyOnItsWay,
   isAskedFor,
   isOnItsWay,
   isTakenBack,
@@ -25,6 +26,7 @@ import {
   ofTheLink,
   sayThatTheUserIsStillSignedIn,
   takeBack,
+  useAnyOnItsWay,
   useChoiceOnItsWay,
   useOnItsWay,
   useResultOfTheLink,
@@ -72,6 +74,21 @@ it('lets an action be asked for once until its answer comes', () => {
   });
 
   expect(result.current).toBe(true);
+});
+
+it('tells of several actions whether any of them is on its way', () => {
+  const { result } = renderHook(() => useAnyOnItsWay(['name', 'email']));
+  expect(isAnyOnItsWay(['name', 'email'])).toBe(false);
+
+  act(() => void askOnce('password'));
+  expect(result.current).toBe(false);
+  act(() => void askOnce('email'));
+
+  expect(result.current).toBe(true);
+  expect(isAnyOnItsWay(['name', 'email'])).toBe(true);
+  expect(isAnyOnItsWay(['name'])).toBe(false);
+  act(() => answered('email', numberOf('email')));
+  expect(result.current).toBe(false);
 });
 
 it('gives the request the number of the press, and a new number once the action was taken back', () => {

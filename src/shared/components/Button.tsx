@@ -1,8 +1,9 @@
-import type { ReactNode, Ref } from 'react';
+import type { MouseEvent, ReactNode, Ref } from 'react';
 import styles from './Button.module.css';
 
 type ButtonProps = {
-  variant: 'main' | 'secondary' | 'accent' | 'danger';
+  // notYet: something else is to be done first, and a press says what.
+  variant: 'main' | 'secondary' | 'accent' | 'danger' | 'notYet';
   disabled?: boolean;
   // The id of the words that add to the name, as the name of the chosen file or why it is refused.
   describedBy?: string;
@@ -11,7 +12,7 @@ type ButtonProps = {
 } & (
   | {
       type?: 'button';
-      onClick: () => void;
+      onClick: (press: MouseEvent<HTMLButtonElement>) => void;
       // Cannot be pressed for a while and stays where it is, as Show more: unlike a disabled one it keeps the focus.
       busy?: boolean;
     }

@@ -30,11 +30,12 @@ export function RouteErrorPage() {
   // At once and not at the leaving: the same address may be chosen again, and this page then stays.
   useEffect(forgetTheFailures, [error]);
 
+  let message = <ErrorMessage title={t('errors.page.title')} text={t('errors.page.text')} />;
   if (status === FORBIDDEN) {
-    return <ErrorMessage title={t('errors.forbidden.title')} />;
+    message = <ErrorMessage title={t('errors.forbidden.title')} />;
+  } else if (status === NOT_FOUND) {
+    message = <ErrorMessage title={t('errors.notFound.title')} />;
   }
-  if (status === NOT_FOUND) {
-    return <ErrorMessage title={t('errors.notFound.title')} />;
-  }
-  return <ErrorMessage title={t('errors.page.title')} text={t('errors.page.text')} />;
+  // The mark brings back the menu of a page that has none on a phone: nothing else leads from here.
+  return <div data-page-failed="">{message}</div>;
 }

@@ -1,5 +1,6 @@
 import '@fontsource-variable/inter';
 import { zodResolver } from '@hookform/resolvers/zod';
+import i18n from 'i18next';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { ArrowDownUp, CircleX, Trash2 } from 'lucide-react';
 import { StrictMode, useState, type JSX } from 'react';
@@ -37,6 +38,7 @@ import { TermsBox } from '../../src/shared/components/TermsBox';
 import { TextButton } from '../../src/shared/components/TextButton';
 import { TextField } from '../../src/shared/components/TextField';
 import { TextLink } from '../../src/shared/components/TextLink';
+import { ActionMessage } from '../../src/shared/components/ActionMessage';
 import { ToastList } from '../../src/shared/components/ToastList';
 import { Tooltip } from '../../src/shared/components/Tooltip';
 import { startI18n } from '../../src/shared/i18n/i18n';
@@ -51,6 +53,15 @@ import { POLICY, SHORT_POLICY } from './policy';
 import styles from './showcase.module.css';
 
 const nothing = () => {};
+
+// Its words are in the texts of the library, which the pages of the library ask for themselves.
+async function offerAnAction(): Promise<void> {
+  await i18n.loadNamespaces('library');
+  useToasts.getState().offer({
+    says: 'library:places.excluded',
+    offers: { label: 'library:places.return', onAct: nothing, waitsFor: [] },
+  });
+}
 
 // The showcase opens without the server, so the languages the server gives are put in beforehand.
 const LANGUAGES: Language[] = [
@@ -292,6 +303,9 @@ function Showcase() {
           <Button variant="accent" onClick={nothing}>
             Parse again
           </Button>
+          <Button variant="notYet" onClick={nothing}>
+            Not yet
+          </Button>
         </div>
       </section>
 
@@ -345,7 +359,11 @@ function Showcase() {
           <Button variant="secondary" onClick={() => useToasts.getState().show('errors.network')}>
             Show an error
           </Button>
+          <Button variant="secondary" onClick={() => void offerAnAction()}>
+            Show a message with an action
+          </Button>
         </div>
+        <ActionMessage />
       </section>
 
       <section aria-labelledby="waiting" className={styles.card}>

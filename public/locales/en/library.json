@@ -84,8 +84,29 @@
     "reported_as_wrong": "Reported as wrong",
     "other": "Check this place"
   },
-  "flagged": {
-    "title": "Confirmation of flagged items"
+  "places": {
+    "title": "Flagged places",
+    "counter": "{{current}} of {{total}}",
+    "previous": "Previous place",
+    "next": "Next place",
+    "label": "Places",
+    "exercise": "Exercise {{number}}",
+    "page": "page {{page}}",
+    "task": "{{exercise}} · task {{task}}",
+    "header": "{{exercise}}, page {{page}}.",
+    "checked": "Checked",
+    "notChecked": "Not checked",
+    "notParsed": "Not parsed",
+    "confirm": "Confirm this place",
+    "noAnswer": "There must be at least one answer. Add one first.",
+    "exclude": "Exclude exercise",
+    "excluded": "Exercise excluded",
+    "return": "Return",
+    "allChecked": "All places checked",
+    "none": "No flagged places",
+    "tasks": "Tasks",
+    "key": "Key",
+    "words": "Words to choose from"
   },
   "presentation": {
     "title": "Exercise presentation"

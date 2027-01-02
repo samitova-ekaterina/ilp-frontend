@@ -186,6 +186,23 @@ test('every element a user presses on the showcase gives at least 48 by 48 px to
   expect(tooClose(pressables)).toEqual([]);
 });
 
+test('a message with an action stands in the page, and both its buttons are large enough to press', async ({
+  page,
+}) => {
+  await openTheShowcase(page);
+  await page.getByRole('button', { name: 'Show a message with an action' }).click();
+  await expect(page.getByRole('button', { name: 'Return' })).toBeFocused();
+
+  const pressables = await pressablesOn(page);
+
+  expect(pressables.map(({ name }) => name)).toEqual(
+    expect.arrayContaining(['Return', 'Close the message']),
+  );
+  expect(tooSmall(pressables)).toEqual([]);
+  expect(tooClose(pressables)).toEqual([]);
+  expect(await problemsOn(page)).toEqual([]);
+});
+
 test('the check of the size finds a button too low and a button too narrow to press', async ({
   page,
 }) => {
