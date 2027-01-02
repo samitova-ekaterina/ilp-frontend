@@ -1140,3 +1140,20 @@ describe('an answer that is not the one described', () => {
     expect(told()).toBe(0);
   });
 });
+
+it.each([
+  [false, true],
+  [true, false],
+])(
+  'keeps a place for the keyboard when the width changes from wide %s to %s',
+  async (before, after) => {
+    setWideScreen(before);
+    theServerHas([food, travel]);
+    const user = openTheLibrary();
+    await user.click(await screen.findByRole('button', { name: /^Travel/ }));
+
+    act(() => setWideScreen(after));
+
+    expect(screen.getByRole('heading', { level: 1 })).toHaveFocus();
+  },
+);

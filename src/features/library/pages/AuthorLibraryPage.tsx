@@ -11,13 +11,16 @@ import { MainActions } from '../../../shared/components/MainActions';
 import { PageHeading } from '../../../shared/components/PageHeading';
 import { UPLOAD_PATH } from '../../../shared/services/libraryPaths';
 import { failureKey } from '../../../shared/services/request';
+import { useWideScreen } from '../../../shared/services/wideScreen';
 import { MaterialList } from '../components/MaterialList';
 import { useMaterialLevelCounts } from '../services/materialLevelCounts';
 import { useMaterials } from '../services/materials';
 import { useParsingWatch } from '../services/parsingWatch';
 import styles from './AuthorLibraryPage.module.css';
 
-function Materials({ list }: { list: ReturnType<typeof useMaterials> }) {
+type MaterialsProps = { list: ReturnType<typeof useMaterials>; wide: boolean };
+
+function Materials({ list, wide }: MaterialsProps) {
   const { t } = useTranslation(['library', 'common']);
   const counts = useMaterialLevelCounts();
   // Kept while the page is open: a heading may go and come back with the width or with a new reading.
@@ -40,7 +43,13 @@ function Materials({ list }: { list: ReturnType<typeof useMaterials> }) {
   const numbers = counts.isError ? undefined : counts.data;
   return (
     <>
-      <MaterialList materials={list.data} counts={numbers} folded={folded} onFold={setFolded} />
+      <MaterialList
+        materials={list.data}
+        counts={numbers}
+        wide={wide}
+        folded={folded}
+        onFold={setFolded}
+      />
       {list.hasNextPage || isLoading ? (
         <div className={styles.more}>
           <Button variant="secondary" busy={isLoading} onClick={list.showMore}>
@@ -54,10 +63,12 @@ function Materials({ list }: { list: ReturnType<typeof useMaterials> }) {
 
 const NOTHING_TO_WATCH: [] = [];
 
-// The list is read here, so that the heading is drawn with it: it takes the focus of what goes from the page with a new list.
+// The list and the width are read here, so that the heading is drawn with each change of them: it takes the focus of
+// what goes from the page with a new list or with the rows of the other width.
 export default function AuthorLibraryPage() {
   const { t } = useTranslation(['library', 'common']);
   const list = useMaterials();
+  const wide = useWideScreen();
   useParsingWatch(list.data ?? NOTHING_TO_WATCH, list.readAgain);
   const sort = (
     <IconButton bare label={t('list.sort')} icon={ArrowDownUp} onClick={list.turnTheOrder} />
@@ -65,7 +76,7 @@ export default function AuthorLibraryPage() {
   return (
     <>
       <PageHeading aside={list.data?.length ? sort : null}>{t('common:menu.library')}</PageHeading>
-      <Materials list={list} />
+      <Materials list={list} wide={wide} />
       <MainActions>
         <ButtonLink main to={UPLOAD_PATH}>
           {t('common:uploadMaterial')}

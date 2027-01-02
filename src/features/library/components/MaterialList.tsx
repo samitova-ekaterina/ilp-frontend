@@ -4,7 +4,6 @@ import type {
   MaterialLevelCountResponse,
   MaterialSummaryResponse,
 } from '../../../shared/models/api';
-import { useWideScreen } from '../../../shared/services/wideScreen';
 import { groupsByLevel, type MaterialView, viewsOf } from '../services/materialView';
 import styles from './MaterialList.module.css';
 import { MaterialRow } from './MaterialRow';
@@ -24,14 +23,14 @@ function Rows({ rows, wide, label }: { rows: Row[]; wide: boolean; label?: strin
 type MaterialListProps = {
   materials: MaterialSummaryResponse[];
   counts: MaterialLevelCountResponse[] | undefined;
+  wide: boolean;
   folded: readonly string[];
   onFold: (folded: readonly string[]) => void;
 };
 
 // On a phone the cards stand under the headings of their levels, on a computer each row names its level.
-export function MaterialList({ materials, counts, folded, onFold }: MaterialListProps) {
+export function MaterialList({ materials, counts, wide, folded, onFold }: MaterialListProps) {
   const { t } = useTranslation(['library', 'common']);
-  const wide = useWideScreen();
   const views = viewsOf(materials);
   const rows = materials.map((material, index) => ({ material, view: views[index] }));
   if (wide) {
