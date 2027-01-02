@@ -43,6 +43,13 @@ it('keeps the focus while it is busy and does nothing when it is pressed', async
   expect(pressed).toHaveBeenCalledTimes(1);
 });
 
+it('cannot be written as a busy button of a form: a press or Enter would still send the form', () => {
+  // @ts-expect-error The types refuse it: a form on its way disables its button.
+  const wrong = <Button variant="main" type="submit" busy />;
+
+  expect(wrong).toBeDefined();
+});
+
 it('does not send a form it stands in', async () => {
   const user = userEvent.setup();
   const send = vi.fn((event: SubmitEvent) => event.preventDefault());
