@@ -19,8 +19,9 @@ function bringOut(focused: Element, buttons: Element): void {
     Math.max(element.top, place.top) + 1,
   );
   if (buttons.contains(drawn)) {
-    // An element higher than the place left for it is read from its beginning.
-    window.scrollBy(0, Math.min(covered, element.top));
+    // An element higher than the place left for it is read from its beginning. Safari drops the part of a pixel asked
+    // for and would leave it covered, so a whole one is asked for.
+    window.scrollBy(0, Math.min(Math.ceil(covered), element.top));
   }
 }
 
