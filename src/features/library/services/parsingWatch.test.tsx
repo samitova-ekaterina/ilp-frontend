@@ -288,16 +288,23 @@ it('keeps the pause of the server when the materials change', async () => {
   expect(asked).toHaveLength(2);
 });
 
-it('waits a minute at most, whatever the server names', async () => {
-  theServerSays('Travel', { retryAfter: '2592000' });
+it.each([
+  ['60', 60],
+  ['61', 61],
+  ['120', 120],
+  ['86400', 86_400],
+  // Longer than the server can be set to: only by mistake.
+  ['86401', 86_400],
+  ['2592000', 86_400],
+])('sets the next question by %s of the server after %i seconds', async (named, seconds) => {
+  const timers = vi.spyOn(window, 'setTimeout');
+  theServerSays('Travel', { retryAfter: named });
   watch([queued('Travel')]);
+
   await pass(1.2);
 
-  await pass(59);
   expect(asked).toHaveLength(1);
-  await pass(1);
-
-  expect(asked).toHaveLength(2);
+  expect(timers.mock.calls.map(([, pause]) => pause)).toContain(seconds * 1000);
 });
 
 it('asks nothing in a hidden tab, and at once when the user comes back', async () => {
@@ -353,7 +360,10 @@ it('does not begin anew after a failure when the user comes back to the tab', as
   watch([queued('Travel')]);
   await pass(1.2);
 
-  document.dispatchEvent(new Event('visibilitychange'));
+  for (const sight of ['hidden', 'visible'] as const) {
+    visibility = sight;
+    document.dispatchEvent(new Event('visibilitychange'));
+  }
   await pass(2);
 
   expect(asked).toHaveLength(1);
@@ -421,4 +431,232 @@ it('waits for the connection and then goes on with one question', async () => {
 
   expect(asked).toHaveLength(1);
   expect(readAgain).toHaveBeenCalledTimes(1);
+});
+
+// A question on its way until the test answers it, and whether the page has withdrawn it.
+function theQuestionsAreHeld(answer: () => Response) {
+  const held = anAnswerHeldBack();
+  const withdrawn: string[] = [];
+  server.use(
+    http.get('/api/v1/materials/:id', async ({ params, request }) => {
+      request.signal.addEventListener('abort', () => withdrawn.push(String(params.id)));
+      await held.held();
+      return answer();
+    }),
+  );
+  return { ...held, withdrawn };
+}
+
+const isParsed = () => HttpResponse.json({ ...material, status: 'parsed', state: null });
+
+it.each<[string, (hook: ReturnType<typeof watch>) => void]>([
+  ['the page is left', ({ unmount }) => unmount()],
+  ['the list names other materials', ({ show }) => show([inTheLibrary('Food')])],
+])('withdraws a question on its way when %s', async (_, leave) => {
+  const question = theQuestionsAreHeld(isParsed);
+  const hook = watch([queued('Travel')]);
+  await pass(1.2);
+  expect(question.asked()).toBe(1);
+
+  leave(hook);
+  await pass(0.1);
+
+  expect(question.withdrawn).toEqual(['id-of-Travel']);
+  expect(told()).toEqual([]);
+  question.letItGo();
+});
+
+it('asks anew, and does not wait for the question of the page left before', async () => {
+  const old = theQuestionsAreHeld(isParsed);
+  const first = watch([queued('Travel')]);
+  await pass(1.2);
+  first.unmount();
+  let questions = 0;
+  server.use(
+    http.get('/api/v1/materials/:id', () => {
+      questions += 1;
+      return isParsed();
+    }),
+  );
+  const readAgain = vi.fn(async () => true);
+  renderHook(() => useParsingWatch([queued('Travel')], readAgain), {
+    wrapper: ({ children }) => withRequests(children, first.requests),
+  });
+
+  await pass(1.2);
+
+  expect(questions).toBe(1);
+  expect(readAgain).toHaveBeenCalledTimes(1);
+  old.letItGo();
+});
+
+it('withdraws the question as the tab is hidden, reads nothing there, and asks at the return', async () => {
+  const question = theQuestionsAreHeld(isParsed);
+  const { readAgain } = watch([queued('Travel')]);
+  await pass(1.2);
+  visibility = 'hidden';
+  document.dispatchEvent(new Event('visibilitychange'));
+  question.letItGo();
+  await pass(3);
+  expect(question.withdrawn).toEqual(['id-of-Travel']);
+  expect(question.asked()).toBe(1);
+  expect(readAgain).not.toHaveBeenCalled();
+  expect(told()).toEqual([]);
+
+  visibility = 'visible';
+  document.dispatchEvent(new Event('visibilitychange'));
+  await pass(0.1);
+
+  expect(question.asked()).toBe(2);
+  expect(readAgain).toHaveBeenCalledTimes(1);
+});
+
+it('hidden and seen again at once asks one question anew and goes on', async () => {
+  const question = theQuestionsAreHeld(() => HttpResponse.json({ ...material, state: 'queued' }));
+  watch([queued('Travel')]);
+  await pass(1.2);
+
+  for (const sight of ['hidden', 'visible'] as const) {
+    visibility = sight;
+    document.dispatchEvent(new Event('visibilitychange'));
+  }
+  await pass(0.1);
+  expect(question.asked()).toBe(2);
+  question.letItGo();
+  await pass(0.9);
+  expect(question.asked()).toBe(2);
+  await pass(0.4);
+
+  expect(question.asked()).toBe(3);
+  expect(told()).toEqual([]);
+});
+
+it('a question that waits for the connection in a hidden tab does not go with the connection back', async () => {
+  watch([queued('Travel')]);
+  onlineManager.setOnline(false);
+  await pass(1.2);
+  visibility = 'hidden';
+  document.dispatchEvent(new Event('visibilitychange'));
+
+  onlineManager.setOnline(true);
+  await pass(2);
+  expect(asked).toEqual([]);
+
+  visibility = 'visible';
+  document.dispatchEvent(new Event('visibilitychange'));
+  await pass(0.1);
+  expect(asked).toEqual(['Travel']);
+});
+
+it('makes no further attempts once the page is left', async () => {
+  theServerSays('Travel', { code: 500 });
+  const requests = new QueryClient({ defaultOptions: { queries: { retry: 2, retryDelay: 300 } } });
+  const { unmount } = renderHook(() => useParsingWatch([queued('Travel')], async () => true), {
+    wrapper: ({ children }) => withRequests(children, requests),
+  });
+  await pass(1.2);
+  expect(asked).toHaveLength(1);
+
+  unmount();
+  await pass(2);
+
+  expect(asked).toHaveLength(1);
+});
+
+it.each([true, false])(
+  'goes on with the other materials however the reading for the ones before has ended: %s',
+  async (isRead) => {
+    theServerSays('Travel', { status: 'parsed', state: null });
+    let listsAreRead: (isRead: boolean) => void = () => {};
+    const readAgain = vi.fn(() => new Promise<boolean>((resolve) => (listsAreRead = resolve)));
+    const { show } = watch([queued('Travel')], readAgain);
+    await pass(1.2);
+    expect(readAgain).toHaveBeenCalledTimes(1);
+
+    show([queued('Work')]);
+    listsAreRead(isRead);
+    await pass(2.3);
+    // The state changes while the page is open: the watch begins anew and is not ended by that failure.
+    show([parsing('Work')]);
+    asked = [];
+    await pass(1.2);
+
+    expect(asked).toEqual(['Work']);
+  },
+);
+
+it.each([
+  ['without a body', () => new HttpResponse(null)],
+  ['null', () => HttpResponse.json(null)],
+  ['of another kind', () => HttpResponse.json({ id: 'id-of-Travel' })],
+  ['not JSON', () => new HttpResponse('<html></html>')],
+])('tells once of an answer %s and stops', async (_, answer) => {
+  let questions = 0;
+  server.use(
+    http.get('/api/v1/materials/:id', () => {
+      questions += 1;
+      return answer();
+    }),
+  );
+  watch([queued('Travel')]);
+
+  await pass(4);
+
+  expect(told()).toEqual(['errors.unexpected']);
+  expect(questions).toBe(1);
+});
+
+it('withdraws only its own questions', async () => {
+  const question = theQuestionsAreHeld(isParsed);
+  const { requests, unmount } = watch([queued('Travel')]);
+  await pass(1.2);
+  let give: (list: string) => void = () => {};
+  const list = requests.fetchQuery({
+    queryKey: ['materials', 'list'],
+    queryFn: ({ signal }) =>
+      new Promise<string>((resolve, reject) => {
+        give = resolve;
+        signal.addEventListener('abort', () => reject(new Error('withdrawn')));
+      }),
+  });
+
+  unmount();
+  give('the list');
+
+  await expect(list).resolves.toBe('the list');
+  question.letItGo();
+});
+
+it('goes on after a question withdrawn by a change of the list, also at the next change', async () => {
+  const question = theQuestionsAreHeld(() => HttpResponse.json({ ...material, state: 'queued' }));
+  const { show } = watch([queued('Travel')]);
+  await pass(1.2);
+
+  show([queued('Work')]);
+  await pass(0.2);
+  show([queued('Weather')]);
+  question.letItGo();
+  await pass(1.2);
+
+  expect(question.asked()).toBe(2);
+});
+
+it('asks nothing while the lists are read again, also when the tab is hidden and seen meanwhile', async () => {
+  theServerSays('Travel', { status: 'parsed', state: null });
+  let listsAreRead: (isRead: boolean) => void = () => {};
+  const readAgain = vi.fn(() => new Promise<boolean>((resolve) => (listsAreRead = resolve)));
+  watch([queued('Travel')], readAgain);
+  await pass(1.2);
+  expect(readAgain).toHaveBeenCalledTimes(1);
+
+  for (const sight of ['hidden', 'visible'] as const) {
+    visibility = sight;
+    document.dispatchEvent(new Event('visibilitychange'));
+  }
+  await pass(1.5);
+  expect(asked).toHaveLength(1);
+
+  listsAreRead(true);
+  await pass(1.2);
+  expect(asked).toHaveLength(2);
 });

@@ -35,11 +35,12 @@ function Materials({ list }: { list: ReturnType<typeof useMaterials> }) {
   if (list.data.length === 0) {
     return <EmptyText>{t('list.empty')}</EmptyText>;
   }
-  // Also while the rows come in the other order: the user sees that the press has been taken.
-  const isLoading = list.isFetchingNextPage || list.isPlaceholderData;
+  const isLoading = list.isMoreOnItsWay;
+  // Numbers that could not be read anew are no numbers of these rows.
+  const numbers = counts.isError ? undefined : counts.data;
   return (
     <>
-      <MaterialList materials={list.data} counts={counts.data} folded={folded} onFold={setFolded} />
+      <MaterialList materials={list.data} counts={numbers} folded={folded} onFold={setFolded} />
       {list.hasNextPage || isLoading ? (
         <div className={styles.more}>
           <Button variant="secondary" busy={isLoading} onClick={list.showMore}>

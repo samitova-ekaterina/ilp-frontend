@@ -1,15 +1,15 @@
-import { useQueryClient } from '@tanstack/react-query';
+import { isCancelledError, useQueryClient } from '@tanstack/react-query';
 import { useEffect, useEffectEvent, useRef } from 'react';
 import type { MaterialSummaryResponse } from '../../../shared/models/api';
 import { isApiError } from '../../../shared/services/request';
 import { tellTheFailure } from './failure';
-import { readMaterial, type ReadMaterial } from './material';
+import { readMaterial, type ReadMaterial, withdrawTheQuestions } from './material';
 
 const PROCESSING = 'processing';
 const NOT_FOUND = 404;
 const SHORTEST_PAUSE_SECONDS = 1;
-// The server asks for seconds; a longer pause could only come by mistake, and the row would stand still.
-const LONGEST_PAUSE_SECONDS = 60;
+// A day, the longest pause the server can be set to; a longer one could only come by mistake.
+const LONGEST_PAUSE_SECONDS = 86_400;
 
 type Watched = Pick<MaterialSummaryResponse, 'id' | 'state'>;
 
@@ -60,11 +60,11 @@ export function useParsingWatch(
       return;
     }
     let timer: number | undefined;
-    // Waiting for its time; otherwise a question is on its way, or a failure has ended the watch.
-    let isWaiting = false;
+    // Null while the lists are read again, and after a failure, which ends the watch.
+    let stage: 'waiting' | 'asking' | null;
     let isLeft = false;
     const wait = () => {
-      isWaiting = true;
+      stage = 'waiting';
       timer = window.setTimeout(ask, pause.current * 1000);
     };
     async function ask(): Promise<void> {
@@ -72,31 +72,39 @@ export function useParsingWatch(
       if (document.visibilityState === 'hidden') {
         return;
       }
-      isWaiting = false;
+      stage = 'asking';
       try {
         const answers = await Promise.all(
           own.map(({ id }) => readOrDeleted(readMaterial(client, id))),
         );
+        stage = null;
+        pause.current = pauseAfter(answers);
+        const isOutOfDate = own.some((one, index) => hasChanged(one, answers[index]));
+        const isRead = !isOutOfDate || (await readTheLists());
+        // Of other materials by now: how this reading has ended says nothing of them.
         if (isLeft) {
           return;
         }
-        pause.current = pauseAfter(answers);
-        const isOutOfDate = own.some((one, index) => hasChanged(one, answers[index]));
-        if (isOutOfDate && !(await readTheLists())) {
-          hasFailed.current = true;
-        } else if (!isLeft) {
+        if (isRead) {
           wait();
+        } else {
+          hasFailed.current = true;
         }
       } catch (error) {
-        if (!isLeft) {
+        // Withdrawn: the page is left, the list names others, or the tab is hidden and the question waits for the return.
+        if (!isCancelledError(error)) {
+          stage = null;
           hasFailed.current = true;
           tellTheFailure(error);
         }
       }
     }
-    // Hidden: the timer stops, and the time of the question comes with the return.
+    // Hidden: the timer stops, a question on its way is withdrawn, and the time to ask comes with the return.
     const onAChangeOfSight = () => {
-      if (isWaiting) {
+      if (stage === 'asking' && document.visibilityState === 'hidden') {
+        stage = 'waiting';
+        withdrawTheQuestions(client);
+      } else if (stage === 'waiting') {
         window.clearTimeout(timer);
         void ask();
       }
@@ -106,6 +114,7 @@ export function useParsingWatch(
     return () => {
       isLeft = true;
       window.clearTimeout(timer);
+      withdrawTheQuestions(client);
       document.removeEventListener('visibilitychange', onAChangeOfSight);
     };
   }, [client, watched]);

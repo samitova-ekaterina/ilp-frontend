@@ -1,3 +1,4 @@
+import { focusManager, onlineManager, QueryClient } from '@tanstack/react-query';
 import { act, renderHook, waitFor } from '@testing-library/react';
 import { http, HttpResponse } from 'msw';
 import { expect, it } from 'vitest';
@@ -7,6 +8,7 @@ import { useCurrentRole } from '../../../shared/services/currentRole';
 import { anAnswerHeldBack } from '../../../shared/testing/heldAnswer';
 import { silenceTheErrorLog } from '../../../shared/testing/log';
 import { newRequests, withRequests } from '../../../shared/testing/render';
+import { requestsTo } from '../../../shared/testing/requests';
 import {
   inTheLibrary,
   learner,
@@ -23,7 +25,7 @@ import {
 import { valuesOf } from './audience';
 import { useMaterialLevelCounts } from './materialLevelCounts';
 import { useMaterials } from './materials';
-import { readTheMaterialsAgain } from './materialUpload';
+import { readTheMaterialsAgain } from './materialReadings';
 
 const food = inTheLibrary('Food');
 const travel = inTheLibrary('Travel');
@@ -35,18 +37,6 @@ function open<T>(useReading: () => T, user: MeResponse = teacher, requests = new
   return { ...renderHook(useReading, { wrapper }), requests };
 }
 
-// The queries of the requests in the order they have come.
-function asked(path: string): string[] {
-  const queries: string[] = [];
-  server.events.on('request:start', ({ request }) => {
-    const { pathname, search } = new URL(request.url);
-    if (pathname === path) {
-      queries.push(search);
-    }
-  });
-  return queries;
-}
-
 const names = (materials: { name: string }[] | undefined) => materials?.map(({ name }) => name);
 
 it.each<[string, MeResponse, Role | null, string]>([
@@ -56,8 +46,8 @@ it.each<[string, MeResponse, Role | null, string]>([
   ['those for oneself for both roles as a learner', teacherAndLearner, 'learner', 'self'],
 ])('asks for %s, in the list and in the numbers of the levels', async (_, user, role, audience) => {
   useCurrentRole.setState({ role });
-  const lists = asked(MATERIALS_PATH);
-  const counts = asked(LEVEL_COUNTS_PATH);
+  const lists = requestsTo(MATERIALS_PATH);
+  const counts = requestsTo(LEVEL_COUNTS_PATH);
   const { result } = open(() => [useMaterials(), useMaterialLevelCounts()] as const, user);
 
   await waitFor(() => expect(result.current.every(({ isSuccess }) => isSuccess)).toBe(true));
@@ -69,8 +59,8 @@ it.each<[string, MeResponse, Role | null, string]>([
 
 it('asks for nothing before it is known who the user is', async () => {
   const whoAmI = anAnswerHeldBack();
-  const lists = asked(MATERIALS_PATH);
-  const counts = asked(LEVEL_COUNTS_PATH);
+  const lists = requestsTo(MATERIALS_PATH);
+  const counts = requestsTo(LEVEL_COUNTS_PATH);
   const { result } = open(() => [useMaterials(), useMaterialLevelCounts()] as const);
   server.use(
     http.get(ME_PATH, async () => {
@@ -87,7 +77,7 @@ it('asks for nothing before it is known who the user is', async () => {
 });
 
 it('reads the next page after the last one read, until the server has no more', async () => {
-  const lists = asked(MATERIALS_PATH);
+  const lists = requestsTo(MATERIALS_PATH);
   const pages = [[food], [travel], [work]];
   server.use(
     http.get(MATERIALS_PATH, ({ request }) => {
@@ -204,36 +194,258 @@ it('does not lose the next page when the materials have changed meanwhile, and r
   expect(reads).toEqual(['0', '1', '0', '1']);
 });
 
-it('does not read again after a next page that has failed', async () => {
+it.each<[string, (list: ReturnType<typeof useMaterials>) => unknown]>([
+  ['of the page', (list) => list.refetch()],
+  ['after a change', (list) => list.readAgain()],
+])(
+  'makes the reading %s anew when the next page has taken its place and failed',
+  async (_, read) => {
+    const held = anAnswerHeldBack();
+    const reads: string[] = [];
+    server.use(
+      http.get(MATERIALS_PATH, async ({ request }) => {
+        const number = new URL(request.url).searchParams.get('page')!;
+        reads.push(number);
+        if (number === '1') {
+          return HttpResponse.json(problem(500, 'internal'), { status: 500 });
+        }
+        if (reads.length === 2) {
+          await held.held();
+        }
+        const name = reads.length > 2 ? 'Food, parsed' : 'Food';
+        return HttpResponse.json(pageOfMaterials([{ ...food, name }], 0, 2));
+      }),
+    );
+    const { result } = open(() => useMaterials());
+    await waitFor(() => expect(result.current.hasNextPage).toBe(true));
+    act(() => void read(result.current));
+    await waitFor(() => expect(result.current.isRefetching).toBe(true));
+
+    act(() => result.current.showMore());
+    await waitFor(() => expect(names(result.current.data)).toEqual(['Food, parsed']));
+    held.letItGo();
+    await act(() => new Promise((resolve) => setTimeout(resolve, 50)));
+
+    expect(reads).toEqual(['0', '0', '1', '0']);
+  },
+);
+
+it.each(['the connection is lost', 'the tab is hidden'])(
+  'reads also the first page anew when %s between two attempts to read the second one',
+  async (reason) => {
+    const reads: string[] = [];
+    let first = food;
+    let isBroken = false;
+    server.use(
+      http.get(MATERIALS_PATH, ({ request }) => {
+        const number = Number(new URL(request.url).searchParams.get('page'));
+        reads.push(String(number));
+        return number === 1 && isBroken
+          ? HttpResponse.json(problem(500, 'internal'), { status: 500 })
+          : HttpResponse.json(pageOfMaterials([number === 0 ? first : travel], number, 2));
+      }),
+    );
+    const again = new QueryClient({ defaultOptions: { queries: { retry: 2, retryDelay: 50 } } });
+    const { result, unmount } = open(() => useMaterials(), teacher, again);
+    await waitFor(() => expect(result.current.hasNextPage).toBe(true));
+    act(() => result.current.showMore());
+    await waitFor(() => expect(result.current.data).toHaveLength(2));
+    isBroken = true;
+    reads.length = 0;
+    act(() => void result.current.readAgain());
+    await waitFor(() => expect(reads).toEqual(['0', '1']));
+    const [goes, comes] =
+      reason === 'the tab is hidden'
+        ? [() => focusManager.setFocused(false), () => focusManager.setFocused(true)]
+        : [() => onlineManager.setOnline(false), () => onlineManager.setOnline(true)];
+    act(goes);
+    await waitFor(() => expect(result.current.fetchStatus).toBe('paused'));
+
+    first = { ...food, name: 'Food, parsed' };
+    isBroken = false;
+    act(comes);
+
+    await waitFor(() => expect(names(result.current.data)).toEqual(['Food, parsed', 'Travel']));
+    unmount();
+    focusManager.setFocused(undefined);
+  },
+);
+
+it('stops when the materials are forgotten in the middle of a reading', async () => {
+  const held = anAnswerHeldBack();
+  let reads = 0;
+  server.use(
+    http.get(MATERIALS_PATH, async () => {
+      reads += 1;
+      if (reads > 1) {
+        await held.held();
+      }
+      return HttpResponse.json(pageOfMaterials([food]));
+    }),
+  );
+  const { result, requests } = open(() => useMaterials());
+  await waitFor(() => expect(result.current.isSuccess).toBe(true));
+  const isRead = result.current.readAgain();
+  await waitFor(() => expect(held.asked()).toBe(1));
+
+  requests.clear();
+
+  await expect(isRead).resolves.toBe(false);
+  held.letItGo();
+});
+
+it('reads again a list that has never come', async () => {
+  const refused = () => HttpResponse.json(problem(500, 'internal'), { status: 500 });
+  server.use(http.get(MATERIALS_PATH, refused, { once: true }));
+  const { result } = open(() => useMaterials());
+  await waitFor(() => expect(result.current.isError).toBe(true));
+  const lists = requestsTo(MATERIALS_PATH);
+
+  expect(await act(() => result.current.readAgain())).toBe(true);
+
+  expect(lists).toHaveLength(1);
+});
+
+it('waits for the connection also after an earlier failure, and only then tells how it has ended', async () => {
+  const { result } = open(() => useMaterials());
+  await waitFor(() => expect(result.current.isSuccess).toBe(true));
+  const refused = () => HttpResponse.json(problem(500, 'internal'), { status: 500 });
+  server.use(http.get(MATERIALS_PATH, refused, { once: true }));
+  expect(await act(() => result.current.readAgain())).toBe(false);
+  act(() => onlineManager.setOnline(false));
+  const isRead = result.current.readAgain();
+  await waitFor(() => expect(result.current.fetchStatus).toBe('paused'));
+
+  act(() => onlineManager.setOnline(true));
+
+  await expect(act(() => isRead)).resolves.toBe(true);
+});
+
+it('does not count against the list on the screen that the one left before has failed', async () => {
   const held = anAnswerHeldBack();
   let reads = 0;
   server.use(
     http.get(MATERIALS_PATH, async ({ request }) => {
       reads += 1;
-      if (new URL(request.url).searchParams.get('page') === '1') {
-        return HttpResponse.json(problem(500, 'internal'), { status: 500 });
+      if (new URL(request.url).searchParams.get('sort') === 'level,desc' || reads === 1) {
+        return HttpResponse.json(pageOfMaterials([food]));
       }
-      if (reads === 2) {
-        await held.held();
-      }
-      return HttpResponse.json(pageOfMaterials([food], 0, 2));
+      await held.held();
+      return HttpResponse.json(problem(500, 'internal'), { status: 500 });
     }),
   );
   const { result } = open(() => useMaterials());
+  await waitFor(() => expect(result.current.isSuccess).toBe(true));
+  const isRead = result.current.readAgain();
+  await waitFor(() => expect(held.asked()).toBe(1));
+
+  act(() => result.current.turnTheOrder());
+  await waitFor(() => expect(result.current.isPlaceholderData).toBe(false));
+  held.letItGo();
+
+  await expect(act(() => isRead)).resolves.toBe(true);
+});
+
+it('reads a list once more when it opens on an earlier reading that is older than a change', async () => {
+  const held = anAnswerHeldBack();
+  let reads = 0;
+  server.use(
+    http.get(MATERIALS_PATH, async () => {
+      reads += 1;
+      if (reads === 1) {
+        await held.held();
+      }
+      return HttpResponse.json(pageOfMaterials([reads === 1 ? food : travel]));
+    }),
+  );
+  const first = open(() => useMaterials());
+  await waitFor(() => expect(held.asked()).toBe(1));
+  first.unmount();
+  await readTheMaterialsAgain(first.requests);
+  const { result } = open(() => useMaterials(), teacher, first.requests);
+
+  held.letItGo();
+
+  await waitFor(() => expect(names(result.current.data)).toEqual(['Travel']));
+  expect(reads).toBe(2);
+});
+
+it('reads the list of a role once more when it comes back to a reading older than a change', async () => {
+  useCurrentRole.setState({ role: 'teacher' });
+  const held = anAnswerHeldBack();
+  let reads = 0;
+  server.use(
+    http.get(MATERIALS_PATH, async ({ request }) => {
+      if (new URL(request.url).searchParams.get('audience') === 'self') {
+        return HttpResponse.json(pageOfMaterials([work]));
+      }
+      reads += 1;
+      if (reads === 1) {
+        await held.held();
+        return HttpResponse.json(pageOfMaterials([food]));
+      }
+      return HttpResponse.json(pageOfMaterials([travel]));
+    }),
+  );
+  const { result } = open(() => useMaterials(), teacherAndLearner);
+  await waitFor(() => expect(held.asked()).toBe(1));
+  act(() => useCurrentRole.setState({ role: 'learner' }));
+  await waitFor(() => expect(names(result.current.data)).toEqual(['Work']));
+  await act(() => result.current.readAgain());
+
+  act(() => useCurrentRole.setState({ role: 'teacher' }));
+  held.letItGo();
+
+  await waitFor(() => expect(names(result.current.data)).toEqual(['Travel']));
+});
+
+it('reads the numbers of a role once more when they come back to a reading older than a change', async () => {
+  useCurrentRole.setState({ role: 'teacher' });
+  const held = anAnswerHeldBack();
+  let reads = 0;
+  server.use(
+    http.get(LEVEL_COUNTS_PATH, async ({ request }) => {
+      if (new URL(request.url).searchParams.get('audience') === 'self') {
+        return HttpResponse.json([]);
+      }
+      reads += 1;
+      if (reads === 1) {
+        await held.held();
+        return HttpResponse.json([{ level: 'A1', count: 1 }]);
+      }
+      return HttpResponse.json([{ level: 'A1', count: 2 }]);
+    }),
+  );
+  const { result, requests } = open(() => useMaterialLevelCounts(), teacherAndLearner);
+  await waitFor(() => expect(held.asked()).toBe(1));
+  act(() => useCurrentRole.setState({ role: 'learner' }));
+  await waitFor(() => expect(result.current.data).toEqual([]));
+  await act(() => readTheMaterialsAgain(requests));
+
+  act(() => useCurrentRole.setState({ role: 'teacher' }));
+  held.letItGo();
+
+  await waitFor(() => expect(result.current.data).toEqual([{ level: 'A1', count: 2 }]));
+});
+
+it('tells at once of the next page asked for after a new reading has stopped without a connection', async () => {
+  server.use(http.get(MATERIALS_PATH, () => HttpResponse.json(pageOfMaterials([food], 0, 2))));
+  const { result } = open(() => useMaterials());
   await waitFor(() => expect(result.current.hasNextPage).toBe(true));
-  act(() => void result.current.refetch());
-  await waitFor(() => expect(result.current.isRefetching).toBe(true));
+  act(() => onlineManager.setOnline(false));
+  act(() => void result.current.readAgain());
+  await waitFor(() => expect(result.current.fetchStatus).toBe('paused'));
+  expect(result.current.isMoreOnItsWay).toBe(false);
 
   act(() => result.current.showMore());
-  await waitFor(() => expect(result.current.isFetchNextPageError).toBe(true));
-  held.letItGo();
-  await act(() => new Promise((resolve) => setTimeout(resolve, 50)));
 
-  expect(reads).toBe(3);
+  await waitFor(() => expect(result.current.isMoreOnItsWay).toBe(true));
+  act(() => onlineManager.setOnline(true));
+  await waitFor(() => expect(result.current.isMoreOnItsWay).toBe(false));
 });
 
 it('reads the list again once when nothing is on its way', async () => {
-  const lists = asked(MATERIALS_PATH);
+  const lists = requestsTo(MATERIALS_PATH);
   const { result } = open(() => useMaterials());
   await waitFor(() => expect(result.current.isSuccess).toBe(true));
   expect(lists).toHaveLength(1);
@@ -261,6 +473,24 @@ it('tells that nothing is read after the materials of the user have been forgott
   requests.clear();
 
   expect(await result.current.readAgain()).toBe(false);
+});
+
+it('listens to the returns of the user only while it is on the page', async () => {
+  const { result, unmount } = open(() => useMaterials());
+  await waitFor(() => expect(result.current.isSuccess).toBe(true));
+  expect(focusManager.hasListeners()).toBe(true);
+  const lists = requestsTo(MATERIALS_PATH);
+
+  // Going away is no return.
+  act(() => focusManager.setFocused(false));
+  await act(() => new Promise((resolve) => setTimeout(resolve, 50)));
+  expect(lists).toEqual([]);
+
+  unmount();
+  focusManager.setFocused(undefined);
+
+  expect(focusManager.hasListeners()).toBe(false);
+  expect(onlineManager.hasListeners()).toBe(false);
 });
 
 it('names no audience to the server while it is not known', () => {

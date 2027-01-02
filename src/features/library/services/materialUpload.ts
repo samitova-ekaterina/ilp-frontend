@@ -20,23 +20,9 @@ import { RefusedHere } from '../../../shared/services/refusals';
 import { windowOf } from '../../../shared/services/toastHost';
 import { useToasts } from '../../../shared/services/toasts';
 import { fileFault } from './fileCheck';
+import { readTheMaterialsAgain } from './materialReadings';
 import { rememberTheStudyLanguage } from './studyLanguages';
 import { UPLOAD_LIMITS_KEY, valuesOfTheLimits } from './uploadLimits';
-
-// Every list of the materials of the user starts with this key.
-export const MATERIALS_KEY = ['materials'];
-
-// The materials have changed. A reading on its way, as of the next page the user has asked for, is not broken off:
-// it may have been answered before the change, so all is read once more after it.
-export async function readTheMaterialsAgain(client: QueryClient): Promise<void> {
-  const all = { queryKey: MATERIALS_KEY };
-  const isOnItsWay = client.isFetching(all) > 0;
-  const read = () => client.invalidateQueries(all, { cancelRefetch: false });
-  await read();
-  if (isOnItsWay) {
-    await read();
-  }
-}
 
 export type Upload = {
   file: File;

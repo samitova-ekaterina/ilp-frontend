@@ -48,6 +48,8 @@
     "src/features/library/services/fileCheck.ts",
     "src/features/library/services/chosenFile.ts",
     "src/features/library/services/materialUpload.ts",
+    "src/features/library/services/materialAnswers.ts",
+    "src/features/library/services/materialReadings.ts",
     "src/shared/services/lastPress.ts",
     "src/features/library/services/audience.ts",
     "src/features/library/services/materials.ts",

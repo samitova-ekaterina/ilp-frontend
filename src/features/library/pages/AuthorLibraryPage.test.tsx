@@ -398,23 +398,6 @@ describe('the order by level', () => {
     expect(screen.getByRole('heading', { name: 'The page behind Back' })).toBeVisible();
     expect(useToasts.getState().toasts).toEqual([]);
   });
-
-  it('read before stays when it cannot be read anew', async () => {
-    silenceTheErrorLog();
-    theServerSorts([food, past]);
-    const user = openTheLibrary();
-    await screen.findByText('Food');
-    await user.click(button('Sort by level'));
-    await waitFor(() => expect(inTheOrder()).toEqual(['Past Simple', 'Food2']));
-    server.use(
-      http.get(MATERIALS_PATH, () => HttpResponse.json(problem(500, 'internal'), { status: 500 })),
-    );
-
-    await user.click(button('Sort by level'));
-    await act(() => new Promise((resolve) => setTimeout(resolve, 100)));
-
-    expect(inTheOrder()).toEqual(['Food2', 'Past Simple']);
-  });
 });
 
 describe('the materials in the queue and parsed now', () => {
@@ -706,4 +689,454 @@ it.each([
 
   expect(await level(name)).toBeVisible();
   expect(screen.getByRole('img', { name: `Мест для проверки: ${count}` })).toBeVisible();
+});
+
+// The readings of the list in the order they have come, as "asc 0", each with the answer the test gives it.
+type Reading = {
+  name: string;
+  give: (materials: MaterialSummaryResponse[], pages?: number) => void;
+  fail: () => void;
+};
+
+const settled = () => act(() => new Promise((resolve) => setTimeout(resolve, 60)));
+
+describe('readings of the list that meet', () => {
+  // What no test has answered is answered at its end: the setup waits for every request a test has left.
+  let answerTheRest = () => {};
+  afterEach(() => answerTheRest());
+
+  // Every reading waits until the test answers it, so their order is chosen here.
+  function theServerWaits() {
+    silenceTheErrorLog();
+    const readings: Reading[] = [];
+    const given: (() => void)[] = [];
+    let isOver = false;
+    answerTheRest = () => {
+      isOver = true;
+      given.forEach((give) => give());
+    };
+    server.use(
+      http.get(LEVEL_COUNTS_PATH, () => HttpResponse.json([])),
+      http.get(
+        MATERIALS_PATH,
+        ({ request }) =>
+          new Promise<Response>((resolve) => {
+            const query = new URL(request.url).searchParams;
+            const number = Number(query.get('page'));
+            const role = query.get('audience') === 'self' ? 'learner ' : '';
+            const nothing = () => resolve(HttpResponse.json(pageOfMaterials([])));
+            given.push(nothing);
+            if (isOver) {
+              nothing();
+            }
+            readings.push({
+              name: `${role}${query.get('sort')!.replace('level,', '')} ${number}`,
+              give: (materials, pages = 1) =>
+                resolve(HttpResponse.json(pageOfMaterials(materials, number, pages))),
+              fail: () => resolve(HttpResponse.json(problem(500, 'internal'), { status: 500 })),
+            });
+          }),
+      ),
+    );
+    const next = async (name: string) => {
+      await waitFor(() => expect(readings.map((one) => one.name)).toContain(name));
+      const [found] = readings.splice(
+        readings.findIndex((one) => one.name === name),
+        1,
+      );
+      return found;
+    };
+    return { next, waiting: () => readings.map((one) => one.name) };
+  }
+
+  const told = () => useToasts.getState().toasts.length;
+  const sort = () => button('Sort by level');
+
+  it('the next page of the other order is not lost when that of the first one ends', async () => {
+    const { next, waiting } = theServerWaits();
+    const user = openTheLibrary();
+    (await next('asc 0')).give([food], 2);
+    await screen.findByText('Food');
+    comeBackToTheTab();
+    const again = await next('asc 0');
+    await user.click(button('Show more'));
+    const moreOfTheFirst = await next('asc 1');
+    await user.click(sort());
+    (await next('desc 0')).give([travel], 2);
+    await screen.findByText('Travel');
+    await user.click(button('Show more'));
+    const moreOfTheOther = await next('desc 1');
+
+    moreOfTheFirst.give([past], 2);
+    again.give([food], 2);
+    await settled();
+    moreOfTheOther.give([weather], 2);
+
+    expect(await screen.findByText('Weather')).toBeVisible();
+    await settled();
+    expect(screen.getByText('Travel')).toBeVisible();
+    expect(waiting().filter((name) => name.startsWith('asc'))).toEqual([]);
+  });
+
+  it('the next page of the role there is now is not lost when that of the other role ends', async () => {
+    useCurrentRole.setState({ role: 'teacher' });
+    const { next } = theServerWaits();
+    const user = openTheLibrary(teacherAndLearner);
+    (await next('asc 0')).give([food], 2);
+    await screen.findByText('Food');
+    comeBackToTheTab();
+    await next('asc 0');
+    await user.click(button('Show more'));
+    const more = await next('asc 1');
+    act(() => useCurrentRole.setState({ role: 'learner' }));
+    (await next('learner asc 0')).give([travel], 2);
+    await screen.findByText('Travel');
+    await user.click(button('Show more'));
+    const own = await next('learner asc 1');
+
+    more.give([past], 2);
+    await settled();
+    own.give([weather], 2);
+
+    expect(await screen.findByText('Weather')).toBeVisible();
+    await settled();
+    expect(screen.getByText('Travel')).toBeVisible();
+  });
+
+  it('the rows there are now stay when an order read before cannot be read anew', async () => {
+    const { next } = theServerWaits();
+    const user = openTheLibrary();
+    (await next('asc 0')).give([food]);
+    await screen.findByText('Food');
+    await user.click(sort());
+    (await next('desc 0')).give([food]);
+    await settled();
+    await user.click(sort());
+    (await next('asc 0')).give([food, travel]);
+    await screen.findByText('Travel');
+
+    await user.click(sort());
+    (await next('desc 0')).fail();
+    await waitFor(() => expect(told()).toBe(1));
+
+    expect(screen.getByText('Travel')).toBeVisible();
+    expect(screen.getByText('Food')).toBeVisible();
+
+    await user.click(sort());
+    (await next('desc 0')).give([travel, food]);
+    await waitFor(() => expect(inTheOrder()[0]).toMatch(/^Travel/));
+  });
+
+  it.each([
+    [
+      'the user has turned back',
+      async (user: ReturnType<typeof userEvent.setup>) => user.click(sort()),
+    ],
+    [
+      'the page is left',
+      async (user: ReturnType<typeof userEvent.setup>) =>
+        user.click(screen.getByRole('link', { name: 'Upload material' })),
+    ],
+  ])('a failure of an order read before is not told once %s', async (_, leave) => {
+    const { next } = theServerWaits();
+    const user = openTheLibrary();
+    (await next('asc 0')).give([food]);
+    await screen.findByText('Food');
+    await user.click(sort());
+    (await next('desc 0')).give([food]);
+    await settled();
+    await user.click(sort());
+    (await next('asc 0')).give([food]);
+    await settled();
+    await user.click(sort());
+    const other = await next('desc 0');
+
+    await leave(user);
+    other.fail();
+    await settled();
+
+    expect(told()).toBe(0);
+  });
+
+  it('an order that was read while the materials changed is read once more', async () => {
+    const { next, waiting } = theServerWaits();
+    const user = openTheLibrary();
+    (await next('asc 0')).give([food]);
+    await screen.findByText('Food');
+    await user.click(sort());
+    const other = await next('desc 0');
+    comeBackToTheTab();
+
+    other.give([food]);
+    (await next('desc 0')).give([travel, food]);
+
+    await waitFor(() => expect(inTheOrder()[0]).toMatch(/^Travel/));
+    await settled();
+    expect(waiting()).toEqual([]);
+  });
+
+  it('the connection back in the middle of a reading reads the list once more after it', async () => {
+    const { next, waiting } = theServerWaits();
+    openTheLibrary();
+    const first = await next('asc 0');
+    act(() => onlineManager.setOnline(false));
+    act(() => onlineManager.setOnline(true));
+    first.give([food]);
+
+    (await next('asc 0')).give([travel, food]);
+
+    expect(await screen.findByText('Travel')).toBeVisible();
+    await settled();
+    expect(waiting()).toEqual([]);
+  });
+
+  it('a return to the tab reads the list once when nothing is on its way', async () => {
+    const { next, waiting } = theServerWaits();
+    openTheLibrary();
+    (await next('asc 0')).give([food]);
+    await screen.findByText('Food');
+
+    comeBackToTheTab();
+    (await next('asc 0')).give([food]);
+
+    await settled();
+    expect(waiting()).toEqual([]);
+  });
+
+  it('two returns in the middle of one reading make one more reading', async () => {
+    const { next, waiting } = theServerWaits();
+    openTheLibrary();
+    const first = await next('asc 0');
+    comeBackToTheTab();
+    comeBackToTheTab();
+    first.give([food]);
+
+    const second = await next('asc 0');
+    await settled();
+    expect(waiting()).toEqual([]);
+    second.give([food]);
+
+    await settled();
+    expect(waiting()).toEqual([]);
+  });
+
+  it('a new reading that waits for the connection is made once with it', async () => {
+    const { next, waiting } = theServerWaits();
+    openTheLibrary();
+    (await next('asc 0')).give([food]);
+    await screen.findByText('Food');
+    act(() => onlineManager.setOnline(false));
+    comeBackToTheTab();
+
+    act(() => onlineManager.setOnline(true));
+    (await next('asc 0')).give([travel, food]);
+
+    expect(await screen.findByText('Travel')).toBeVisible();
+    await settled();
+    expect(waiting()).toEqual([]);
+  });
+
+  it('the arrows pressed twice leave the very rows there were, and Show more at once', async () => {
+    const { next } = theServerWaits();
+    const user = openTheLibrary();
+    (await next('asc 0')).give([food], 2);
+    await screen.findByText('Food');
+    await user.click(sort());
+    await next('desc 0');
+
+    await user.click(sort());
+
+    const again = await next('asc 0');
+    expect(button('Show more')).not.toHaveAttribute('aria-disabled');
+    again.fail();
+    await settled();
+    expect(screen.getByText('Food')).toBeVisible();
+    expect(button('Show more')).not.toHaveAttribute('aria-disabled');
+    // Told by the common handler, as any failure of a new reading, and not by the arrows.
+    expect(told()).toBe(0);
+  });
+
+  it('the rows gone back to are read once more when a return came while the other order was waited for', async () => {
+    const { next, waiting } = theServerWaits();
+    const user = openTheLibrary();
+    (await next('asc 0')).give([food]);
+    await screen.findByText('Food');
+    comeBackToTheTab();
+    const old = await next('asc 0');
+    await user.click(sort());
+    await next('desc 0');
+    comeBackToTheTab();
+    await user.click(sort());
+
+    old.give([food]);
+    (await next('asc 0')).give([food, travel]);
+
+    expect(await screen.findByText('Travel')).toBeVisible();
+    await settled();
+    expect(waiting().filter((name) => name.startsWith('asc'))).toEqual([]);
+  });
+
+  it('a list that waits for the connection is read once with it', async () => {
+    const { next, waiting } = theServerWaits();
+    act(() => onlineManager.setOnline(false));
+    openTheLibrary();
+    await screen.findByRole('status');
+
+    act(() => onlineManager.setOnline(true));
+    (await next('asc 0')).give([food]);
+
+    expect(await screen.findByText('Food')).toBeVisible();
+    await settled();
+    expect(waiting()).toEqual([]);
+  });
+
+  it('a return to the tab in the middle of a reading reads the list once more after it', async () => {
+    const { next, waiting } = theServerWaits();
+    openTheLibrary();
+    const first = await next('asc 0');
+    comeBackToTheTab();
+    first.give([food]);
+
+    (await next('asc 0')).give([travel, food]);
+
+    expect(await screen.findByText('Travel')).toBeVisible();
+    await settled();
+    expect(waiting()).toEqual([]);
+  });
+
+  it('a return to the tab while the next page is on its way keeps that page and reads all after it', async () => {
+    const { next, waiting } = theServerWaits();
+    const user = openTheLibrary();
+    (await next('asc 0')).give([food], 2);
+    await screen.findByText('Food');
+    await user.click(button('Show more'));
+    const more = await next('asc 1');
+    comeBackToTheTab();
+    more.give([past], 2);
+
+    expect(await screen.findByText('Past Simple')).toBeVisible();
+    (await next('asc 0')).give([travel, food], 2);
+    (await next('asc 1')).give([past], 2);
+
+    expect(await screen.findByText('Travel')).toBeVisible();
+    expect(screen.getByText('Past Simple')).toBeVisible();
+    await settled();
+    expect(waiting()).toEqual([]);
+  });
+
+  it('the next page asked for without a connection comes with it, and cannot be asked for twice', async () => {
+    const { next } = theServerWaits();
+    const user = openTheLibrary();
+    (await next('asc 0')).give([food], 2);
+    await screen.findByText('Food');
+    act(() => onlineManager.setOnline(false));
+
+    await user.click(button('Show more'));
+    expect(button('Loading…')).toHaveAttribute('aria-disabled', 'true');
+    act(() => onlineManager.setOnline(true));
+    (await next('asc 1')).give([past], 2);
+
+    expect(await screen.findByText('Past Simple')).toBeVisible();
+    // The materials may have changed without the connection, so all is read once more.
+    (await next('asc 0')).give([{ ...food, pendingFlagCount: 9 }], 2);
+    (await next('asc 1')).give([past], 2);
+    expect(await screen.findByRole('img', { name: '9 places to check' })).toBeVisible();
+  });
+});
+
+describe('the numbers of the levels', () => {
+  it('stand in the headings also when some materials have no level', async () => {
+    theServerHas([food, inTheLibrary('Draft', { level: null })]);
+    openTheLibrary();
+
+    expect(await level('A1, 1 material')).toBeVisible();
+  });
+
+  it('go from the headings when they cannot be read anew', async () => {
+    silenceTheErrorLog();
+    const held = theServerHas([food]);
+    openTheLibrary();
+    expect(await level('A1, 1 material')).toBeVisible();
+    held.materials = [food, inTheLibrary('Numbers', { level: 'A1' })];
+    server.use(
+      http.get(LEVEL_COUNTS_PATH, () =>
+        HttpResponse.json(problem(500, 'internal'), { status: 500 }),
+      ),
+    );
+
+    comeBackToTheTab();
+
+    expect(await screen.findByText('Numbers')).toBeVisible();
+    expect(await level('A1')).toBeVisible();
+    expect(screen.queryByText('1')).toBeNull();
+  });
+
+  it('do not hold back the list that is read again', async () => {
+    const held = theServerHas([weather, past], 1);
+    const numbers = anAnswerHeldBack();
+    const more = anAnswerHeldBack();
+    const ready = { ...weather, status: 'parsed', state: null, pendingFlagCount: 4 };
+    server.use(
+      http.get(LEVEL_COUNTS_PATH, async () => {
+        await numbers.held();
+        return HttpResponse.json([]);
+      }),
+      http.get(MATERIALS_PATH, async ({ request }) => {
+        if (new URL(request.url).searchParams.get('page') === '0') {
+          return undefined;
+        }
+        await more.held();
+        return HttpResponse.json(pageOfMaterials([past], 1, 2));
+      }),
+      http.get(`${MATERIALS_PATH}/:id`, () => {
+        held.materials = [ready, past];
+        return HttpResponse.json({ ...material, ...ready });
+      }),
+    );
+    const user = openTheLibrary();
+    await level('Weather, In queue');
+    await user.click(button('Show more'));
+    await waitFor(() => expect(held.materials[0]).toBe(ready), { timeout: 3000 });
+    await settled();
+    more.letItGo();
+
+    expect(await screen.findByRole('img', { name: '4 places to check' })).toBeVisible();
+    expect(screen.getByText('Past Simple')).toBeVisible();
+    numbers.letItGo();
+  });
+});
+
+describe('an answer that is not the one described', () => {
+  const none = () => new HttpResponse(null, { status: 200 });
+  const told = () => useToasts.getState().toasts.length;
+
+  it.each([
+    ['without a body', none],
+    ['204', () => new HttpResponse(null, { status: 204 })],
+    ['null', () => HttpResponse.json(null)],
+    ['without the numbers of the page', () => HttpResponse.json({ content: [food] })],
+    ['without the materials', () => HttpResponse.json({ page: { number: 0, totalPages: 1 } })],
+    ['with a material of no status', () => HttpResponse.json(pageOfMaterials([{} as typeof food]))],
+  ])('to the list, %s, is told once, in its place', async (_, answer) => {
+    silenceTheErrorLog();
+    server.use(http.get(MATERIALS_PATH, answer));
+    openTheLibrary();
+
+    expect(await screen.findByRole('alert')).toHaveTextContent('It did not work.');
+    expect(told()).toBe(0);
+  });
+
+  it.each([
+    ['without a body', none],
+    ['of another kind', () => HttpResponse.json({ level: 'A1' })],
+  ])('to the numbers, %s, leaves the headings without them', async (_, answer) => {
+    silenceTheErrorLog();
+    theServerHas([food]);
+    server.use(http.get(LEVEL_COUNTS_PATH, answer));
+    openTheLibrary();
+
+    expect(await level('A1')).toBeVisible();
+    await settled();
+    expect(told()).toBe(0);
+  });
 });

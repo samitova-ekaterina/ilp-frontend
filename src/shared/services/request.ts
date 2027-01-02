@@ -161,18 +161,18 @@ async function bodyOf<T>(response: Response): Promise<T> {
   return (text === '' ? undefined : JSON.parse(text)) as T;
 }
 
-// The server has carried the change out, and its answer has broken off, cannot be read or is not the one described:
-// the caller decides what the user is told, because what has been done is not known.
+// An answer of a success that has broken off, cannot be read or is not the one described. After a change the caller
+// decides what the user is told, because what has been done is not known.
 export class UnreadableAnswer extends Error {
   constructor(cause?: unknown) {
-    super('The answer to an accepted change cannot be read.', { cause });
+    super('The answer cannot be read.', { cause });
     this.name = 'UnreadableAnswer';
   }
 }
 
 type Expected = (status: number, body: unknown) => boolean;
 
-async function answerToAChange<T>(response: Response, isExpected: Expected): Promise<T> {
+async function answerAsDescribed<T>(response: Response, isExpected: Expected): Promise<T> {
   let body: T;
   try {
     body = await bodyOf<T>(response);
@@ -194,7 +194,7 @@ export type Asked = {
   beforeSending?: () => Promise<void>;
   // The server has refused the token and carried nothing out: until the second try goes, the change is not sent.
   onRefusedToken?: () => void;
-  // Whether an accepted change is answered as described, where the user is told of what the answer holds.
+  // Whether the answer is the one described: asked of a change, and of a reading whose page could not do without it.
   isExpected?: Expected;
   // Called at the answer itself, before the caller reads anything else.
   onAccepted?: () => void;
@@ -210,7 +210,7 @@ export async function request<T>(
     keptAfterAChange = false,
     beforeSending,
     onRefusedToken,
-    isExpected = () => true,
+    isExpected,
     onAccepted,
     onRetryAfter,
   }: Asked = {},
@@ -245,14 +245,16 @@ async function ask<T>(
   path: string,
   init: RequestInit | undefined,
   stillTheOwner: (changing: boolean) => Promise<void>,
-  isExpected: Expected,
+  isExpected?: Expected,
   onRefusedToken?: () => void,
   onRetryAfter?: (seconds: number | null) => void,
 ): Promise<T> {
   const changing = (init?.method ?? READING_METHOD).toUpperCase() !== READING_METHOD;
   const read = (answer: Response) => {
     onRetryAfter?.(retryAfterOf(answer));
-    return changing ? answerToAChange<T>(answer, isExpected) : bodyOf<T>(answer);
+    return changing || isExpected !== undefined
+      ? answerAsDescribed<T>(answer, isExpected ?? (() => true))
+      : bodyOf<T>(answer);
   };
   const token = changing ? (tokenInTheBrowser() ?? (await tokenFromTheServer())) : null;
   await stillTheOwner(changing);
