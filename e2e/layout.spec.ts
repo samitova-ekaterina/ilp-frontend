@@ -1,5 +1,5 @@
 import type { Page } from '@playwright/test';
-import { expect, GUEST, test } from './app.ts';
+import { expect, expectTheSamePlace, GUEST, test } from './app.ts';
 import { heldBack } from './twoUsers.ts';
 
 // On a computer the design puts a message 20 px from the top, at the padding of the page from the edge of the content, 480 px wide.
@@ -114,7 +114,7 @@ test.describe('a guest while the server wakes up', () => {
     const before = (await heading.boundingBox())!;
     languages.letGo();
     await expect(page.getByRole('button', { name: 'Русский' })).toBeVisible();
-    expect((await heading.boundingBox())!.y).toBeCloseTo(before.y, 0);
+    await expectTheSamePlace(heading, before);
   });
 });
 

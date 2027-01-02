@@ -2,12 +2,15 @@ import { rm, writeFile } from 'node:fs/promises';
 import type { Locator, Page } from '@playwright/test';
 import { everythingHasGone } from './answers.ts';
 import {
+  everyState,
   expect,
   inABusyBrowser,
+  inTheLibrary,
   learner,
   material,
   teacherAndLearner,
   test,
+  withTheLibrary,
   withTheToken,
 } from './app.ts';
 import { problemsOn } from './axe.ts';
@@ -328,12 +331,18 @@ const problemOf = (status: number) => ({
 });
 
 // The server that takes the uploads, or refuses them, and keeps what it has been sent.
-async function takeTheUploads(page: Page, status = 201, until: Promise<void> = Promise.resolve()) {
+async function takeTheUploads(
+  page: Page,
+  status = 201,
+  until: Promise<void> = Promise.resolve(),
+  onTaken: () => void = () => {},
+) {
   const sent: string[] = [];
   await withTheToken(page);
   await page.route('**/api/v1/materials', async (route) => {
     sent.push(route.request().postDataBuffer()?.toString('latin1') ?? '');
     await until;
+    onTaken();
     await route.fulfill({ status, json: status === 201 ? material : problemOf(status) });
   });
   return sent;
@@ -381,7 +390,14 @@ for (const [how, press] of [
   test(`a user confirms the rights ${how}, and the file goes with the form to the library`, async ({
     page,
   }) => {
-    const sent = await takeTheUploads(page);
+    const materials = [...everyState];
+    await withTheLibrary(page, materials);
+    // Not in the library before the server has taken the file: the row below can only be of this upload.
+    const sent = await takeTheUploads(page, 201, undefined, () =>
+      materials.push(
+        inTheLibrary('The new one', { level: 'A2', status: 'processing', state: 'queued' }),
+      ),
+    );
     await askAboutTheRights(page, PDF, press);
     await expect(page.getByRole('button', { name: 'Cancel' })).toBeFocused();
     expect(await problemsOn(page)).toEqual([]);
@@ -393,6 +409,11 @@ for (const [how, press] of [
     await expect(library).toBeFocused();
     await expect(page).toHaveURL(/\/library$/);
     await expect(page.getByText('Material uploaded.')).toBeVisible();
+    // On a phone the level is the heading over the row, on a computer it stands in the row itself.
+    const isPhone = page.viewportSize()!.width < 768;
+    const place = isPhone ? page.getByRole('region', { name: /^A2/ }) : page.getByRole('main');
+    const row = `The new one, ${isPhone ? '' : 'A2, '}In queue`;
+    await expect(place.getByRole('button', { name: row })).toBeVisible();
     expect(sent).toHaveLength(1);
     expect(sent[0]).toContain('name="file"; filename="Clothes worksheet.pdf"');
     for (const [name, value] of [

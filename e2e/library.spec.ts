@@ -4,6 +4,7 @@ import {
   comesBackToTheTab,
   everyState,
   expect,
+  expectTheSamePlace,
   inTheLibrary,
   teacherAndLearner,
   test,
@@ -154,6 +155,62 @@ test('a next page that fails is told once at the top and can be asked for again'
   await page.unroute(LIST, failed);
   await page.getByRole('button', { name: 'Show more' }).click();
   await expect(rowOf(page, 'Sheet')).toHaveCount(21);
+});
+
+test('a next page that fails after the user has left the library is told nowhere', async ({
+  page,
+}) => {
+  const many = Array.from({ length: 21 }, (_, index) => inTheLibrary(`Sheet ${index + 1}.`));
+  await withTheLibrary(page, many);
+  await page.goto(LIBRARY);
+  await expect(rowOf(page, 'Sheet')).toHaveCount(20);
+  const refusal = heldBack();
+  let asked = 0;
+  await page.route(LIST, async (route) => {
+    asked += 1;
+    await refusal.done;
+    return failed(route);
+  });
+  await page.getByRole('button', { name: 'Show more' }).click();
+  await expect.poll(() => asked).toBe(1);
+
+  await page.getByRole('navigation').getByRole('link', { name: 'Lessons' }).click();
+  await expect(page.getByRole('heading', { level: 1, name: 'Lessons' })).toBeVisible();
+  refusal.letGo();
+
+  await everythingHasGone(page);
+  await expect(page.getByText('It did not work. Try again in a minute.')).toHaveCount(0);
+});
+
+test('a press on Show more without a connection is taken once, and the materials come with it', async ({
+  page,
+  context,
+}) => {
+  const many = Array.from({ length: 21 }, (_, index) => inTheLibrary(`Sheet ${index + 1}.`));
+  await withTheLibrary(page, many);
+  await page.goto(LIBRARY);
+  await expect(rowOf(page, 'Sheet')).toHaveCount(20);
+  await context.setOffline(true);
+
+  await page.getByRole('button', { name: 'Show more' }).click();
+  await expect(page.getByRole('button', { name: 'Loading…' })).toBeDisabled();
+
+  await context.setOffline(false);
+  await expect(rowOf(page, 'Sheet')).toHaveCount(21);
+});
+
+test('a user of the keyboard goes on from the heading when the rows change with the width', async ({
+  page,
+}) => {
+  await page.setViewportSize(PHONE);
+  await openTheLibrary(page);
+  for (const size of [COMPUTER, PHONE]) {
+    await rowOf(page, 'Travel').getByRole('button').focus();
+
+    await page.setViewportSize(size);
+
+    await expect(page.getByRole('heading', { level: 1, name: 'Library' })).toBeFocused();
+  }
 });
 
 test('a list that fails is told in its place only, and comes at another try', async ({ page }) => {
@@ -487,7 +544,7 @@ test('the library still waiting for its list keeps its one bar while the next pa
   // The frame has put its bar in, and it is not shown.
   await expect(page.locator('[data-bar]')).toHaveCount(2);
   await expect(barsOn(page)).toHaveCount(1);
-  expect((await heading.boundingBox())!.y).toBeCloseTo(before.y, 0);
+  await expectTheSamePlace(heading, before);
   profile.letGo();
   await expect(page.getByRole('heading', { level: 1, name: 'Profile' })).toBeVisible();
   await expect(barsOn(page)).toHaveCount(0);
@@ -520,7 +577,8 @@ test('the bar of a file being parsed gives way to the bar of the next page', asy
   const loading = page.getByRole('status').filter({ hasText: 'Loading…' });
   await expect(loading.locator('[data-bar]')).toBeVisible();
   await expect(barsOn(page)).toHaveCount(1);
-  expect((await row.boundingBox())!.height).toBeCloseTo(before.height, 0);
+  // The bar over the page moves the row; its size does not change.
+  await expectTheSamePlace(row, before, ['x', 'width', 'height']);
   profile.letGo();
   await expect(page.getByRole('heading', { level: 1, name: 'Profile' })).toBeVisible();
 });

@@ -1,4 +1,4 @@
-import { test as base, expect, type Page } from '@playwright/test';
+import { test as base, expect, type Locator, type Page } from '@playwright/test';
 import { keepTheAnswers } from './answers.ts';
 import { countThePresses, repeatThePressesLost } from './presses.ts';
 import type {
@@ -217,6 +217,23 @@ export const test = base.extend<Fixtures>({
     { auto: true },
   ],
 });
+
+type Box = { x: number; y: number; width: number; height: number };
+
+const ALL_SIDES = ['x', 'y', 'width', 'height'] as const;
+
+// Nothing has moved it and its size is the same. Browsers count in fractions of a pixel, so each of the four numbers is
+// compared within half a pixel, and a failure names the one that differs. A test names fewer where a move is meant.
+export async function expectTheSamePlace(
+  element: Locator,
+  before: Box,
+  sides: readonly (keyof Box)[] = ALL_SIDES,
+): Promise<void> {
+  const now = (await element.boundingBox())!;
+  for (const side of sides) {
+    expect(now[side], `${side} of the element`).toBeCloseTo(before[side], 0);
+  }
+}
 
 export { expect };
 
