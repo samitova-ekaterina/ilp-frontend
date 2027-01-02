@@ -84,6 +84,14 @@ afterEach(() => {
 it.each([
   { where: 'partly under the buttons', top: 516, bottom: 576, by: 36, point: [100, 541] },
   { where: 'wholly under the buttons', top: 545, bottom: 605, by: 65, point: [100, 546] },
+  // Safari drops a part of a pixel: 0.84 would leave the element where it is.
+  {
+    where: 'under the buttons by a part of a pixel',
+    top: 481,
+    bottom: 540.84375,
+    by: 1,
+    point: [100, 541],
+  },
   { where: 'higher than the place over them', top: 20, bottom: 576, by: 20, point: [100, 541] },
 ])('brings out what the focus has reached $where', async ({ top, bottom, by, point }) => {
   const { scroll, drawnAt } = renderAFieldAt(top, bottom);
