@@ -44,6 +44,18 @@ it('is parted by a line only while it stands over the content at the bottom of t
   expect(sightWatchers()).toBe(0);
 });
 
+it.each([
+  ['the content has come under it', [true, false], true],
+  ['the page has been scrolled to its end', [false, true], false],
+])('follows the last of two changes told at once: %s', (_, changes, isOver) => {
+  render(<MainActions>Upload material</MainActions>);
+  const place = screen.getByText('Upload material');
+
+  setInSight(place, ...changes);
+
+  expect(place.hasAttribute('data-over')).toBe(isOver);
+});
+
 // jsdom lays nothing out: the buttons stand from 540 down, and the field stands where the test says.
 function renderAFieldAt(top: number, bottom: number) {
   const { unmount } = render(

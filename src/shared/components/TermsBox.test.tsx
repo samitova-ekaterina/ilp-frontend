@@ -88,6 +88,23 @@ it('shows the shade at the bottom only while the text goes on below', async () =
   expect(frame.className).toBe(withShade);
 });
 
+it.each([[[false, true]], [[true, false]]])(
+  'counts the text as read to the end also when two changes are told at once: %j',
+  async (changes) => {
+    answer();
+    const onReadToEnd = vi.fn();
+    renderWithRequests(<TermsBox onReadToEnd={onReadToEnd} />);
+    const box = await screen.findByRole('region', { name: 'Terms and policy' });
+    const [end] = watched();
+    const withShade = box.parentElement!.className;
+
+    act(() => setInSight(end, ...changes));
+
+    expect(onReadToEnd).toHaveBeenCalledOnce();
+    expect(box.parentElement!.className === withShade).toBe(!changes.at(-1));
+  },
+);
+
 it('stops watching the text when it closes', async () => {
   answer();
   const { unmount } = renderWithRequests(<TermsBox onReadToEnd={vi.fn()} />);

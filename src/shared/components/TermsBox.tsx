@@ -72,9 +72,10 @@ function TermsText({ version, text, onReadToEnd }: TermsTextProps) {
 
   useEffect(() => {
     const observer = new IntersectionObserver(
-      ([entry]) => {
-        setAtTheEnd(entry.isIntersecting);
-        if (entry.isIntersecting && !told.current) {
+      // Firefox may tell of two changes at once, in their order.
+      (changes) => {
+        setAtTheEnd(changes.at(-1)!.isIntersecting);
+        if (changes.some(({ isIntersecting }) => isIntersecting) && !told.current) {
           told.current = true;
           tell();
         }
