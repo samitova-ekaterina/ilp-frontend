@@ -290,6 +290,45 @@ it('lets a text higher than the screen be scrolled from the keyboard, and stays 
   expect(cloud).not.toHaveAttribute('tabindex');
 });
 
+it('is not hidden from a screen reader where its words add to the name, however short', async () => {
+  placeOnAScreen(600);
+  const user = userEvent.setup();
+  const { icon, cloud } = renderTheIconOfAState(true);
+
+  await user.hover(icon);
+
+  expect(cloud).toBeVisible();
+  expect(cloud.closest('[aria-hidden]')).toBeNull();
+});
+
+it('is never hidden from a screen reader while the keyboard can come into it', async () => {
+  placeOnAScreen(600);
+  const words = { scrolled: 500 };
+  const user = userEvent.setup();
+  const { icon, cloud } = renderTheIconOfAState(false);
+  Object.defineProperty(cloud, 'scrollHeight', { get: () => words.scrolled });
+  Object.defineProperty(cloud, 'clientHeight', { value: 500 });
+  const hidden = () => cloud.closest('[aria-hidden="true"]');
+  await user.hover(icon);
+  await user.tab();
+  expect(cloud).toBeVisible();
+  expect(hidden()).not.toBeNull();
+
+  words.scrolled = 900;
+  fireEvent(window, new Event('resize'));
+  await user.tab();
+  expect(cloud).toHaveFocus();
+  expect(hidden()).toBeNull();
+
+  await user.keyboard('{Escape}');
+  expect(icon).toHaveFocus();
+  words.scrolled = 500;
+  await user.unhover(icon);
+  await user.hover(icon);
+  expect(cloud).not.toHaveAttribute('tabindex');
+  expect(hidden()).not.toBeNull();
+});
+
 it('leaves a closed cloud as it is when the page scrolls and the window changes', async () => {
   const where = placeOnAScreen(600);
   const user = userEvent.setup();
