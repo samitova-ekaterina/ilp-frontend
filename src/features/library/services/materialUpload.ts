@@ -20,11 +20,9 @@ import { RefusedHere } from '../../../shared/services/refusals';
 import { windowOf } from '../../../shared/services/toastHost';
 import { useToasts } from '../../../shared/services/toasts';
 import { fileFault } from './fileCheck';
+import { readTheMaterialsAgain } from './materialReadings';
 import { rememberTheStudyLanguage } from './studyLanguages';
 import { UPLOAD_LIMITS_KEY, valuesOfTheLimits } from './uploadLimits';
-
-// Every list of the materials of the user starts with this key.
-export const MATERIALS_KEY = ['materials'];
 
 export type Upload = {
   file: File;
@@ -179,7 +177,7 @@ export function useUploadMaterial() {
           unconfirmed = new OutcomeUnknown(error);
         }
         // The material is saved, or may be: what is read after it neither holds the result back nor changes it.
-        void client.invalidateQueries({ queryKey: MATERIALS_KEY });
+        void readTheMaterialsAgain(client);
         // The first material for oneself opens a learning link of its own, and Today asks which links there are.
         if (upload.role !== 'teacher') {
           void takeTheChangeOfTheLinks(client);

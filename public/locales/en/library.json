@@ -1,4 +1,24 @@
 {
+  "list": {
+    "empty": "No materials yet",
+    "sort": "Sort by level",
+    "showMore": "Show more",
+    "materials_one": "{{count}} material",
+    "materials_other": "{{count}} materials",
+    "places_one": "{{count}} place to check",
+    "places_other": "{{count}} places to check",
+    "status": {
+      "queued": "In queue",
+      "parsing": "Parsing",
+      "parsed": "Parsed",
+      "noExercises": "No exercises found. Each exercise needs a bold title with a number, such as Exercise 1.",
+      "notParsed": "Not parsed. {{reason}}"
+    },
+    "reason": {
+      "timedOut": "Parsing took too long.",
+      "failed": "Parsing failed."
+    }
+  },
   "upload": {
     "title": "Upload material",
     "choose": "Choose a file",
@@ -7,6 +27,7 @@
     "hint_one": "PDF with selectable text, up to {{count}} page and {{size}} MB",
     "hint_other": "PDF with selectable text, up to {{count}} pages and {{size}} MB",
     "hint_no-limit": "PDF with selectable text",
+    "bestWith": "Works best with an English textbook where each exercise has a bold title, such as Exercise 1, the tasks are numbered, and the answers are in the Answer Key.",
     "level": "Material level",
     "notChosen": "Not chosen",
     "studyLanguage": "Study language",

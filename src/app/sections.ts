@@ -1,6 +1,7 @@
 import type { LucideIcon } from 'lucide-react';
-import { Calendar, ChartNoAxesColumn, UserRound, UsersRound } from 'lucide-react';
+import { Book, Calendar, ChartNoAxesColumn, UserRound, UsersRound } from 'lucide-react';
 import { type Role, ROLES } from '../shared/models/role';
+import { LIBRARY_PATH } from '../shared/services/libraryPaths';
 import { isUnder } from '../shared/services/thePage';
 
 export type Section = {
@@ -12,13 +13,14 @@ export type Section = {
 const lessons: Section = { path: '/lessons', title: 'menu.lessons', icon: Calendar };
 const students: Section = { path: '/students', title: 'menu.students', icon: UsersRound };
 const today: Section = { path: '/today', title: 'menu.today', icon: Calendar };
+const library: Section = { path: LIBRARY_PATH, title: 'menu.library', icon: Book };
 const level: Section = { path: '/level', title: 'menu.level', icon: ChartNoAxesColumn };
 const profile: Section = { path: '/profile', title: 'menu.profile', icon: UserRound };
 
 // Only the sections that work: the branch of each other section adds it here with its pages.
 export const MENU: Record<Role, readonly Section[]> = {
-  teacher: [lessons, profile],
-  learner: [today, profile],
+  teacher: [lessons, library, profile],
+  learner: [today, library, profile],
 };
 
 const OWN_SECTIONS: Record<Role, readonly Section[]> = {

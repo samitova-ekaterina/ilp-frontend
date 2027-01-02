@@ -24,16 +24,16 @@ it.each(['/library', '/library/upload', '/profile', '/sign-in', '/lessons-archiv
   },
 );
 
-it('gives a teacher only the sections that work: the lessons and the profile', () => {
+it('gives a teacher only the sections that work: the lessons, the library and the profile', () => {
   const paths = MENU.teacher.map((section) => section.path);
 
-  expect(paths).toEqual(['/lessons', '/profile']);
+  expect(paths).toEqual(['/lessons', '/library', '/profile']);
 });
 
-it('gives a learner only the sections that work: today and the profile', () => {
+it('gives a learner only the sections that work: today, the library and the profile', () => {
   const paths = MENU.learner.map((section) => section.path);
 
-  expect(paths).toEqual(['/today', '/profile']);
+  expect(paths).toEqual(['/today', '/library', '/profile']);
 });
 
 it.each([
@@ -41,6 +41,9 @@ it.each([
   ['/profile', 'teacher', '/profile'],
   ['/profile/name', 'learner', '/profile'],
   ['/today', 'learner', '/today'],
+  ['/library', 'teacher', '/library'],
+  ['/library/upload', 'learner', '/library'],
+  ['/Library/', 'learner', '/library'],
 ] as const)('takes the page %s of a %s for a page of the section %s', (path, role, section) => {
   const found = sectionOf(path, role);
 
@@ -50,7 +53,7 @@ it.each([
 it.each([
   ['/today', 'teacher'],
   ['/students/7', 'teacher'],
-  ['/library', 'learner'],
+  ['/libraryish', 'learner'],
   ['/profiles', 'learner'],
 ] as const)('finds no section of the menu for the page %s of a %s', (path, role) => {
   const found = sectionOf(path, role);

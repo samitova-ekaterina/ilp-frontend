@@ -27,7 +27,8 @@ import {
   uploadLimits,
 } from '../../../shared/testing/server';
 import { sentForTheNextUser } from '../../../shared/testing/waitingAction';
-import { MATERIALS_KEY, type Upload, useUploadMaterial } from './materialUpload';
+import { MATERIALS_KEY, theLastChange } from './materialReadings';
+import { type Upload, useUploadMaterial } from './materialUpload';
 import { firstStudyLanguage } from './studyLanguages';
 import { UPLOAD_LIMITS_KEY, valuesOfTheLimits } from './uploadLimits';
 
@@ -175,6 +176,34 @@ it.each([
   },
 );
 
+it('reads the list after an upload without waiting for the numbers that do not come', async () => {
+  const numbers = anAnswerHeldBack();
+  let lists = 0;
+  const readingOf = (key: string, read: () => Promise<void>) => ({
+    queryKey: [...MATERIALS_KEY, key],
+    queryFn: async () => {
+      const asOf = theLastChange();
+      await read();
+      return { asOf };
+    },
+  });
+  const { result } = renderHook(
+    () => ({
+      upload: useUploadMaterial(),
+      list: useQuery(readingOf('list', () => Promise.resolve(void (lists += 1)))),
+      numbers: useQuery(readingOf('numbers', numbers.held)),
+    }),
+    { wrapper: ({ children }) => withRequests(children) },
+  );
+  await waitFor(() => expect(result.current.list.isSuccess).toBe(true));
+
+  act(() => result.current.upload.mutate(upload));
+
+  await waitFor(() => expect(lists).toBe(2));
+  expect(result.current.numbers.isPending).toBe(true);
+  numbers.letItGo();
+});
+
 it.each([
   ['the materials', MATERIALS_KEY],
   ['the learning links', LEARNING_LINKS_KEY],
@@ -193,7 +222,7 @@ it.each([
             if (readings > 1) {
               await list.held();
             }
-            return [];
+            return { asOf: theLastChange() };
           },
         }),
       }),

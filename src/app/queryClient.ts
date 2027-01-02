@@ -3,6 +3,7 @@ import {
   type MutationFunctionContext,
   type MutationMeta,
   onlineManager,
+  type Query,
   QueryCache,
   QueryClient,
 } from '@tanstack/react-query';
@@ -27,6 +28,7 @@ import {
   isAnswerOfAnEarlierSession,
   isApiError,
   NETWORK_FAILURE,
+  UnreadableAnswer,
 } from '../shared/services/request';
 import { windowOf } from '../shared/services/toastHost';
 import { useToasts } from '../shared/services/toasts';
@@ -81,7 +83,9 @@ declare module '@tanstack/react-query' {
       mayBeOnAnotherScreen?: (refused: ApiError) => boolean;
     };
     // A page that puts the failure of its request in place of itself marks the request, so it is not told twice.
-    queryMeta: { failureShownByThePage?: boolean };
+    // Until read: once the page shows what was read, a failure of a new reading is told at the top of the screen,
+    // and after the page is left it is told nowhere: it says nothing of what the user does by then.
+    queryMeta: { failureShownByThePage?: boolean | 'untilRead' };
   }
 }
 
@@ -105,7 +109,8 @@ function report(
         : 'A request failed before its answer could be used',
       error,
     );
-    if (!(refusedHere && toldThere(error))) {
+    const mayBeToldThere = refusedHere || error instanceof UnreadableAnswer;
+    if (!(mayBeToldThere && toldThere(error))) {
       useToasts.getState().show('errors.unexpected', undefined, window);
     }
     return;
@@ -169,10 +174,17 @@ function tellAboutALeftForm(
   return true;
 }
 
+function isShownByItsPage(query: Query<unknown, unknown>): boolean {
+  const shown = query.meta?.failureShownByThePage;
+  return (
+    shown === true ||
+    (shown === 'untilRead' && (query.state.data === undefined || !query.isActive()))
+  );
+}
+
 export const queryClient = new QueryClient({
   queryCache: new QueryCache({
-    onError: (error, query) =>
-      report(error, true, () => query.meta?.failureShownByThePage === true),
+    onError: (error, query) => report(error, true, () => isShownByItsPage(query)),
   }),
   mutationCache: new MutationCache({
     onError: (error, sent, _result, mutation, context) =>

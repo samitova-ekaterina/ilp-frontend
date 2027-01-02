@@ -99,6 +99,10 @@ export function Tooltip({
     // Esc hides the cloud wherever the focus is, so the user need not move the pointer away.
     const hideOnEscape = (event: KeyboardEvent) => {
       if (event.key === 'Escape') {
+        // The focus inside the cloud would go with it: it returns to the element first.
+        if (cloud.current?.contains(document.activeElement)) {
+          owner.current?.querySelector('button')?.focus();
+        }
         setDismissed(true);
         setPressed(false);
       }
@@ -140,7 +144,22 @@ export function Tooltip({
       );
       const { left, right } = element.getBoundingClientRect();
       element.style.setProperty('--tooltip-shift', `${shiftInside(left, right, area)}px`);
-      element.toggleAttribute('data-out', !isSeen(around, visibleArea(anchor, 0)));
+      // A text higher than the screen scrolls inside the cloud, from the keyboard too; while it is read it stays seen.
+      const words = element.firstElementChild as HTMLElement;
+      const scrolls = words.scrollHeight > words.clientHeight;
+      if (scrolls) {
+        words.tabIndex = 0;
+      } else {
+        words.removeAttribute('tabindex');
+      }
+      // A place the keyboard comes to is never hidden from a screen reader, also when its words are heard twice.
+      if (scrolls || describes) {
+        element.removeAttribute('aria-hidden');
+      } else {
+        element.setAttribute('aria-hidden', 'true');
+      }
+      const isOut = !isSeen(around, visibleArea(anchor, 0)) && document.activeElement !== words;
+      element.toggleAttribute('data-out', isOut);
     };
     place();
     // While the cloud is open, a scroll of the page or of any block around it and a change of the window move its element.
@@ -150,7 +169,7 @@ export function Tooltip({
       window.removeEventListener('scroll', place, { capture: true });
       window.removeEventListener('resize', place);
     };
-  }, [open, text]);
+  }, [open, text, describes]);
 
   return (
     <span
@@ -168,7 +187,12 @@ export function Tooltip({
           setDismissed(false);
         }
       }}
-      onBlur={() => setKeyboardFocus(false)}
+      onBlur={({ relatedTarget }) => {
+        // From the element to its own cloud, to read a long text: the cloud stays.
+        if (!owner.current?.contains(relatedTarget)) {
+          setKeyboardFocus(false);
+        }
+      }}
     >
       {children(describes ? id : undefined, { open, toggle: () => setPressed(!pressed) })}
       <span

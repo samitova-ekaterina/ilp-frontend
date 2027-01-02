@@ -1,6 +1,7 @@
 import {
   MutationObserver,
   onlineManager,
+  QueryObserver,
   QueryClientProvider,
   useMutation,
   useQuery,
@@ -193,6 +194,78 @@ it('tells nothing above the page when the page shows the failure of its request 
 
   expect(attempts).toBe(3);
   expect(messages()).toEqual([]);
+});
+
+it('tells of a failure at the top of the screen only once the place of the data has something to show', async () => {
+  const reading = {
+    queryKey: ['shown-in-place'],
+    queryFn: () => request(PATH),
+    meta: { failureShownByThePage: 'untilRead' as const },
+  };
+  theServerAnswers(500, 'internal');
+
+  const leave = new QueryObserver(queryClient, { ...reading, staleTime: Infinity }).subscribe(
+    () => {},
+  );
+  await untilItFails(queryClient.fetchQuery(reading));
+  expect(messages()).toEqual([]);
+
+  queryClient.setQueryData(reading.queryKey, 'read before');
+  await untilItFails(queryClient.fetchQuery(reading));
+  expect(messages()).toEqual(['errors.server']);
+
+  // The page is left: the failure says nothing of what the user does now.
+  useToasts.getState().clear();
+  leave();
+  await untilItFails(queryClient.fetchQuery(reading));
+  expect(messages()).toEqual([]);
+});
+
+it.each([true, 'untilRead'] as const)(
+  'leaves an answer that is not the one described to the page that shows it: %s',
+  async (failureShownByThePage) => {
+    server.use(http.get(PATH, () => new HttpResponse(null)));
+    const reading = (key: string, meta?: { failureShownByThePage: true | 'untilRead' }) =>
+      queryClient.fetchQuery({
+        queryKey: [key],
+        queryFn: () => request(PATH, undefined, { isExpected: (_, body) => body !== undefined }),
+        meta,
+      });
+
+    await untilItFails(reading('shown-by-the-page', { failureShownByThePage }));
+    expect(messages()).toEqual([]);
+    expect(errorLog).toHaveBeenCalledTimes(1);
+
+    await untilItFails(reading('shown-by-nobody'));
+    expect(messages()).toEqual(['errors.unexpected']);
+  },
+);
+
+it('tells of a mistake of the code itself also where the page shows the failures', async () => {
+  const broken = queryClient.fetchQuery({
+    queryKey: ['broken'],
+    queryFn: () => Promise.reject(new TypeError('not a function')),
+    meta: { failureShownByThePage: true },
+  });
+
+  await untilItFails(broken);
+
+  expect(messages()).toEqual(['errors.unexpected']);
+});
+
+it('still ends the session by a reading of a page that is left', async () => {
+  const reading = {
+    queryKey: ['left'],
+    queryFn: () => request(PATH),
+    meta: { failureShownByThePage: 'untilRead' as const },
+  };
+  queryClient.setQueryData(reading.queryKey, 'read before');
+  queryClient.setQueryData(ME_KEY, teacher);
+  theServerAnswers(401, 'auth.unauthenticated');
+
+  await untilItFails(queryClient.fetchQuery(reading));
+
+  expect(queryClient.getQueryData(ME_KEY)).toBeNull();
 });
 
 it('asks two more times when there is no answer and then tells about the connection', async () => {

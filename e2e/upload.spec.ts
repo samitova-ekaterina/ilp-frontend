@@ -2,12 +2,15 @@ import { rm, writeFile } from 'node:fs/promises';
 import type { Locator, Page } from '@playwright/test';
 import { everythingHasGone } from './answers.ts';
 import {
+  everyState,
   expect,
   inABusyBrowser,
+  inTheLibrary,
   learner,
   material,
   teacherAndLearner,
   test,
+  withTheLibrary,
   withTheToken,
 } from './app.ts';
 import { problemsOn } from './axe.ts';
@@ -131,6 +134,60 @@ test('the hint about the file opens over the form with the limits of the server'
   await expect(hint).toBeHidden();
 });
 
+for (const [language, size, best] of [
+  ['en', '150%', 'Works best with an English textbook'],
+  ['ru', '150%', 'Лучше всего подходит учебник английского'],
+  ['ru', '200%', 'Лучше всего подходит учебник английского'],
+] as const) {
+  test.describe(`on a phone with letters of ${size} in ${language}`, () => {
+    test.use({ user: { ...teacherAndLearner, interfaceLanguage: language } });
+
+    test('the hint about the file can be read to its end', async ({ page }) => {
+      await page.setViewportSize({ width: 360, height: 740 });
+      await page.goto(UPLOAD);
+      await expect(page.getByRole('combobox').first()).toBeVisible();
+      await page.addStyleTag({ content: `html { font-size: ${size} }` });
+      await page.locator('button[aria-expanded]').click();
+      const hint = page.getByText(best);
+
+      // The user scrolls the page to the hint, and the hint itself where it is higher than the screen.
+      await hint.evaluate((words) => {
+        words.scrollIntoView({ block: 'end' });
+        words.scrollTop = words.scrollHeight;
+      });
+
+      await expect(hint).toBeInViewport({ ratio: 1 });
+      const left = await hint.evaluate(
+        (words) => words.scrollHeight - words.clientHeight - words.scrollTop,
+      );
+      expect(left).toBeLessThanOrEqual(1);
+    });
+  });
+}
+
+test('the hint about the file is read to its end from the keyboard in a window enlarged four times', async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 320, height: 256 });
+  await openTheUpload(page);
+  await page.getByRole('button', { name: 'About the file' }).focus();
+  await page.keyboard.press('Enter');
+  const hint = page.getByText('Works best with an English textbook');
+
+  await page.keyboard.press('Tab');
+  await expect(hint).toBeFocused();
+  await page.keyboard.press('End');
+
+  await expect
+    .poll(() => hint.evaluate((words) => words.scrollHeight - words.clientHeight - words.scrollTop))
+    .toBeLessThanOrEqual(1);
+  await expect(hint).toBeVisible();
+
+  await page.keyboard.press('Escape');
+  await expect(hint).toBeHidden();
+  await expect(page.getByRole('button', { name: 'About the file' })).toBeFocused();
+});
+
 test('the file and the level stay when the window changes its width', async ({ page }) => {
   await openTheUpload(page);
   await choose(page, 'Choose a file', PDF);
@@ -170,17 +227,13 @@ for (const interfaceLanguage of ['en', 'ru'] as const) {
   });
 }
 
-test.describe('the upload of a learner', () => {
-  test.use({ user: learner });
+test('Back leads to the library', async ({ page }) => {
+  await openTheUpload(page);
 
-  test('Back leads to the home page of the learner', async ({ page }) => {
-    await openTheUpload(page);
+  await page.getByRole('link', { name: 'Back' }).click();
 
-    await page.getByRole('link', { name: 'Back' }).click();
-
-    await expect(page).toHaveURL(/\/today$/);
-    await expect(page.getByRole('heading', { level: 1, name: 'Today' })).toBeVisible();
-  });
+  await expect(page).toHaveURL(/\/library$/);
+  await expect(page.getByRole('heading', { level: 1, name: 'Library' })).toBeVisible();
 });
 
 test('the address of the upload opens the same page whatever its letters and its last slash', async ({
@@ -243,9 +296,10 @@ test('the open hint is drawn over the menu on a very low screen', async ({ page 
   const met = await hint.evaluate((words) => {
     const box = words.getBoundingClientRect();
     const nav = document.querySelector('nav')!.getBoundingClientRect();
-    const [x, y] = [box.left + box.width / 2, box.bottom - 4];
+    // Inside the menu and inside the hint, also when the hint goes on under the bottom of the window.
+    const [x, y] = [box.left + box.width / 2, nav.top + 4];
     return {
-      overlap: nav.top < y && box.bottom > nav.top,
+      overlap: box.top < y && box.bottom > y,
       hint: words.contains(document.elementFromPoint(x, y)),
     };
   });
@@ -277,12 +331,18 @@ const problemOf = (status: number) => ({
 });
 
 // The server that takes the uploads, or refuses them, and keeps what it has been sent.
-async function takeTheUploads(page: Page, status = 201, until: Promise<void> = Promise.resolve()) {
+async function takeTheUploads(
+  page: Page,
+  status = 201,
+  until: Promise<void> = Promise.resolve(),
+  onTaken: () => void = () => {},
+) {
   const sent: string[] = [];
   await withTheToken(page);
   await page.route('**/api/v1/materials', async (route) => {
     sent.push(route.request().postDataBuffer()?.toString('latin1') ?? '');
     await until;
+    onTaken();
     await route.fulfill({ status, json: status === 201 ? material : problemOf(status) });
   });
   return sent;
@@ -330,7 +390,14 @@ for (const [how, press] of [
   test(`a user confirms the rights ${how}, and the file goes with the form to the library`, async ({
     page,
   }) => {
-    const sent = await takeTheUploads(page);
+    const materials = [...everyState];
+    await withTheLibrary(page, materials);
+    // Not in the library before the server has taken the file: the row below can only be of this upload.
+    const sent = await takeTheUploads(page, 201, undefined, () =>
+      materials.push(
+        inTheLibrary('The new one', { level: 'A2', status: 'processing', state: 'queued' }),
+      ),
+    );
     await askAboutTheRights(page, PDF, press);
     await expect(page.getByRole('button', { name: 'Cancel' })).toBeFocused();
     expect(await problemsOn(page)).toEqual([]);
@@ -342,6 +409,11 @@ for (const [how, press] of [
     await expect(library).toBeFocused();
     await expect(page).toHaveURL(/\/library$/);
     await expect(page.getByText('Material uploaded.')).toBeVisible();
+    // On a phone the level is the heading over the row, on a computer it stands in the row itself.
+    const isPhone = page.viewportSize()!.width < 768;
+    const place = isPhone ? page.getByRole('region', { name: /^A2/ }) : page.getByRole('main');
+    const row = `The new one, ${isPhone ? '' : 'A2, '}In queue`;
+    await expect(place.getByRole('button', { name: row })).toBeVisible();
     expect(sent).toHaveLength(1);
     expect(sent[0]).toContain('name="file"; filename="Clothes worksheet.pdf"');
     for (const [name, value] of [
@@ -863,7 +935,8 @@ for (const [who, user, home] of [
       await expect(page).toHaveURL(/\/library\/upload$/);
       await expect(page.getByRole('heading', { level: 1 })).toHaveText('Upload material');
       await page.getByRole('link', { name: 'Back' }).click();
-      await expect(page).toHaveURL(new RegExp(`${home}$`));
+      // Back is the way of the sections, not of the browser: the page belongs to the library.
+      await expect(page).toHaveURL(/\/library$/);
     });
   });
 }

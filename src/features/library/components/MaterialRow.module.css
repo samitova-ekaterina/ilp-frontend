@@ -1,0 +1,190 @@
+.row {
+  display: flex;
+  color: var(--color-text-on-surface);
+}
+
+/* The material itself: a cloud opens from it or nothing does, and it takes what the places to check leave. */
+.row > :first-child {
+  flex: 1;
+  min-width: 0;
+}
+
+.material {
+  display: flex;
+  align-items: center;
+  width: 100%;
+  min-height: calc(var(--control-height) + var(--space-8));
+  padding: var(--space-8) var(--space-12) var(--space-8) var(--space-16);
+}
+
+.parts {
+  display: flex;
+  flex: 1;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-8);
+  min-width: 0;
+}
+
+.button {
+  position: relative;
+  border: 0;
+  border-radius: var(--radius-card);
+  background: transparent;
+  color: inherit;
+  text-align: start;
+  cursor: pointer;
+}
+
+.button:hover {
+  background: var(--color-surface-muted);
+}
+
+.button:focus-visible {
+  outline-offset: calc(-1 * var(--line-width-focus));
+}
+
+.name {
+  flex: 1;
+  min-width: 0;
+  font-size: var(--font-size-card-title);
+  font-weight: var(--font-weight-semibold);
+  line-height: var(--line-height-title);
+  overflow-wrap: anywhere;
+}
+
+.reason {
+  display: block;
+  margin-block-start: var(--space-4);
+  color: var(--color-text-weak-on-surface);
+  font-size: var(--font-size-text);
+  font-weight: var(--font-weight-regular);
+}
+
+.level {
+  color: var(--color-text-weak-on-surface);
+  font-weight: var(--font-weight-semibold);
+}
+
+.material:has(.bar) {
+  padding-block: var(--space-14);
+}
+
+.parts:has(.bar) {
+  row-gap: var(--space-12);
+}
+
+/* Under the name, as wide as the card. */
+.bar {
+  flex-basis: 100%;
+  padding-inline-end: var(--space-4);
+}
+
+.mark {
+  display: inline-flex;
+  flex-shrink: 0;
+  align-items: center;
+  justify-content: center;
+  gap: var(--space-6);
+  min-width: var(--mark-size);
+  height: var(--mark-size);
+  border: var(--line-width) solid var(--color-line);
+  border-radius: var(--radius-full);
+  background: var(--color-surface-muted);
+  color: var(--color-text-weak-on-surface);
+  font-weight: var(--font-weight-semibold);
+}
+
+.mark svg {
+  flex-shrink: 0;
+  width: var(--icon-size-chosen);
+  height: var(--icon-size-chosen);
+}
+
+.parsed {
+  border-color: var(--color-correct-line);
+  background: var(--color-correct-surface);
+  color: var(--color-correct);
+}
+
+.parsed svg {
+  stroke-width: var(--icon-stroke-check);
+}
+
+.notParsed {
+  color: var(--color-error);
+}
+
+.notParsed svg {
+  stroke-width: var(--icon-stroke-mark);
+}
+
+.toCheck {
+  padding-inline: var(--space-12);
+  border-color: var(--color-attention-line);
+  background: var(--color-attention-surface);
+  color: var(--color-attention);
+}
+
+.places {
+  display: flex;
+  flex-shrink: 0;
+  align-items: center;
+  padding-inline: var(--space-10) var(--space-12);
+  border-inline-start: var(--line-width) solid var(--color-line);
+}
+
+/* On a computer the materials are the rows of one table: the name, the level, the state; the places stand in a column. */
+@media (min-width: 768px) {
+  .row:first-child .button {
+    border-start-start-radius: var(--radius-card);
+  }
+
+  .row:last-child .button {
+    border-end-start-radius: var(--radius-card);
+  }
+
+  .parts {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) var(--level-width) var(--state-width);
+    gap: var(--space-16);
+  }
+
+  .material {
+    min-height: calc(var(--control-height) + var(--space-12));
+    padding: var(--space-8) var(--space-16) var(--space-8) var(--space-20);
+  }
+
+  .button {
+    border-radius: 0;
+  }
+
+  .level {
+    grid-column: 2;
+  }
+
+  .bar,
+  .parts > .mark {
+    grid-column: 3;
+    justify-self: end;
+  }
+
+  /* The place of the column stays empty and is a part of the material: a press there opens its cloud too. */
+  .row:not(:has(.places)) .material {
+    padding-inline-end: calc(var(--space-16) + var(--places-width));
+  }
+
+  .material:has(.bar) {
+    padding-block: var(--space-8);
+  }
+
+  .bar {
+    width: 100%;
+    padding-inline-end: var(--space-8);
+  }
+
+  .places {
+    justify-content: center;
+    width: var(--places-width);
+  }
+}

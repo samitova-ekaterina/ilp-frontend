@@ -1,0 +1,59 @@
+.heading {
+  margin: 0;
+  font-family: var(--font-heading);
+  font-size: var(--font-size-card-title);
+  font-weight: var(--font-weight-bold);
+  line-height: var(--line-height-title);
+}
+
+.line {
+  display: flex;
+  align-items: center;
+  gap: var(--space-8);
+  width: 100%;
+  min-height: var(--control-height);
+  padding: 0 var(--space-4);
+  color: var(--color-text-on-ground);
+}
+
+.button {
+  border: 0;
+  border-radius: var(--radius-control);
+  background: transparent;
+  font: inherit;
+  text-align: start;
+  cursor: pointer;
+}
+
+.button:hover {
+  background: var(--color-surface-muted);
+}
+
+/* The line is as wide as the page: the ring inside it is seen whole on the narrowest screen. */
+.button:focus-visible {
+  outline-offset: calc(-1 * var(--line-width-focus));
+}
+
+.chevron {
+  flex-shrink: 0;
+  width: var(--icon-size-chosen);
+  height: var(--icon-size-chosen);
+  color: var(--color-text-weak-on-surface);
+}
+
+.title {
+  flex: 1;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.count {
+  flex-shrink: 0;
+  color: var(--color-text-weak-on-surface);
+  font-size: var(--font-size-text);
+  font-weight: var(--font-weight-regular);
+}
+
+.rows {
+  padding-block-start: var(--space-8);
+}

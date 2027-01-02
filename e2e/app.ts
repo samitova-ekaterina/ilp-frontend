@@ -1,4 +1,4 @@
-import { test as base, expect, type Page } from '@playwright/test';
+import { test as base, expect, type Locator, type Page } from '@playwright/test';
 import { keepTheAnswers } from './answers.ts';
 import { countThePresses, repeatThePressesLost } from './presses.ts';
 import type {
@@ -6,8 +6,11 @@ import type {
   CountryResponse,
   FindAllResponse,
   LanguageResponse,
+  MaterialLevelCountResponse,
   MaterialResponse,
+  MaterialSummaryResponse,
   MeResponse,
+  PagedModelMaterialSummaryResponse,
   PolicyVersionResponse,
   Problem,
   UploadLimitsResponse,
@@ -80,6 +83,8 @@ export const material: MaterialResponse = {
   level: 'A2',
   studyLanguage: 'en',
   status: 'processing',
+  state: 'queued',
+  outcome: null,
   pageCount: 2,
   sizeBytes: 1000,
   uploadedAt: '2026-12-30T10:00:00Z',
@@ -90,6 +95,76 @@ export async function withTheListsOfTheUpload(page: Page): Promise<void> {
   await page.route('**/api/v1/cefr-levels', (route) => route.fulfill({ json: cefrLevels }));
   await page.route('**/api/v1/study-languages', (route) => route.fulfill({ json: studyLanguages }));
   await page.route('**/api/v1/upload-limits', (route) => route.fulfill({ json: uploadLimits }));
+}
+
+// A material that is parsed and has nothing to check, unless the test says otherwise.
+export function inTheLibrary(
+  name: string,
+  other: Partial<MaterialSummaryResponse> = {},
+): MaterialSummaryResponse {
+  return {
+    id: `id-of-${name}`,
+    name,
+    level: 'A2',
+    status: 'parsed',
+    state: null,
+    outcome: null,
+    exerciseCount: 3,
+    pendingFlagCount: 0,
+    approvedExerciseCount: 0,
+    canDelete: true,
+    ...other,
+  };
+}
+
+// A material in each state the library can show, in the order of the server.
+export const everyState: MaterialSummaryResponse[] = [
+  inTheLibrary('Food', { level: 'A1', exerciseCount: 0 }),
+  inTheLibrary('Family', { level: 'A1', pendingFlagCount: 2 }),
+  inTheLibrary('Clothes worksheet', { status: 'processing', state: 'parsing' }),
+  inTheLibrary('Past Simple'),
+  inTheLibrary('Travel', { level: 'B1', status: 'not_parsed', outcome: 'timed_out' }),
+  inTheLibrary('Weather', { level: 'B1', status: 'processing', state: 'queued' }),
+  inTheLibrary('Notes', { level: null }),
+];
+
+// The library of the server, in pages of 20; what is changed in the list later comes with the next answer.
+export async function withTheLibrary(page: Page, materials: MaterialSummaryResponse[]) {
+  await page.route(/\/api\/v1\/materials\?/, (route) => {
+    const number = Number(new URL(route.request().url()).searchParams.get('page'));
+    const answer: PagedModelMaterialSummaryResponse = {
+      content: materials.slice(number * 20, (number + 1) * 20),
+      page: {
+        number,
+        size: 20,
+        totalElements: materials.length,
+        totalPages: Math.ceil(materials.length / 20),
+      },
+    };
+    return route.fulfill({ json: answer });
+  });
+  // Asked about again and again while a material is in the queue or parsed now.
+  await page.route(/\/api\/v1\/materials\/[^/?]+$/, (route) => {
+    const id = decodeURIComponent(new URL(route.request().url()).pathname.split('/').at(-1)!);
+    const one = materials.find((its) => its.id === id);
+    if (one === undefined) {
+      return route.fulfill({ status: 404, json: { code: 'common.not-found', requestId: 'r' } });
+    }
+    const { level, name, outcome, state, status } = one;
+    return route.fulfill({
+      json: { ...material, id, level, name, outcome, state, status },
+      headers: status === 'processing' ? { 'Retry-After': '1' } : {},
+    });
+  });
+  await page.route(/\/api\/v1\/material-level-counts/, (route) => {
+    const counts: MaterialLevelCountResponse[] = [
+      ...new Set(materials.map(({ level }) => level)),
+    ].map((level) => ({
+      level,
+      count: materials.filter((one) => one.level === level).length,
+    }));
+    return route.fulfill({ json: counts });
+  });
 }
 
 // The repository holds no server, so the tests answer the requests of the application themselves.
@@ -120,6 +195,7 @@ export const test = base.extend<Fixtures>({
         route.fulfill({ json: policy }),
       );
       await withTheListsOfTheUpload(page);
+      await withTheLibrary(page, everyState);
       await page.route('**/api/v1/users/me', (route) =>
         user === GUEST
           ? route.fulfill({ status: 401, json: nobodySignedIn })
@@ -141,6 +217,23 @@ export const test = base.extend<Fixtures>({
     { auto: true },
   ],
 });
+
+type Box = { x: number; y: number; width: number; height: number };
+
+const ALL_SIDES = ['x', 'y', 'width', 'height'] as const;
+
+// Nothing has moved it and its size is the same. Browsers count in fractions of a pixel, so each of the four numbers is
+// compared within half a pixel, and a failure names the one that differs. A test names fewer where a move is meant.
+export async function expectTheSamePlace(
+  element: Locator,
+  before: Box,
+  sides: readonly (keyof Box)[] = ALL_SIDES,
+): Promise<void> {
+  const now = (await element.boundingBox())!;
+  for (const side of sides) {
+    expect(now[side], `${side} of the element`).toBeCloseTo(before[side], 0);
+  }
+}
 
 export { expect };
 
@@ -220,7 +313,8 @@ export async function comesBackToTheTab(page: Page): Promise<void> {
         configurable: true,
         get: () => visibility,
       });
-      document.dispatchEvent(new Event('visibilitychange'));
+      // As in a browser, where the event goes on to the window.
+      document.dispatchEvent(new Event('visibilitychange', { bubbles: true }));
     }, state);
   }
 }

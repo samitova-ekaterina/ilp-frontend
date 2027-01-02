@@ -60,7 +60,11 @@ beforeAll(async () => {
       defaults.error();
     },
   });
-  server.events.on('request:start', ({ requestId }) => unanswered.add(requestId));
+  server.events.on('request:start', ({ request, requestId }) => {
+    unanswered.add(requestId);
+    // One the page has withdrawn gets no answer, and no test waits for it.
+    request.signal.addEventListener('abort', () => unanswered.delete(requestId));
+  });
   server.events.on('request:end', ({ requestId }) => unanswered.delete(requestId));
   await startI18n();
 });

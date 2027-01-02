@@ -20,6 +20,36 @@ it.each(['main', 'secondary', 'accent', 'danger'] as const)(
   },
 );
 
+it('keeps the focus while it is busy and does nothing when it is pressed', async () => {
+  const user = userEvent.setup();
+  const pressed = vi.fn();
+  const { rerender } = render(
+    <Button variant="secondary" onClick={pressed}>
+      Show more
+    </Button>,
+  );
+  await user.click(screen.getByRole('button'));
+  rerender(
+    <Button variant="secondary" busy onClick={pressed}>
+      Loading…
+    </Button>,
+  );
+
+  await user.keyboard('{Enter}');
+  await user.click(screen.getByRole('button'));
+
+  expect(screen.getByRole('button')).toHaveFocus();
+  expect(screen.getByRole('button')).toHaveAttribute('aria-disabled', 'true');
+  expect(pressed).toHaveBeenCalledTimes(1);
+});
+
+it('cannot be written as a busy button of a form: a press or Enter would still send the form', () => {
+  // @ts-expect-error The types refuse it: a form on its way disables its button.
+  const wrong = <Button variant="main" type="submit" busy />;
+
+  expect(wrong).toBeDefined();
+});
+
 it('does not send a form it stands in', async () => {
   const user = userEvent.setup();
   const send = vi.fn((event: SubmitEvent) => event.preventDefault());

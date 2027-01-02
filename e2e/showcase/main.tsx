@@ -16,6 +16,8 @@ import { HintButton } from '../../src/shared/components/HintButton';
 import { IconButton } from '../../src/shared/components/IconButton';
 import { FormRefusal } from '../../src/shared/components/FormRefusal';
 import { LanguageSwitcher } from '../../src/shared/components/LanguageSwitcher';
+import { ListError } from '../../src/shared/components/ListError';
+import { ListSection } from '../../src/shared/components/ListSection';
 import { LoadingPlaceholder } from '../../src/shared/components/LoadingPlaceholder';
 import { MainActions } from '../../src/shared/components/MainActions';
 import { NewPasswordField } from '../../src/shared/components/NewPasswordField';
@@ -353,7 +355,24 @@ function Showcase() {
         <LoadingPlaceholder />
         <LoadingPlaceholder shape="control" />
         <LoadingPlaceholder label="Checking the link…" />
+        <LoadingPlaceholder shape="row" label="Parsing" />
         <EmptyText>Nothing to practise yet</EmptyText>
+      </section>
+
+      <section aria-labelledby="lists" className={styles.card}>
+        <h2 id="lists" className={styles.heading}>
+          Lists
+        </h2>
+        <ListSection title="A1" count={2} countLabel="2 materials">
+          <p>Food, Family</p>
+        </ListSection>
+        <ListSection title="B1" count={1} countLabel="1 material" defaultOpen={false}>
+          <p>Travel</p>
+        </ListSection>
+        <ListSection title="Members" count={0} countLabel="0 students" foldable={false} level={3}>
+          <p>Nobody yet</p>
+        </ListSection>
+        <ListError reason="No connection. Check your internet connection." onTryAgain={nothing} />
       </section>
 
       <section aria-labelledby="roles" className={styles.card}>

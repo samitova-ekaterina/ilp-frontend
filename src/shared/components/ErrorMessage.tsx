@@ -1,14 +1,13 @@
-import { X } from 'lucide-react';
 import type { ReactNode } from 'react';
 import { Button } from './Button';
 import styles from './ErrorMessage.module.css';
-import field from './Field.module.css';
+import { FailureReason } from './FailureReason';
 import { PageHeading } from './PageHeading';
 
 type ErrorMessageProps = {
   title: string;
   text?: string;
-  // Why it failed, in the look of a field error, as on the frames.
+  // Why it failed.
   reason?: string;
   // What the user can do about it, as Try again; the message says what happened, the button what to do.
   action?: { label: string; onAction: () => void };
@@ -23,14 +22,7 @@ export function ErrorMessage({ title, text, reason, action, aside }: ErrorMessag
       <div role="alert">
         <PageHeading aside={aside}>{title}</PageHeading>
         {text ? <p>{text}</p> : null}
-        {reason ? (
-          <p className={`${field.note} ${field.noteError}`}>
-            <span className={field.noteIcon}>
-              <X aria-hidden />
-            </span>
-            {reason}
-          </p>
-        ) : null}
+        {reason ? <FailureReason>{reason}</FailureReason> : null}
       </div>
       {action ? (
         <div>

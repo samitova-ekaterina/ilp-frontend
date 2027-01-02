@@ -44,6 +44,24 @@
   outline: none;
 }
 
+/* The bar of the page on its way is in sight also on a page scrolled down. */
+.nextPage {
+  position: sticky;
+  z-index: 1;
+  inset-block-start: 0;
+  background: var(--color-ground);
+}
+
+/* One bar at a time: a page that is still waiting has its own. */
+.nextPage:has(~ * [data-bar]:is([role='status'] *)) {
+  display: none;
+}
+
+/* The bar of a file being parsed is not about the page: it may be folded away or out of sight, so it gives way. */
+.nextPage ~ * [role='progressbar'] [data-bar] {
+  visibility: hidden;
+}
+
 /* The language of a guest stands above the heading at the right edge. */
 .language {
   display: flex;

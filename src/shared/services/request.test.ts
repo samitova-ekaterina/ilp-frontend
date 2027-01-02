@@ -164,6 +164,22 @@ it('takes an accepted change for done only when its answer is the expected one',
   expect(failure).toBeInstanceOf(UnreadableAnswer);
 });
 
+it('looks at the answer to a reading too when it is told what to expect', async () => {
+  const isExpected = vi.fn(() => true);
+  server.use(http.get(PATH, () => HttpResponse.json({ id: 'a-thing' })));
+  expect(await request(PATH, undefined, { isExpected })).toEqual({ id: 'a-thing' });
+  expect(isExpected).toHaveBeenCalledExactlyOnceWith(200, { id: 'a-thing' });
+
+  isExpected.mockReturnValue(false);
+  const ofAnotherKind = await failureOf(request(PATH, undefined, { isExpected }));
+  expect(ofAnotherKind).toBeInstanceOf(UnreadableAnswer);
+
+  server.use(http.get(PATH, () => new HttpResponse('<html>Sign in to the network</html>')));
+  const notJson = await failureOf(request(PATH, undefined, { isExpected }));
+  expect(notJson).toBeInstanceOf(UnreadableAnswer);
+  expect((notJson as Error).message).toBe('The answer cannot be read.');
+});
+
 it('keeps only the status when the body of a failed answer is not JSON', async () => {
   server.use(http.get(PATH, () => new HttpResponse('<html>Bad gateway</html>', { status: 502 })));
 
@@ -510,6 +526,25 @@ it.each([
     const error = await failureOf(request(PATH));
 
     expect(error).toMatchObject({ status, problem: null, retryAfterSeconds: seconds });
+  },
+);
+
+it.each([
+  ['5', 5],
+  ['0', 0],
+  ['soon', null],
+  [null, null],
+])(
+  'tells how long an accepted answer asks to wait: the header %j is %j',
+  async (header, seconds) => {
+    const headers: Record<string, string> = header === null ? {} : { 'Retry-After': header };
+    server.use(http.get(PATH, () => HttpResponse.json({ name: 'Travel' }, { headers })));
+    const told = vi.fn();
+
+    const answer = await request(PATH, undefined, { onRetryAfter: told });
+
+    expect(answer).toEqual({ name: 'Travel' });
+    expect(told.mock.calls).toEqual([[seconds]]);
   },
 );
 

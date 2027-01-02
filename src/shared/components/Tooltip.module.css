@@ -25,8 +25,11 @@
   visibility: hidden;
 }
 
+/* Never higher than the screen beside its element: with very large letters a long text scrolls inside. */
 .bubble {
   display: block;
+  overflow-y: auto;
+  max-height: calc(100dvh - var(--control-height) - var(--space-4) - 2 * var(--space-16));
   width: max-content;
   max-width: min(var(--tooltip-width), 100vw - 2 * var(--space-16));
   padding: var(--space-6) var(--space-10);

@@ -33,7 +33,7 @@ test('the menu has only the sections that work, the other pages open by their ad
 
   const items = menu.getByRole('link');
 
-  await expect(items).toHaveText(['Lessons', 'Profile']);
+  await expect(items).toHaveText(['Lessons', 'Library', 'Profile']);
 });
 
 test('an unknown address says that nothing is found and keeps the menu', async ({ page }) => {

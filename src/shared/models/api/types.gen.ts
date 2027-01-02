@@ -32,6 +32,112 @@ export type EmailCorrectionRequest = {
     email: string;
 };
 
+export type FlaggedPlace = {
+    /**
+     * What the author can do here now, from the words confirm, correct and exclude.
+     */
+    actions: Array<string>;
+    /**
+     * True for a place its author confirmed or corrected.
+     */
+    checked: boolean;
+    /**
+     * Null unless the flag is on the whole exercise and its reason is type_not_recognized.
+     */
+    content: FlaggedPlaceContent | null;
+    exercise: FlaggedPlaceExercise;
+    /**
+     * The short value that stands for the flag in addresses.
+     */
+    id: string;
+    /**
+     * What parsing could not use here or what a correction replaced, or null when neither is kept.
+     */
+    originalValue: string | null;
+    /**
+     * The page of the task, or of the exercise when the flag is on the whole exercise.
+     */
+    page: number;
+    /**
+     * The id of a part of the task body, or null when the flag is on no single part.
+     */
+    placeInTask: string | null;
+    /**
+     * The permanent name of the reason, such as key_not_matched.
+     */
+    reason: string;
+    /**
+     * Null when the flag is on the whole exercise.
+     */
+    task: FlaggedPlaceTask | null;
+};
+
+export type FlaggedPlaceContent = {
+    /**
+     * What all tasks share, such as a word bank, or null when they share nothing.
+     */
+    sharedBody: {
+        [key: string]: unknown;
+    } | null;
+    tasks: Array<FlaggedPlaceTask>;
+};
+
+export type FlaggedPlaceExercise = {
+    /**
+     * False for an exercise without a type.
+     */
+    hasType: boolean;
+    /**
+     * The short value that stands for the exercise in addresses.
+     */
+    id: string;
+    /**
+     * Null when the document gives no instruction.
+     */
+    instruction: string | null;
+    /**
+     * The number of the exercise in the document, or null when it has none.
+     */
+    number: string | null;
+    /**
+     * One of the words draft and approved.
+     */
+    status: string;
+    /**
+     * Null for an exercise without a title.
+     */
+    title: string | null;
+};
+
+export type FlaggedPlaceTask = {
+    /**
+     * The task body as it is saved, with an empty key in a part whose answer is not found.
+     */
+    body: {
+        [key: string]: unknown;
+    };
+    /**
+     * The number of the task in its exercise, from 1.
+     */
+    number: number;
+    text: string;
+};
+
+export type FlaggedPlacesResponse = {
+    /**
+     * The pending flags of the last completed parsing run, except those of exercises that are excluded or have no type.
+     */
+    pendingFlagCount: number;
+    /**
+     * The places in the order of the document, checked ones too, so there may be more than pendingFlagCount.
+     */
+    places: Array<FlaggedPlace>;
+    /**
+     * The drafts of the last completed parsing run that have a type and no pending flag and are not excluded.
+     */
+    readyExerciseCount: number;
+};
+
 export type GroupCreationRequest = {
     /**
      * The teacher's name learners see, needed while the account has no name, not blank and at most 100 characters.
@@ -161,22 +267,117 @@ export type LinkGroupResponse = {
     name: string;
 };
 
+export type MaterialExerciseResponse = {
+    excluded: boolean;
+    /**
+     * The short value that stands for the exercise in addresses.
+     */
+    id: string;
+    /**
+     * Null when the document gives no instruction.
+     */
+    instruction: string | null;
+    /**
+     * The number of the exercise in the document, or null when it has none.
+     */
+    number: string | null;
+    /**
+     * The page of the document where the exercise begins.
+     */
+    page: number;
+    /**
+     * The pending flags on the exercise and its tasks, or zero when it is excluded or has no type.
+     */
+    pendingFlagCount: number;
+    /**
+     * One of the words draft and approved.
+     */
+    status: string;
+    /**
+     * Null for an exercise without a title.
+     */
+    title: string | null;
+    /**
+     * The code of the type, such as gap_bank, or null for an exercise without a type.
+     */
+    type: string | null;
+};
+
+export type MaterialLevelCountResponse = {
+    count: number;
+    /**
+     * Null for the materials without a level.
+     */
+    level: string | null;
+};
+
 export type MaterialResponse = {
     /**
      * Whom the material is for, students or self.
      */
     audience: string;
     id: string;
-    level: string;
+    /**
+     * Null for a material without a level.
+     */
+    level: string | null;
     name: string;
+    /**
+     * Null unless the status is not_parsed and the last parsing run ended timed_out or failed, then that word.
+     */
+    outcome: string | null;
     pageCount: number;
     sizeBytes: number;
+    /**
+     * While the status is processing, one of the words queued and parsing, otherwise null.
+     */
+    state: string | null;
     /**
      * One of the words processing, parsed, text_not_extracted and not_parsed.
      */
     status: string;
     studyLanguage: string;
     uploadedAt: string;
+};
+
+export type MaterialSummaryResponse = {
+    /**
+     * The exercises of the last completed parsing run that are approved and not excluded.
+     */
+    approvedExerciseCount: number;
+    /**
+     * False while the material is processed or has an approved exercise, excluded ones too.
+     */
+    canDelete: boolean;
+    /**
+     * The exercises of the last completed parsing run, the excluded ones too.
+     */
+    exerciseCount: number;
+    /**
+     * The short value that stands for the material in addresses.
+     */
+    id: string;
+    /**
+     * Null for a material without a level.
+     */
+    level: string | null;
+    name: string;
+    /**
+     * Null unless the status is not_parsed and the last parsing run ended timed_out or failed, then that word.
+     */
+    outcome: string | null;
+    /**
+     * The pending flags of the last completed parsing run, except those of exercises that are excluded or have no type.
+     */
+    pendingFlagCount: number;
+    /**
+     * While the status is processing, one of the words queued and parsing, otherwise null.
+     */
+    state: string | null;
+    /**
+     * One of the words processing, parsed, text_not_extracted and not_parsed.
+     */
+    status: string;
 };
 
 export type MaterialUploadRequest = {
@@ -272,6 +473,79 @@ export type MembershipResponse = {
      */
     learningLinkId: string;
     teacherName: string;
+};
+
+export type PageMetadata = {
+    number: number;
+    size: number;
+    totalElements: number;
+    totalPages: number;
+};
+
+export type PagedModelMaterialSummaryResponse = {
+    content: Array<MaterialSummaryResponse>;
+    page: PageMetadata;
+};
+
+export type ParsingReportReason = {
+    pendingFlagCount: number;
+    /**
+     * The permanent name of the reason, such as key_not_matched.
+     */
+    reason: string;
+};
+
+export type ParsingReportResponse = {
+    /**
+     * The exercises of the last completed parsing run that are approved and not excluded.
+     */
+    approvedExerciseCount: number;
+    /**
+     * False while an exercise of the material is approved, excluded ones too.
+     */
+    canDelete: boolean;
+    /**
+     * The exercises of the last completed parsing run, the excluded ones too.
+     */
+    exerciseCount: number;
+    id: string;
+    name: string;
+    /**
+     * The numbers of the pages where parsing found no text.
+     */
+    pagesWithoutText: Array<number>;
+    /**
+     * The pending flags of the last completed parsing run, except those of exercises that are excluded or have no type.
+     */
+    pendingFlagCount: number;
+    /**
+     * The drafts of the last completed parsing run that have a type and no pending flag and are not excluded.
+     */
+    readyExerciseCount: number;
+    /**
+     * The reasons that have pending flags, whose numbers add up to pendingFlagCount.
+     */
+    reasons: Array<ParsingReportReason>;
+    /**
+     * The tasks of the last completed parsing run, without those of excluded exercises.
+     */
+    tasks: ParsingReportTasks;
+};
+
+export type ParsingReportTasks = {
+    /**
+     * The tasks of exercises with a type that have a pending flag on them or on the exercise.
+     */
+    flagged: number;
+    /**
+     * The tasks of exercises without a type.
+     */
+    notParsed: number;
+    /**
+     * The tasks of exercises with a type that have no pending flag on them or on the exercise.
+     */
+    recognized: number;
+    total: number;
 };
 
 export type PasswordChangeRequest = {
@@ -1054,6 +1328,102 @@ export type OwnLinksResponses = {
 
 export type OwnLinksResponse = OwnLinksResponses[keyof OwnLinksResponses];
 
+export type OwnMaterialsByLevelData = {
+    body?: never;
+    path?: never;
+    query?: {
+        /**
+         * Whom the materials are for, students or self, and without it the materials for both.
+         */
+        audience?: 'students' | 'self';
+    };
+    url: '/api/v1/material-level-counts';
+};
+
+export type OwnMaterialsByLevelErrors = {
+    /**
+     * common.bad-request: The request cannot be processed as it was sent.
+     */
+    400: Problem;
+    /**
+     * auth.unauthenticated: Sign in to continue.
+     */
+    401: Problem;
+    /**
+     * auth.forbidden: This action is not allowed for the account.
+     */
+    403: Problem;
+    /**
+     * Any error, with the same body for every status.
+     */
+    default: Problem;
+};
+
+export type OwnMaterialsByLevelError = OwnMaterialsByLevelErrors[keyof OwnMaterialsByLevelErrors];
+
+export type OwnMaterialsByLevelResponses = {
+    /**
+     * The levels that have materials, each with their number.
+     */
+    200: Array<MaterialLevelCountResponse>;
+};
+
+export type OwnMaterialsByLevelResponse = OwnMaterialsByLevelResponses[keyof OwnMaterialsByLevelResponses];
+
+export type OwnMaterialsData = {
+    body?: never;
+    path?: never;
+    query?: {
+        /**
+         * The page number from 0, where a value outside 0 to 2147483647 or no whole number counts as 0.
+         */
+        page?: number;
+        /**
+         * Materials per page from 1 to 100, where 101 to 2147483647 counts as 100 and any other value as 20.
+         */
+        size?: number;
+        /**
+         * The order by the level, from the lowest up or from the highest down.
+         */
+        sort?: 'level,asc' | 'level,desc';
+        /**
+         * Whom the materials are for, students or self, and without it the materials for both.
+         */
+        audience?: 'students' | 'self';
+    };
+    url: '/api/v1/materials';
+};
+
+export type OwnMaterialsErrors = {
+    /**
+     * common.bad-request: The request cannot be processed as it was sent.
+     */
+    400: Problem;
+    /**
+     * auth.unauthenticated: Sign in to continue.
+     */
+    401: Problem;
+    /**
+     * auth.forbidden: This action is not allowed for the account.
+     */
+    403: Problem;
+    /**
+     * Any error, with the same body for every status.
+     */
+    default: Problem;
+};
+
+export type OwnMaterialsError = OwnMaterialsErrors[keyof OwnMaterialsErrors];
+
+export type OwnMaterialsResponses = {
+    /**
+     * A page of the materials and the number of all of them.
+     */
+    200: PagedModelMaterialSummaryResponse;
+};
+
+export type OwnMaterialsResponse = OwnMaterialsResponses[keyof OwnMaterialsResponses];
+
 export type UploadData = {
     body: MaterialUploadRequest;
     headers: {
@@ -1108,6 +1478,186 @@ export type UploadResponses = {
 };
 
 export type UploadResponse = UploadResponses[keyof UploadResponses];
+
+export type OwnMaterialData = {
+    body?: never;
+    path: {
+        /**
+         * The short value that stands for the material in addresses.
+         */
+        id: string;
+    };
+    query?: never;
+    url: '/api/v1/materials/{id}';
+};
+
+export type OwnMaterialErrors = {
+    /**
+     * auth.unauthenticated: Sign in to continue.
+     */
+    401: Problem;
+    /**
+     * auth.forbidden: This action is not allowed for the account.
+     */
+    403: Problem;
+    /**
+     * material.not-found: The user has no such material.
+     */
+    404: Problem;
+    /**
+     * Any error, with the same body for every status.
+     */
+    default: Problem;
+};
+
+export type OwnMaterialError = OwnMaterialErrors[keyof OwnMaterialErrors];
+
+export type OwnMaterialResponses = {
+    /**
+     * The material with the state of its parsing.
+     */
+    200: MaterialResponse;
+};
+
+export type OwnMaterialResponse = OwnMaterialResponses[keyof OwnMaterialResponses];
+
+export type OwnExercisesData = {
+    body?: never;
+    path: {
+        /**
+         * The short value that stands for the material in addresses.
+         */
+        id: string;
+    };
+    query?: never;
+    url: '/api/v1/materials/{id}/exercises';
+};
+
+export type OwnExercisesErrors = {
+    /**
+     * auth.unauthenticated: Sign in to continue.
+     */
+    401: Problem;
+    /**
+     * auth.forbidden: This action is not allowed for the account.
+     */
+    403: Problem;
+    /**
+     * material.not-found: The user has no such material.
+     */
+    404: Problem;
+    /**
+     * material.not-parsed: The material is not parsed, so there is nothing to check in it.
+     */
+    409: Problem;
+    /**
+     * Any error, with the same body for every status.
+     */
+    default: Problem;
+};
+
+export type OwnExercisesError = OwnExercisesErrors[keyof OwnExercisesErrors];
+
+export type OwnExercisesResponses = {
+    /**
+     * All exercises of the material, without pages.
+     */
+    200: Array<MaterialExerciseResponse>;
+};
+
+export type OwnExercisesResponse = OwnExercisesResponses[keyof OwnExercisesResponses];
+
+export type OwnPlacesData = {
+    body?: never;
+    path: {
+        /**
+         * The short value that stands for the material in addresses.
+         */
+        id: string;
+    };
+    query?: never;
+    url: '/api/v1/materials/{id}/flagged-places';
+};
+
+export type OwnPlacesErrors = {
+    /**
+     * auth.unauthenticated: Sign in to continue.
+     */
+    401: Problem;
+    /**
+     * auth.forbidden: This action is not allowed for the account.
+     */
+    403: Problem;
+    /**
+     * material.not-found: The user has no such material.
+     */
+    404: Problem;
+    /**
+     * material.not-parsed: The material is not parsed, so there is nothing to check in it.
+     */
+    409: Problem;
+    /**
+     * Any error, with the same body for every status.
+     */
+    default: Problem;
+};
+
+export type OwnPlacesError = OwnPlacesErrors[keyof OwnPlacesErrors];
+
+export type OwnPlacesResponses = {
+    /**
+     * The flagged places of the material, without pages.
+     */
+    200: FlaggedPlacesResponse;
+};
+
+export type OwnPlacesResponse = OwnPlacesResponses[keyof OwnPlacesResponses];
+
+export type OwnReportData = {
+    body?: never;
+    path: {
+        /**
+         * The short value that stands for the material in addresses.
+         */
+        id: string;
+    };
+    query?: never;
+    url: '/api/v1/materials/{id}/parsing-report';
+};
+
+export type OwnReportErrors = {
+    /**
+     * auth.unauthenticated: Sign in to continue.
+     */
+    401: Problem;
+    /**
+     * auth.forbidden: This action is not allowed for the account.
+     */
+    403: Problem;
+    /**
+     * material.not-found: The user has no such material.
+     */
+    404: Problem;
+    /**
+     * material.not-parsed: The material is not parsed, so there is nothing to check in it.
+     */
+    409: Problem;
+    /**
+     * Any error, with the same body for every status.
+     */
+    default: Problem;
+};
+
+export type OwnReportError = OwnReportErrors[keyof OwnReportErrors];
+
+export type OwnReportResponses = {
+    /**
+     * The numbers of the report at this moment.
+     */
+    200: ParsingReportResponse;
+};
+
+export type OwnReportResponse = OwnReportResponses[keyof OwnReportResponses];
 
 export type JoinData = {
     body: MembershipRequest;

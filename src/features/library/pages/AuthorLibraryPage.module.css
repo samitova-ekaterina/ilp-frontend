@@ -1,0 +1,6 @@
+/* After the last row, in the middle, as on the frame. */
+.more {
+  display: flex;
+  justify-content: center;
+  margin-block-start: var(--space-16);
+}

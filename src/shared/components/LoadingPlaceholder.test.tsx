@@ -36,6 +36,16 @@ it('tells the words of the page when it has its own, as the check of a link', ()
   expect(status).not.toHaveTextContent('Loading…');
 });
 
+it('is a bar of progress with a name only for a screen reader in the row of a list', () => {
+  render(<LoadingPlaceholder shape="row" label="Parsing" />);
+
+  const bar = screen.getByRole('progressbar', { name: 'Parsing' });
+
+  expect(bar).not.toHaveAttribute('aria-valuenow');
+  expect(bar).toHaveTextContent('');
+  expect(screen.queryByRole('status')).toBeNull();
+});
+
 type Block = { prelude: string; declarations: [string, string][]; blocks: Block[] };
 
 // Enough of CSS for a style file of a component: rules, at-rules with blocks and declarations.
