@@ -114,7 +114,7 @@
   --mark-size: 2.375rem;
   --level-width: clamp(2.5rem, 45% - 7.5rem, 12.5rem);
   --state-width: clamp(3.5rem, 30% - 4.5rem, 8.75rem);
-  --places-width: clamp(5.5rem, 22% - 4.75rem, 7rem);
+  --places-width: clamp(6.75rem, 22% - 4rem, 8rem);
   --tooltip-width: 15.625rem;
   --page-padding-block: var(--space-24);
   --page-padding-inline: var(--space-16);

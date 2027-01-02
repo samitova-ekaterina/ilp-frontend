@@ -3,7 +3,14 @@ import { silenceTheErrorLog } from '../../../shared/testing/log';
 import { inTheLibrary } from '../../../shared/testing/server';
 import { groupsByLevel, noteUnknownStatuses, viewsOf } from './materialView';
 
-const NOTHING = { mark: null, parsing: false, reason: null, placesToCheck: 0 };
+const NOTHING = {
+  mark: null,
+  parsing: false,
+  reason: null,
+  approved: 0,
+  placesToCheck: 0,
+  hasReport: false,
+};
 const queued = { status: 'processing', state: 'queued' };
 const parsing = { status: 'processing', state: 'parsing' };
 
@@ -11,9 +18,19 @@ it.each([
   ['in the queue', queued, { mark: 'queued' }],
   ['processed, of a server that names no state', { status: 'processing' }, { mark: 'queued' }],
   ['parsed now', parsing, { parsing: true }],
-  ['parsed with nothing to check', { status: 'parsed' }, { mark: 'parsed' }],
-  ['parsed with places to check', { status: 'parsed', pendingFlagCount: 2 }, { placesToCheck: 2 }],
-  ['parsed without exercises', { status: 'parsed', exerciseCount: 0 }, { mark: 'noExercises' }],
+  ['parsed with nothing to check', {}, { mark: 'parsed', hasReport: true }],
+  ['parsed with places to check', { pendingFlagCount: 2 }, { placesToCheck: 2, hasReport: true }],
+  ['parsed without exercises', { exerciseCount: 0 }, { mark: 'noExercises', hasReport: true }],
+  [
+    'approved with nothing to check',
+    { approvedExerciseCount: 5 },
+    { mark: 'approved', approved: 5, hasReport: true },
+  ],
+  [
+    'approved with places to check again',
+    { approvedExerciseCount: 3, pendingFlagCount: 2 },
+    { mark: 'approved', approved: 3, placesToCheck: 2, hasReport: true },
+  ],
   [
     'not parsed for the time',
     { status: 'not_parsed', outcome: 'timed_out' },

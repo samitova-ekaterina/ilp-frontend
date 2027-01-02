@@ -1,22 +1,19 @@
-import { Check, Clock, File, type LucideIcon, TriangleAlert, X } from 'lucide-react';
+import { ChevronRight } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
+import { Link } from 'react-router';
 import { LoadingPlaceholder } from '../../../shared/components/LoadingPlaceholder';
 import { Tooltip } from '../../../shared/components/Tooltip';
 import utilities from '../../../shared/styles/utilities.module.css';
+import { flaggedPathOf, reportPathOf } from '../paths';
 import type { Mark, MaterialView } from '../services/materialView';
 import styles from './MaterialRow.module.css';
-
-const ICONS: Record<Mark, LucideIcon> = {
-  queued: Clock,
-  parsed: Check,
-  noExercises: File,
-  notParsed: X,
-};
+import { StateMark } from './StateMark';
 
 // What a user may ask about: how long to wait and why it has failed.
 const EXPLAINED: ReadonlySet<Mark | null> = new Set<Mark>(['queued', 'notParsed']);
 
 type MaterialRowProps = {
+  id: string;
   name: string;
   level: string | null;
   view: MaterialView;
@@ -24,12 +21,12 @@ type MaterialRowProps = {
   wide: boolean;
 };
 
-export function MaterialRow({ name, level, view, wide }: MaterialRowProps) {
+export function MaterialRow({ id, name, level, view, wide }: MaterialRowProps) {
   const { t } = useTranslation('library');
-  const { mark, parsing, placesToCheck } = view;
+  const { mark, parsing, approved, placesToCheck, hasReport } = view;
   const reason = view.reason === null ? undefined : t(`list.reason.${view.reason}`);
-  const words = mark === null ? '' : t(`list.status.${mark}`, { reason });
-  const Icon = mark === null ? null : ICONS[mark];
+  const words = mark === null ? '' : t(`list.status.${mark}`, { reason, count: approved });
+  const places = t('list.places', { count: placesToCheck });
   const shownLevel = wide ? level : null;
   const isExplained = EXPLAINED.has(mark);
   const parts = (
@@ -44,12 +41,19 @@ export function MaterialRow({ name, level, view, wide }: MaterialRowProps) {
           <LoadingPlaceholder shape="row" label={t('list.status.parsing')} />
         </span>
       ) : null}
-      {mark !== null && Icon !== null ? (
-        <span role="img" aria-label={words} className={`${styles.mark} ${styles[mark]}`}>
-          <Icon aria-hidden />
+      {mark === null ? null : (
+        <span className={styles.state}>
+          <StateMark kind={mark} label={words} count={approved || undefined} />
         </span>
-      ) : null}
+      )}
     </span>
+  );
+  const material = hasReport ? (
+    <Link to={reportPathOf(id)} className={`${styles.material} ${styles.link}`}>
+      {parts}
+    </Link>
+  ) : (
+    <div className={styles.material}>{parts}</div>
   );
   return (
     <li className={styles.row}>
@@ -70,19 +74,18 @@ export function MaterialRow({ name, level, view, wide }: MaterialRowProps) {
           )}
         </Tooltip>
       ) : (
-        <div className={styles.material}>{parts}</div>
+        material
       )}
       {placesToCheck > 0 ? (
-        <div className={styles.places}>
-          <span
-            role="img"
-            aria-label={t('list.places', { count: placesToCheck })}
-            className={`${styles.mark} ${styles.toCheck}`}
-          >
-            <TriangleAlert aria-hidden />
-            {placesToCheck}
-          </span>
-        </div>
+        // The links of a page may be listed without their rows: each says which material it is about.
+        <Link
+          to={flaggedPathOf(id)}
+          aria-label={`${name}, ${places}`}
+          className={`${styles.places} ${styles.link}`}
+        >
+          <StateMark kind="toCheck" label={places} count={placesToCheck} />
+          <ChevronRight aria-hidden className={styles.chevron} />
+        </Link>
       ) : null}
     </li>
   );

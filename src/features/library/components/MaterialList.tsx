@@ -14,7 +14,7 @@ function Rows({ rows, wide, label }: { rows: Row[]; wide: boolean; label?: strin
   return (
     <ul aria-label={label} className={wide ? styles.table : styles.cards}>
       {rows.map(({ material: { id, name, level }, view }) => (
-        <MaterialRow key={id} name={name} level={level} view={view} wide={wide} />
+        <MaterialRow key={id} id={id} name={name} level={level} view={view} wide={wide} />
       ))}
     </ul>
   );

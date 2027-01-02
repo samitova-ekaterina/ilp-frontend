@@ -11,6 +11,8 @@
       "queued": "In queue",
       "parsing": "Parsing",
       "parsed": "Parsed",
+      "approved_one": "Approved: {{count}} exercise",
+      "approved_other": "Approved: {{count}} exercises",
       "noExercises": "No exercises found. Each exercise needs a bold title with a number, such as Exercise 1.",
       "notParsed": "Not parsed. {{reason}}"
     },

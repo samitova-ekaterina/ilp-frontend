@@ -1,7 +1,7 @@
 import type { MaterialSummaryResponse } from '../../../shared/models/api';
 import { logError } from '../../../shared/services/logger';
 
-export type Mark = 'queued' | 'parsed' | 'noExercises' | 'notParsed';
+export type Mark = 'queued' | 'parsed' | 'approved' | 'noExercises' | 'notParsed';
 
 // The parts of the row of a material: some of them stand together, so it is not one status.
 export type MaterialView = {
@@ -9,10 +9,21 @@ export type MaterialView = {
   parsing: boolean;
   // Why it is not parsed.
   reason: 'timedOut' | 'failed' | null;
+  // The exercises the learners get.
+  approved: number;
   placesToCheck: number;
+  // Only what is parsed has a report to open.
+  hasReport: boolean;
 };
 
-const NAME_ONLY: MaterialView = { mark: null, parsing: false, reason: null, placesToCheck: 0 };
+const NAME_ONLY: MaterialView = {
+  mark: null,
+  parsing: false,
+  reason: null,
+  approved: 0,
+  placesToCheck: 0,
+  hasReport: false,
+};
 
 // The only place where the words of the server become what is seen.
 const VIEW_OF_STATUS = new Map<
@@ -22,11 +33,17 @@ const VIEW_OF_STATUS = new Map<
   ['processing', ({ state }) => (state === 'parsing' ? { parsing: true } : { mark: 'queued' })],
   [
     'parsed',
-    ({ exerciseCount, pendingFlagCount }) => {
+    ({ exerciseCount, pendingFlagCount, approvedExerciseCount }) => {
       if (exerciseCount === 0) {
-        return { mark: 'noExercises' };
+        return { mark: 'noExercises', hasReport: true };
       }
-      return pendingFlagCount > 0 ? { placesToCheck: pendingFlagCount } : { mark: 'parsed' };
+      const counts = { approved: approvedExerciseCount, placesToCheck: pendingFlagCount };
+      const nothingToCheck = pendingFlagCount > 0 ? null : 'parsed';
+      return {
+        mark: approvedExerciseCount > 0 ? 'approved' : nothingToCheck,
+        hasReport: true,
+        ...counts,
+      };
     },
   ],
   [
