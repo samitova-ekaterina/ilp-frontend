@@ -1,0 +1,11 @@
+.task {
+  margin: 0;
+  font-size: var(--font-size-card-title);
+  overflow-wrap: anywhere;
+  white-space: pre-line;
+}
+
+/* An answer given after the text, where its gap has no place in it, does not stick to the last word. */
+.gap {
+  margin-inline: var(--space-2);
+}

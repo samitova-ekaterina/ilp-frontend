@@ -1,0 +1,48 @@
+/* In the page and not over it, so its place is as wide as the content allows and the shadow is the one of a card. */
+.message {
+  display: flex;
+  flex-shrink: 0;
+  max-width: var(--message-width);
+  padding-inline-start: var(--space-16);
+  line-height: var(--line-height-message);
+  scroll-margin-block: var(--space-10);
+}
+
+/* The look of a message takes away its margins: this one stands between other parts of the page. */
+main > .message {
+  margin-block-end: var(--space-16);
+}
+
+.content {
+  display: grid;
+  flex-grow: 1;
+  gap: var(--space-8);
+  min-width: 0;
+  padding: var(--space-12) var(--space-12) var(--space-12) 0;
+}
+
+.text {
+  margin: 0;
+}
+
+.action {
+  min-height: var(--button-height);
+  padding: 0 var(--space-20);
+  border: var(--line-width) solid var(--color-border);
+  border-radius: var(--radius-control);
+  background: transparent;
+  color: inherit;
+  font-size: var(--font-size-text);
+  font-weight: var(--font-weight-semibold);
+  cursor: pointer;
+}
+
+.action:hover {
+  background: var(--color-line-on-message);
+}
+
+.action[aria-disabled='true'] {
+  background: transparent;
+  color: var(--color-disabled);
+  cursor: default;
+}

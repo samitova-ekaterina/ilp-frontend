@@ -44,6 +44,16 @@
   background: var(--color-surface-muted);
 }
 
+.notYet {
+  border-color: var(--color-disabled);
+  background: var(--color-surface);
+  color: var(--color-text-weak-on-surface);
+}
+
+.notYet:hover {
+  background: var(--color-surface-muted);
+}
+
 .danger {
   border-color: var(--color-error);
   background: var(--color-error);

@@ -8,15 +8,19 @@ type Watcher = {
 
 const watchers = new Set<Watcher>();
 
-export function setInSight(target: Element, inSight: boolean): void {
+// Several changes are told at once, as Firefox may do.
+export function setInSight(target: Element, ...changes: boolean[]): void {
   for (const watcher of watchers) {
     if (watcher.targets.has(target)) {
-      const entry = {
-        target,
-        isIntersecting: inSight,
-        intersectionRatio: inSight ? 1 : 0.9,
-      } as IntersectionObserverEntry;
-      watcher.callback([entry], watcher.observer);
+      const entries = changes.map(
+        (inSight) =>
+          ({
+            target,
+            isIntersecting: inSight,
+            intersectionRatio: inSight ? 1 : 0.9,
+          }) as IntersectionObserverEntry,
+      );
+      watcher.callback(entries, watcher.observer);
     }
   }
 }

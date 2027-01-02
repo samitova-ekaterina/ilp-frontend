@@ -1,0 +1,50 @@
+.mark {
+  display: inline-flex;
+  flex-shrink: 0;
+  align-items: center;
+  justify-content: center;
+  gap: var(--space-6);
+  min-width: var(--mark-size);
+  height: var(--mark-size);
+  border: var(--line-width) solid var(--color-line);
+  border-radius: var(--radius-full);
+  background: var(--color-surface-muted);
+  color: var(--color-text-weak-on-surface);
+  font-weight: var(--font-weight-semibold);
+}
+
+.mark svg {
+  flex-shrink: 0;
+  width: var(--icon-size-chosen);
+  height: var(--icon-size-chosen);
+}
+
+.parsed,
+.approved {
+  border-color: var(--color-correct-line);
+  background: var(--color-correct-surface);
+  color: var(--color-correct);
+}
+
+.parsed svg,
+.approved svg {
+  stroke-width: var(--icon-stroke-check);
+}
+
+.notParsed {
+  color: var(--color-error);
+}
+
+.notParsed svg {
+  stroke-width: var(--icon-stroke-mark);
+}
+
+.toCheck {
+  border-color: var(--color-attention-line);
+  background: var(--color-attention-surface);
+  color: var(--color-attention);
+}
+
+.counted {
+  padding-inline: var(--space-12);
+}

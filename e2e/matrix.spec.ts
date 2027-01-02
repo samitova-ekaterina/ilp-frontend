@@ -1,13 +1,15 @@
 import type { Locator, Page } from '@playwright/test';
-import type { MeResponse } from '../src/shared/models/api/index.ts';
+import type { FlaggedPlace, MeResponse } from '../src/shared/models/api/index.ts';
 import type { LetterAction, OnceAtATime } from '../src/shared/services/actions.ts';
 import {
+  aPlace,
   expect,
   GUEST,
   learner,
   material,
   teacherAndLearner,
   test,
+  thePlaces,
   withTheListsOfTheUpload,
   withTheToken,
 } from './app.ts';
@@ -38,6 +40,10 @@ type Row = {
   accepted?: Answer;
   // What the server does with an accepted action.
   apply?: (user: MeResponse | null) => MeResponse | null;
+  // The places of the material the action is about, before the action is accepted and after it.
+  places?: (isDone: boolean, isPrepared: boolean) => FlaggedPlace[];
+  // A change made on the way to the button, on this page: the exercise to be returned is excluded first.
+  madeOnTheWay?: 'PUT';
   // An action not sent yet: taken back when the user leaves, or sent once the network is back.
   notSentYet: 'taken back' | 'goes';
   // The same action done in another tab while this one waits; a guest has no data that another tab could change.
@@ -52,6 +58,8 @@ type Row = {
   countsThePause?: (page: Page) => Promise<unknown>;
   // The result waits on the page of its own letter; any other is told wherever the user is by then.
   toldOnItsPage?: true;
+  // Its page has no menu on a phone: the way to a page that has one.
+  toTheMenu?: (page: Page) => Promise<unknown>;
   // After its answer the profile is read anew.
   readsTheProfile?: true;
   // Its result is of the next user too: it is the sign-in itself, or a letter, which belongs to no user.
@@ -169,6 +177,33 @@ const aRole = (kind: 'teaching' | 'learning') => {
     seenInAnotherTab: (page) => page.getByText(row).and(page.locator(':not(button, button *)')),
   };
   return added;
+};
+
+// The check of the places of a material: one place in each of two exercises.
+// From the keyboard: on a phone the message about the connection stands over Back until it is closed.
+const toTheReport = (page: Page) => page.getByRole('link', { name: 'Back' }).press('Enter');
+const ofTheFirst = aPlace('place-1');
+const ofTheSecond = aPlace('place-2', { exercise: { ...ofTheFirst.exercise, id: 'exercise-3' } });
+const aCheck = {
+  user: teacherAndLearner,
+  path: '/library/materials/material-1/flagged',
+  leave: toTheReport,
+  comeBack: (page: Page) => page.getByRole('link', { name: /^Check flagged places/ }).click(),
+  toTheMenu: toTheReport,
+  // Nothing of the user changes with it.
+  apply: (user: MeResponse | null) => user,
+  notSentYet: 'goes' as const,
+  // The server answers again with the same, and what it has is read after that.
+  doneInAnotherTab: 'goes' as const,
+  saidInRussian: null,
+  refusal: NOT_DONE,
+  refused: { reason: 'It did not work.' },
+  // Left before the answer, it is seen in the places read anew.
+  toldOnItsPage: true as const,
+};
+const anExclusion = {
+  ...aCheck,
+  api: '**/api/v1/exercises/*/exclusion',
 };
 
 const ROWS: Record<OnceAtATime | LetterAction, Row | Record<string, Row>> = {
@@ -433,6 +468,49 @@ const ROWS: Record<OnceAtATime | LetterAction, Row | Record<string, Row>> = {
       reason: 'The file has more than 30 pages. Split it and upload the parts.',
     },
   },
+  'place-confirmation': {
+    ...aCheck,
+    method: 'POST',
+    api: '**/api/v1/flags/*/confirmation',
+    button: (page) => page.getByRole('button', { name: 'Confirm this place' }),
+    places: (isDone) => [
+      isDone ? { ...ofTheFirst, checked: true, actions: ['correct', 'exclude'] } : ofTheFirst,
+      ofTheSecond,
+    ],
+    // The next place has opened, or the same one, come back to, has nothing to confirm any more.
+    done: (page) =>
+      page
+        .getByText('2 of 2')
+        .or(
+          page
+            .locator('main:has(h2)')
+            .filter({ hasNot: page.getByRole('button', { name: 'Confirm this place' }) }),
+        ),
+    refusal: { status: 409, json: problem('flag.closed') },
+    refused: { reason: 'This place is already checked.' },
+  },
+  'exercise-exclusion': {
+    ...anExclusion,
+    method: 'PUT',
+    button: (page) => page.getByRole('button', { name: 'Exclude exercise' }),
+    places: (isDone) => (isDone ? [ofTheSecond] : [ofTheFirst, ofTheSecond]),
+    done: text('1 of 1'),
+  },
+  'exercise-return': {
+    ...anExclusion,
+    method: 'DELETE',
+    prepare: async (page) => {
+      await page.getByRole('button', { name: 'Exclude exercise' }).click();
+      await expect(page.getByText('1 of 1')).toBeVisible();
+    },
+    button: (page) => page.getByRole('button', { name: 'Return' }),
+    // The message went with the page: while the exercise is being returned nothing else is offered either.
+    onItsWay: (page) =>
+      expect(page.getByRole('button', { name: 'Exclude exercise' })).toBeDisabled(),
+    madeOnTheWay: 'PUT',
+    places: (isDone, isOut) => (isOut && !isDone ? [ofTheSecond] : [ofTheFirst, ofTheSecond]),
+    done: text(/^\d of 2$/),
+  },
   'email-confirmation': {
     user: GUEST,
     path: '/email-confirmation#of-the-letter',
@@ -494,6 +572,7 @@ class TheServer {
   apply: Row['apply'];
   // The groups are left by their own requests: once one is accepted, the list has no group.
   groupLeft = false;
+  isDone = false;
 
   constructor(row: Row) {
     this.row = row;
@@ -503,6 +582,7 @@ class TheServer {
   }
 
   async serve(page: Page): Promise<void> {
+    let isPrepared = false;
     await withTheToken(page);
     await withTheListsOfTheUpload(page);
     await page.route('**/api/v1/languages', async (route) => {
@@ -547,7 +627,14 @@ class TheServer {
         )
         .catch(() => undefined);
     });
+    await page.route('**/api/v1/materials/*/flagged-places', (route) =>
+      route.fulfill({ json: thePlaces(this.row.places?.(this.isDone, isPrepared) ?? []) }),
+    );
     await page.route(this.row.api, async (route) => {
+      if (route.request().method() === this.row.madeOnTheWay) {
+        isPrepared = true;
+        return route.fulfill({ status: 204 });
+      }
       if (route.request().method() !== this.row.method) {
         return route.fallback();
       }
@@ -561,6 +648,7 @@ class TheServer {
         this.answer.status < 300 && this.row.method === 'DELETE' && /groups/.test(this.row.api);
       if (this.answer.status < 300 && this.apply) {
         this.user = this.apply(this.user);
+        this.isDone = true;
       }
       return route.fulfill(this.answer);
     });
@@ -902,6 +990,7 @@ for (const { name, row } of rows) {
           await untilUsed(page, '/api/v1/users/me', profile.letGo);
           await everythingHasGone(page);
 
+          await row.toTheMenu?.(page);
           await expect(ofTheMenu(page, taught ? 'Lessons' : 'Today')).toBeVisible();
           await expect(ofTheMenu(page, taught ? 'Today' : 'Lessons')).toHaveCount(0);
           await nothingOfTheUserBefore();

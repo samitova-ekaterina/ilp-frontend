@@ -94,6 +94,71 @@ describe('the row of a material', () => {
     expect(within(await row('Food')).queryByRole('button')).toBeNull();
   });
 
+  it('leads to the report, and from its places to the first one to check', async () => {
+    theServerHas([food]);
+    openTheLibrary();
+
+    const links = within(await row('Food')).getAllByRole('link');
+
+    expect(links.map((link) => link.getAttribute('href'))).toEqual([
+      '/library/materials/id-of-Food/report',
+      '/library/materials/id-of-Food/flagged',
+    ]);
+    expect(links[1]).toHaveAccessibleName('Food, 2 places to check');
+  });
+
+  it.each([
+    ['with nothing to check', past],
+    ['without exercises', { ...past, exerciseCount: 0 }],
+    ['approved', { ...past, approvedExerciseCount: 4 }],
+  ])('of a parsed material %s has one link, to its report', async (_, material) => {
+    theServerHas([material]);
+    openTheLibrary();
+
+    const link = within(await row('Past Simple')).getByRole('link');
+
+    expect(link).toHaveAttribute('href', '/library/materials/id-of-Past%20Simple/report');
+  });
+
+  it.each([clothes, weather, travel])(
+    'of $name, which is not parsed, leads nowhere',
+    async (its) => {
+      theServerHas([its]);
+      openTheLibrary();
+
+      expect(within(await row(its.name)).queryByRole('link')).toBeNull();
+    },
+  );
+
+  it.each([
+    ['en', 1, 'Approved: 1 exercise'],
+    ['en', 5, 'Approved: 5 exercises'],
+    ['ru', 1, 'Утверждено: 1 упражнение'],
+    ['ru', 2, 'Утверждено: 2 упражнения'],
+    ['ru', 5, 'Утверждено: 5 упражнений'],
+    ['ru', 21, 'Утверждено: 21 упражнение'],
+  ])('in %s says of %i approved exercises "%s"', async (language, count, words) => {
+    await i18n.changeLanguage(language);
+    theServerHas([{ ...past, approvedExerciseCount: count }]);
+    openTheLibrary({ ...teacher, interfaceLanguage: language });
+
+    const mark = within(await row('Past Simple')).getByRole('img', { name: words });
+
+    expect(mark).toHaveTextContent(String(count));
+  });
+
+  it('of an approved material with places to check again has both signs', async () => {
+    theServerHas([{ ...food, approvedExerciseCount: 3 }]);
+    openTheLibrary();
+
+    const signs = within(await row('Food')).getAllByRole('img');
+
+    expect(signs.map((sign) => sign.getAttribute('aria-label'))).toEqual([
+      'Approved: 3 exercises',
+      '2 places to check',
+    ]);
+  });
+
   it('has only the bar while the material is parsed', async () => {
     theServerHas(LIBRARY);
     openTheLibrary();

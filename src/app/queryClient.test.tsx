@@ -221,6 +221,31 @@ it('tells of a failure at the top of the screen only once the place of the data 
   expect(messages()).toEqual([]);
 });
 
+it('leaves a failure to the page that says of its answer whether it still shows it', async () => {
+  const reading = {
+    queryKey: ['shown-while-new'],
+    queryFn: () => request(PATH),
+    meta: { failureShownByThePage: (answer: unknown) => answer !== 'new' },
+  };
+  theServerAnswers(500, 'internal');
+  const leave = new QueryObserver(queryClient, { ...reading, staleTime: Infinity }).subscribe(
+    () => {},
+  );
+
+  queryClient.setQueryData(reading.queryKey, 'out of date');
+  await untilItFails(queryClient.fetchQuery(reading));
+  expect(messages()).toEqual([]);
+
+  queryClient.setQueryData(reading.queryKey, 'new');
+  await untilItFails(queryClient.fetchQuery(reading));
+  expect(messages()).toEqual(['errors.server']);
+
+  useToasts.getState().clear();
+  leave();
+  await untilItFails(queryClient.fetchQuery(reading));
+  expect(messages()).toEqual([]);
+});
+
 it.each([true, 'untilRead'] as const)(
   'leaves an answer that is not the one described to the page that shows it: %s',
   async (failureShownByThePage) => {

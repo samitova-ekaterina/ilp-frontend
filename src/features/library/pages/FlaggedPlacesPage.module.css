@@ -1,0 +1,44 @@
+/* On a phone the steps stand in the line of Back, so a long heading has its own line. */
+.top {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  gap: var(--space-4) var(--space-16);
+}
+
+.heading {
+  grid-column: 1 / -1;
+  grid-row: 2;
+}
+
+.columns {
+  display: grid;
+  gap: var(--space-20);
+  align-items: start;
+}
+
+.place {
+  display: grid;
+  gap: var(--space-16);
+  min-width: 0;
+}
+
+@media (min-width: 768px) {
+  .top > :first-child {
+    grid-column: 1 / -1;
+    justify-self: start;
+  }
+
+  .heading {
+    grid-column: 1;
+  }
+
+  .top > :last-child:not(.heading) {
+    grid-row: 2;
+    margin-block-end: var(--space-16);
+  }
+
+  .columns {
+    grid-template-columns: var(--places-list-width) minmax(0, 1fr);
+  }
+}

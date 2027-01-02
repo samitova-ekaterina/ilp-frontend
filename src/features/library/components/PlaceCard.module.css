@@ -1,0 +1,67 @@
+.reason {
+  display: flex;
+  align-items: center;
+  gap: var(--space-8);
+  width: fit-content;
+  margin: 0;
+  padding: var(--space-6) var(--space-12);
+  border: var(--line-width) solid var(--color-attention-line);
+  border-radius: var(--radius-card);
+  background: var(--color-attention-surface);
+  color: var(--color-attention);
+  font-weight: var(--font-weight-semibold);
+}
+
+.icon {
+  flex-shrink: 0;
+  width: var(--icon-size-chosen);
+  height: var(--icon-size-chosen);
+}
+
+.card {
+  display: grid;
+  gap: var(--space-12);
+  padding: var(--space-16);
+  border: var(--line-width) solid var(--color-line);
+  border-radius: var(--radius-card);
+  background: var(--color-surface);
+  box-shadow: var(--shadow-card);
+  color: var(--color-text-on-surface);
+}
+
+.about {
+  color: var(--color-text-weak-on-surface);
+  line-height: var(--line-height-title);
+  overflow-wrap: anywhere;
+}
+
+/* An exercise without a number and a title is named by its page, and the name begins the line. */
+.about::first-letter {
+  text-transform: uppercase;
+}
+
+.name {
+  display: inline;
+  margin: 0;
+  font-size: inherit;
+  font-weight: inherit;
+}
+
+/* The focus comes here only from a place that has gone; the name itself is not an action. */
+.name:focus {
+  outline: none;
+}
+
+.part {
+  margin: 0;
+  color: var(--color-text-weak-on-surface);
+  font-size: var(--font-size-text);
+  font-weight: var(--font-weight-semibold);
+  line-height: var(--line-height-title);
+}
+
+.text {
+  margin: 0;
+  font-size: var(--font-size-card-title);
+  overflow-wrap: anywhere;
+}

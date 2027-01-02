@@ -1,8 +1,9 @@
+import { QueryObserver } from '@tanstack/react-query';
 import { act, cleanup, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import i18n from 'i18next';
 import { http, HttpResponse } from 'msw';
-import { afterEach, expect, it } from 'vitest';
+import { afterEach, describe, expect, it } from 'vitest';
 import type { MeResponse } from '../shared/models/api';
 import { useCurrentRole } from '../shared/services/currentRole';
 import { request } from '../shared/services/request';
@@ -12,9 +13,12 @@ import { silenceTheErrorLog } from '../shared/testing/log';
 import {
   LANGUAGES_PATH,
   learner,
+  MATERIALS_PATH,
   ME_PATH,
   nobodySignedIn,
+  PLACES_PATH,
   problem,
+  REPORT_PATH,
   server,
   signedInAs,
   teacher,
@@ -52,8 +56,8 @@ it.each([
   ['/library', 'Library'],
   ['/library/upload', 'Upload material'],
   ['/library/materials/2/split', 'Document split'],
-  ['/library/materials/2/report', 'Parsing report'],
-  ['/library/materials/2/flagged', 'Confirmation of flagged items'],
+  ['/library/materials/2/report', 'Clothes worksheet'],
+  ['/library/materials/2/flagged', 'Flagged places'],
   ['/library/exercises/9/presentation', 'Exercise presentation'],
   ['/today', 'Today'],
   ['/today/tasks/4', 'Task and answer result'],
@@ -115,6 +119,43 @@ it.each([
     expect(within(menu).queryByRole('link', { name })).not.toBeInTheDocument();
   },
 );
+
+it('gives a page of one thing the whole phone, and the menu back to what stands in place of it', async () => {
+  const shell = () => document.querySelector('[data-no-menu-on-phone]');
+  await openAppAt('/library/materials/2/flagged');
+  await screen.findByRole('heading', { level: 1, name: 'Flagged places' });
+  expect(shell()).not.toBeNull();
+  expect(shell()!.querySelector('[data-page-failed]')).toBeNull();
+  await act(() => router.navigate('/library'));
+  await screen.findByRole('heading', { level: 1, name: 'Library' });
+  expect(shell()).toBeNull();
+
+  silenceTheErrorLog();
+  server.use(
+    http.get(PLACES_PATH, () =>
+      HttpResponse.json(problem(404, 'material.not-found'), { status: 404 }),
+    ),
+  );
+  await act(() => router.navigate('/library/materials/3/flagged'));
+  await screen.findByRole('heading', { level: 1, name: 'Nothing found' });
+  expect(shell()!.querySelector('[data-page-failed]')).not.toBeNull();
+});
+
+it('shows over the heading of the page what has happened with what to do about it', async () => {
+  await openAppAt('/library/materials/2/flagged');
+  const heading = await screen.findByRole('heading', { level: 1, name: 'Flagged places' });
+
+  act(() =>
+    useToasts.getState().offer({
+      says: 'library:places.excluded',
+      offers: { label: 'library:places.return', onAct: () => {}, waitsFor: [] },
+    }),
+  );
+
+  const message = screen.getByText('Exercise excluded');
+  expect(screen.getByRole('main')).toContainElement(message);
+  expect(message.compareDocumentPosition(heading)).toBe(Node.DOCUMENT_POSITION_FOLLOWING);
+});
 
 it('opens the correction of the e-mail to a user whose address is not confirmed', async () => {
   await openAppAt('/profile/email', { ...teacherAndLearner, emailConfirmed: false });
@@ -503,4 +544,81 @@ it('shows the failure of "who am I" after a saved change once, on the page and n
   ).toBeVisible();
   expect(screen.getAllByText('It did not work. Try again in a minute.')).toHaveLength(1);
   expect(useToasts.getState().toasts.filter((toast) => toast.kind === 'error')).toEqual([]);
+});
+
+describe('a material that may not be seen or is not there', () => {
+  const refused = (status: number) => () =>
+    HttpResponse.json(problem(status, 'common.refused'), { status });
+  const ofTheMaterial = `${MATERIALS_PATH}/:id`;
+
+  it.each([
+    ['No access', 'the report', [http.get(REPORT_PATH, refused(403))]],
+    ['Nothing found', 'the report', [http.get(REPORT_PATH, refused(404))]],
+    [
+      'Nothing found',
+      'its state',
+      [
+        http.get(REPORT_PATH, () =>
+          HttpResponse.json(problem(409, 'material.not-parsed'), { status: 409 }),
+        ),
+        http.get(ofTheMaterial, refused(404)),
+      ],
+    ],
+  ])(
+    'has the page "%s" when the server says so of %s, and no message',
+    async (title, _, answers) => {
+      silenceTheErrorLog();
+      server.use(...answers);
+      await openAppAt('/library/materials/2/report', teacher);
+
+      expect(await screen.findByText(title)).toBeVisible();
+      expect(useToasts.getState().toasts).toEqual([]);
+    },
+  );
+
+  it('is asked about anew when it is opened again', async () => {
+    silenceTheErrorLog();
+    server.use(http.get(REPORT_PATH, refused(403), { once: true }));
+    await openAppAt('/library/materials/2/report', teacher);
+    await screen.findByText('No access');
+
+    await userEvent.click(screen.getByRole('link', { name: 'Library' }));
+    await screen.findByRole('heading', { level: 1, name: 'Library' });
+    act(() => window.history.back());
+
+    expect(
+      await screen.findByRole('heading', { level: 1, name: 'Clothes worksheet' }),
+    ).toBeVisible();
+  });
+
+  it('is asked about anew when the same address is chosen again', async () => {
+    silenceTheErrorLog();
+    server.use(http.get(MATERIALS_PATH, refused(403), { once: true }));
+    await openAppAt('/library', teacher);
+    await screen.findByText('No access');
+
+    await userEvent.click(screen.getByRole('link', { name: 'Library' }));
+
+    expect(await screen.findByRole('heading', { level: 1, name: 'Library' })).toBeVisible();
+  });
+
+  it('takes with it nothing of what was read or is still shown', async () => {
+    silenceTheErrorLog();
+    const answers = { failed: new Error('of a page on the screen'), read: 'read before' };
+    queryClient.setQueryData(['read'], answers.read);
+    await queryClient
+      .fetchQuery({ queryKey: ['read'], queryFn: () => Promise.reject(answers.failed) })
+      .catch(() => undefined);
+    const shown = { queryKey: ['shown'], queryFn: () => Promise.reject(answers.failed) };
+    const leave = new QueryObserver(queryClient, { ...shown, retry: false }).subscribe(() => {});
+    await waitFor(() => expect(queryClient.getQueryState(['shown'])?.status).toBe('error'));
+    server.use(http.get(REPORT_PATH, refused(404)));
+    await openAppAt('/library/materials/2/report', teacher);
+
+    await screen.findByText('Nothing found');
+
+    expect(queryClient.getQueryData(['read'])).toBe(answers.read);
+    expect(queryClient.getQueryState(['shown'])?.status).toBe('error');
+    leave();
+  });
 });

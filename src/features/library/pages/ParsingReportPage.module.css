@@ -1,0 +1,9 @@
+.report {
+  display: grid;
+  gap: var(--space-16);
+  max-width: var(--report-width);
+}
+
+.pages {
+  color: var(--color-text-weak-on-surface);
+}

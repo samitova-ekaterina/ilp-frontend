@@ -75,9 +75,22 @@
   padding-block-start: var(--space-16);
 }
 
+/* On a phone the menu is still there for the role and the section it remembers, and nothing of it is drawn or reached. */
+.shell[data-no-menu-on-phone]:not(:has([data-page-failed])) {
+  --bottom-menu-height: 0px;
+}
+
+.shell[data-no-menu-on-phone]:not(:has([data-page-failed])) > nav {
+  display: none;
+}
+
 @media (min-width: 768px) {
   .shell {
     flex-direction: row;
+  }
+
+  .shell[data-no-menu-on-phone]:not(:has([data-page-failed])) > nav {
+    display: block;
   }
 
   /* The messages at the top stand over the content, to the right of the side menu. */

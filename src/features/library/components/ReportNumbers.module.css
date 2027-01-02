@@ -1,0 +1,80 @@
+/* Four in one row where the longest name has room for it, otherwise two and two: never three and one. */
+.tiles {
+  display: grid;
+  grid-template-columns: repeat(
+    auto-fit,
+    minmax(
+      clamp(25% - var(--space-10), (var(--four-tiles-width) - 100%) * 999, 50% - var(--space-10)),
+      1fr
+    )
+  );
+  gap: var(--space-10);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+/* The place of a tile that is a button: the button itself is the tile. */
+.asked {
+  display: grid;
+}
+
+.tile {
+  display: grid;
+  align-content: center;
+  gap: var(--space-2);
+  padding: var(--space-12) var(--space-16);
+  border: var(--line-width) solid var(--color-line);
+  border-radius: var(--radius-card);
+  background: var(--color-surface);
+  box-shadow: var(--shadow-card);
+  color: var(--color-text-weak-on-surface);
+  line-height: var(--line-height-title);
+}
+
+.count {
+  display: flex;
+  align-items: center;
+  gap: var(--space-6);
+  color: var(--color-text-on-surface);
+  font-size: var(--font-size-section-title);
+  font-weight: var(--font-weight-bold);
+}
+
+.count svg {
+  flex-shrink: 0;
+  width: var(--icon-size);
+  height: var(--icon-size);
+}
+
+.attention {
+  border-color: var(--color-attention-line);
+  background: var(--color-attention-surface);
+  color: var(--color-attention);
+}
+
+.attention .count {
+  color: inherit;
+}
+
+.button {
+  position: relative;
+  width: 100%;
+  font: inherit;
+  line-height: var(--line-height-title);
+  text-align: start;
+  cursor: pointer;
+}
+
+.button:hover,
+.button[aria-expanded='true'] {
+  background: var(--color-surface-muted);
+}
+
+.question {
+  position: absolute;
+  inset-block-start: var(--space-12);
+  inset-inline-end: var(--space-12);
+  width: var(--icon-size-menu);
+  height: var(--icon-size-menu);
+}

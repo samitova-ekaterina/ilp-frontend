@@ -4,8 +4,15 @@ import {
   inTheLibrary,
   material,
   pageOfMaterials,
+  theReport,
 } from '../../../shared/testing/server';
-import { areLevelCounts, isAMaterial, isAPageOfMaterials } from './materialAnswers';
+import {
+  areExercises,
+  areLevelCounts,
+  isAMaterial,
+  isAPageOfMaterials,
+  isAParsingReport,
+} from './materialAnswers';
 
 const OK = 200;
 const food = inTheLibrary('Food');
@@ -53,4 +60,56 @@ it.each([
   ['an empty line', [null]],
 ])('does not take %s for the numbers of the levels', (_, body) => {
   expect(areLevelCounts(OK, body)).toBe(false);
+});
+
+const report = theReport();
+
+it('takes the report the server describes, also with no reasons', () => {
+  expect(isAParsingReport(OK, report)).toBe(true);
+  expect(isAParsingReport(OK, { ...report, reasons: [] })).toBe(true);
+});
+
+it.each([
+  'name',
+  'exerciseCount',
+  'pendingFlagCount',
+  'readyExerciseCount',
+  'approvedExerciseCount',
+  'tasks',
+  'reasons',
+  'pagesWithoutText',
+])('does not take a report without its %s', (field) => {
+  expect(isAParsingReport(OK, { ...report, [field]: undefined })).toBe(false);
+});
+
+it.each(['total', 'recognized', 'flagged', 'notParsed'])(
+  'does not take a report without the number %s of its tasks',
+  (number) => {
+    const tasks = { ...report.tasks, [number]: undefined };
+
+    expect(isAParsingReport(OK, { ...report, tasks })).toBe(false);
+  },
+);
+
+it.each([
+  ['its name', { pendingFlagCount: 1 }],
+  ['its number', { reason: 'multiple_answers' }],
+])('does not take a report with a reason without %s', (_, reason) => {
+  const reasons = [...report.reasons, reason];
+
+  expect(isAParsingReport(OK, { ...report, reasons })).toBe(false);
+});
+
+it('takes the exercises the server describes, also none', () => {
+  expect(areExercises(OK, [{ id: 'a', excluded: true }])).toBe(true);
+  expect(areExercises(OK, [])).toBe(true);
+});
+
+it.each([
+  ['nothing', undefined],
+  ['an object', {}],
+  ['one without its id', [{ excluded: true }]],
+  ['one that does not say whether it is excluded', [{ id: 'a', excluded: false }, { id: 'b' }]],
+])('does not take %s for the exercises', (_, body) => {
+  expect(areExercises(OK, body)).toBe(false);
 });

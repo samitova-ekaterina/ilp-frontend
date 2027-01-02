@@ -33,7 +33,11 @@ function page(load: () => Promise<{ default: ComponentType }>, texts?: string) {
 function withRoles(routes: RouteObject[]): RouteObject[] {
   return routes.map((route) => {
     const role = route.path === undefined ? null : roleOfPath(`/${route.path}`);
-    return role === null ? route : { ...route, handle: { role } satisfies RouteHandle };
+    if (role === null) {
+      return route;
+    }
+    const own = route.handle as RouteHandle | undefined;
+    return { ...route, handle: { ...own, role } satisfies RouteHandle };
   });
 }
 
@@ -122,7 +126,8 @@ export const router = createBrowserRouter([
           },
           {
             path: 'library/materials/:materialId/flagged',
-            lazy: page(() => import('../features/library/pages/FlaggedItemsPage'), 'library'),
+            handle: { noMenuOnPhone: true } satisfies RouteHandle,
+            lazy: page(() => import('../features/library/pages/FlaggedPlacesPage'), 'library'),
           },
           {
             path: 'library/exercises/:exerciseId/presentation',

@@ -1,4 +1,5 @@
 import { create } from 'zustand';
+import type { ActionKey } from './actions';
 import { uniqueName } from './uniqueName';
 import type { Refusal } from './refusals';
 import { useToastHost } from './toastHost';
@@ -14,7 +15,12 @@ export type DoneMessage =
   | `profile:${'email' | 'password'}.saved`
   | `profile:${'teach' | 'learn'}.done`
   | 'profile:groups.left'
-  | 'library:upload.done';
+  | 'library:upload.done'
+  | 'library:places.allChecked';
+
+// What a message with an action says and offers.
+type ActionNews = 'library:places.excluded';
+type ActionOffered = 'library:places.return';
 
 // A refusal the server has named a reason for is shown with the text of that reason, the message is its spare text.
 type ErrorToast = {
@@ -52,6 +58,18 @@ type DoneToast = {
 
 export type Toast = ErrorToast | DoneToast;
 
+// The user is told what has happened and may act on it at once. It is about its page: it stands in the page, over the
+// heading, until it is closed or the page is left, and the next one takes its place.
+export type ActionMessage = {
+  says: ActionNews;
+  offers: {
+    label: ActionOffered;
+    onAct: () => void;
+    // It cannot be pressed while one of these is on its way.
+    waitsFor: readonly ActionKey[];
+  };
+};
+
 // What the message says is seen on the changed screen too, so it may leave by itself (WCAG 2.2.1).
 export const DONE_SHOWN_MS = 5000;
 const SECOND = 1000;
@@ -68,6 +86,8 @@ type ToastState = {
   // What was told of one action, or of every action, is no news any more.
   forgetTheRefusals: (action?: string) => void;
   showDone: (says: DoneMessage, window?: symbol | null) => void;
+  offered: (ActionMessage & { id: string }) | null;
+  offer: (message: ActionMessage | null) => void;
   hide: (message: ToastMessage) => void;
   dismiss: (id: string) => void;
   clear: () => void;
@@ -131,6 +151,8 @@ export const useToasts = create<ToastState>()((set, get) => ({
         : [...state.toasts, { id, kind: 'done', says, timer, window }],
     }));
   },
+  offered: null,
+  offer: (message) => set({ offered: message && { ...message, id: uniqueName() } }),
   hide: (message) =>
     set((state) => ({
       toasts: state.toasts.filter((toast) => toast.message !== message),
@@ -155,7 +177,7 @@ export const useToasts = create<ToastState>()((set, get) => ({
   },
   clear: () => {
     get().toasts.forEach(stopTimerOf);
-    set({ toasts: [] });
+    set({ toasts: [], offered: null });
   },
 }));
 

@@ -5,12 +5,15 @@ import type {
   CefrLevelResponse,
   CountryResponse,
   FindAllResponse,
+  FlaggedPlace,
+  FlaggedPlacesResponse,
   LanguageResponse,
   MaterialLevelCountResponse,
   MaterialResponse,
   MaterialSummaryResponse,
   MeResponse,
   PagedModelMaterialSummaryResponse,
+  ParsingReportResponse,
   PolicyVersionResponse,
   Problem,
   UploadLimitsResponse,
@@ -25,6 +28,9 @@ export const CEFR_LEVELS_PATH = '/api/v1/cefr-levels';
 export const STUDY_LANGUAGES_PATH = '/api/v1/study-languages';
 export const UPLOAD_LIMITS_PATH = '/api/v1/upload-limits';
 export const MATERIALS_PATH = '/api/v1/materials';
+export const REPORT_PATH = '/api/v1/materials/:id/parsing-report';
+export const PLACES_PATH = '/api/v1/materials/:id/flagged-places';
+export const EXERCISES_PATH = '/api/v1/materials/:id/exercises';
 export const LEVEL_COUNTS_PATH = '/api/v1/material-level-counts';
 
 export const languages: FindAllResponse = [
@@ -80,6 +86,63 @@ export function inTheLibrary(
     canDelete: true,
     ...other,
   };
+}
+
+// The report of a material with places to check, as on the frame of the design, unless the test says otherwise.
+export function theReport(other: Partial<ParsingReportResponse> = {}): ParsingReportResponse {
+  return {
+    id: 'id-of-Clothes',
+    name: 'Clothes worksheet',
+    exerciseCount: 6,
+    pendingFlagCount: 5,
+    readyExerciseCount: 3,
+    approvedExerciseCount: 0,
+    canDelete: true,
+    tasks: { total: 20, recognized: 15, flagged: 5, notParsed: 0 },
+    reasons: [
+      { reason: 'multiple_answers', pendingFlagCount: 2 },
+      { reason: 'key_not_matched', pendingFlagCount: 2 },
+      { reason: 'example_instead_of_answer', pendingFlagCount: 1 },
+    ],
+    pagesWithoutText: [],
+    ...other,
+  };
+}
+
+// A place of the document with an answer to look at, unless the test says otherwise.
+export function aPlace(id: string, other: Partial<FlaggedPlace> = {}): FlaggedPlace {
+  return {
+    id,
+    reason: 'multiple_answers',
+    checked: false,
+    actions: ['confirm', 'correct', 'exclude'],
+    page: 2,
+    placeInTask: 'g1',
+    originalValue: null,
+    task: {
+      number: 5,
+      text: 'It was a party, so she ___ her best dress.',
+      body: { parts: [{ id: 'g1', key: ['wore', 'put on'], position: 23, isExample: false }] },
+    },
+    content: null,
+    exercise: {
+      id: 'exercise-2',
+      number: '2',
+      title: null,
+      instruction: 'Complete the sentences.',
+      hasType: true,
+      status: 'draft',
+    },
+    ...other,
+  };
+}
+
+// The numbers follow from the places, as the server counts them.
+export function thePlaces(places: FlaggedPlace[], readyExerciseCount = 3): FlaggedPlacesResponse {
+  const pendingFlagCount = places.filter(
+    ({ checked, exercise }) => !checked && exercise.hasType,
+  ).length;
+  return { places, pendingFlagCount, readyExerciseCount };
 }
 
 export function pageOfMaterials(
@@ -198,5 +261,7 @@ export const server = setupServer(
   // An empty library: a test of the library prepares its own materials.
   http.get(MATERIALS_PATH, () => HttpResponse.json(pageOfMaterials([]))),
   http.get(LEVEL_COUNTS_PATH, () => HttpResponse.json([])),
+  http.get(REPORT_PATH, () => HttpResponse.json(theReport())),
+  http.get(PLACES_PATH, () => HttpResponse.json(thePlaces([aPlace('place-1')]))),
   http.post(MATERIALS_PATH, () => HttpResponse.json(material, { status: 201 })),
 );

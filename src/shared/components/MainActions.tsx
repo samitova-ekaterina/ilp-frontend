@@ -33,7 +33,8 @@ export function MainActions({ children }: MainActionsProps) {
   useEffect(() => {
     const buttons = place.current!;
     const sight = new IntersectionObserver(
-      ([{ intersectionRatio }]) => buttons.toggleAttribute('data-over', intersectionRatio < 1),
+      // Firefox may tell of two changes at once, in their order: the last one is how it is now.
+      (changes) => buttons.toggleAttribute('data-over', changes.at(-1)!.intersectionRatio < 1),
       { threshold: 1, rootMargin: '0px 0px -1px' },
     );
     sight.observe(buttons);

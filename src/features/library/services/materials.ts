@@ -1,12 +1,12 @@
 import {
-  focusManager,
+  type InfiniteData,
   infiniteQueryOptions,
   notifyManager,
-  onlineManager,
+  type QueryClient,
   useInfiniteQuery,
   useQueryClient,
 } from '@tanstack/react-query';
-import { useEffect, useEffectEvent, useRef, useState, useSyncExternalStore } from 'react';
+import { useEffect, useRef, useState, useSyncExternalStore } from 'react';
 import type { PagedModelMaterialSummaryResponse } from '../../../shared/models/api';
 import { request } from '../../../shared/services/request';
 import { type Audience, useAudience, valuesOf } from './audience';
@@ -19,6 +19,7 @@ import {
   noteAChange,
   readTheMaterialsAgain,
   theLastChange,
+  useEachReturn,
   useNoOlderReading,
 } from './materialReadings';
 import { noteUnknownStatuses } from './materialView';
@@ -62,6 +63,15 @@ function readingOf(order: LevelOrder, audience: Audience) {
   });
 }
 
+// What the library has read of this material, to name its page while that page is read; forgotten with the user.
+export function nameInTheLibrary(client: QueryClient, id: string): string | undefined {
+  return client
+    .getQueriesData<InfiniteData<PageOfMaterials>>({ queryKey: [...MATERIALS_KEY, 'list'] })
+    .flatMap(([, list]) => list?.pages ?? [])
+    .flatMap(({ content }) => content)
+    .find((material) => material.id === id)?.name;
+}
+
 // The own materials by level, page after page; the order is kept while the page is open.
 export function useMaterials() {
   const client = useQueryClient();
@@ -81,16 +91,7 @@ export function useMaterials() {
     void readTheMaterialsAgain(client);
     return bringUpToDate(client, queryKey);
   };
-  // The materials may have changed while the user was in another tab or had no connection.
-  const onAReturn = useEffectEvent((isBack: boolean) => {
-    if (isBack) {
-      void readAgain();
-    }
-  });
-  useEffect(() => {
-    const stops = [focusManager.subscribe(onAReturn), onlineManager.subscribe(onAReturn)];
-    return () => stops.forEach((stop) => stop());
-  }, []);
+  useEachReturn(() => void readAgain());
   // The press of the user goes first: it takes the place of a reading on its way, which is made again after it.
   const showMore = () => {
     const isReadingAgain = reading.isRefetching;

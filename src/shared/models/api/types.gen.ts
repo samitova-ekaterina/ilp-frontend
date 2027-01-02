@@ -4,8 +4,52 @@ export type ClientOptions = {
     baseUrl: `${string}://${string}` | (string & {});
 };
 
+export type AnswerCorrectionRequest = {
+    /**
+     * The parts to change, at least one, while the other parts stay as they are.
+     */
+    parts: Array<CorrectedPart>;
+};
+
+export type ApprovalRequest = {
+    /**
+     * One of the words all and ready, or nothing for all.
+     */
+    mode?: string;
+};
+
+export type ApprovalResponse = {
+    /**
+     * The exercises of the last completed parsing run that are approved and not excluded.
+     */
+    approvedExerciseCount: number;
+    /**
+     * The pending flags of the last completed parsing run, except those of exercises that are excluded or have no type.
+     */
+    pendingFlagCount: number;
+    /**
+     * The drafts of the last completed parsing run that have a type and no pending flag and are not excluded.
+     */
+    readyExerciseCount: number;
+};
+
 export type CefrLevelResponse = {
     name: string;
+};
+
+export type CorrectedPart = {
+    /**
+     * The id of the part in the body of the task.
+     */
+    id: string;
+    /**
+     * Whether the part is an example, or nothing to keep the mark.
+     */
+    isExample?: boolean;
+    /**
+     * All right answers of the part, new ones only from the word bank, or nothing to keep them.
+     */
+    key?: Array<string>;
 };
 
 export type CountryResponse = {
@@ -30,6 +74,27 @@ export type EmailCorrectionRequest = {
      */
     currentPassword: string;
     email: string;
+};
+
+export type ExerciseTaskResponse = {
+    /**
+     * The parts of the task with their answers, in the form of the exercise type.
+     */
+    body: {
+        [key: string]: unknown;
+    };
+    /**
+     * The number of the task in its exercise, from one up.
+     */
+    number: number;
+    /**
+     * The page of the document where the task stands.
+     */
+    page: number;
+    /**
+     * The text of the task as the document gives it.
+     */
+    text: string;
 };
 
 export type FlaggedPlace = {
@@ -605,7 +670,19 @@ export type Problem = {
          */
         field: string;
     }>;
+    /**
+     * The ids of the damaged exercises, only in exercise.body-invalid.
+     */
+    exercises?: Array<string>;
     instance?: string;
+    /**
+     * The flagged places left to check, only in material.places-not-checked.
+     */
+    pendingFlagCount?: number;
+    /**
+     * The exercises ready to approve, only in material.places-not-checked.
+     */
+    readyExerciseCount?: number;
     /**
      * The same number as in the X-Request-Id header.
      */
@@ -691,6 +768,52 @@ export type StatisticsConsentRequest = {
 export type UploadLimitsResponse = {
     maxFileSizeBytes: number;
     maxPageCount: number;
+};
+
+export type WholeExerciseResponse = {
+    excluded: boolean;
+    /**
+     * The short value that stands for the exercise in addresses.
+     */
+    id: string;
+    /**
+     * Null when the document gives no instruction.
+     */
+    instruction: string | null;
+    /**
+     * The number of the exercise in the document, or null when it has none.
+     */
+    number: string | null;
+    /**
+     * The page of the document where the exercise begins.
+     */
+    page: number;
+    /**
+     * The pending flags on the exercise and its tasks, or zero when it is excluded or has no type.
+     */
+    pendingFlagCount: number;
+    /**
+     * What all tasks share, such as a word bank, or null when they share nothing.
+     */
+    sharedBody: {
+        [key: string]: unknown;
+    } | null;
+    /**
+     * One of the words draft and approved.
+     */
+    status: string;
+    /**
+     * All tasks of the exercise in their order.
+     */
+    tasks: Array<ExerciseTaskResponse>;
+    /**
+     * Null for an exercise without a title.
+     */
+    title: string | null;
+    /**
+     * The code of the type, such as gap_bank, or null for an exercise without a type.
+     */
+    type: string | null;
 };
 
 export type CefrLevelsData = {
@@ -840,6 +963,260 @@ export type ConfirmEmailResponses = {
 };
 
 export type ConfirmEmailResponse = ConfirmEmailResponses[keyof ConfirmEmailResponses];
+
+export type OwnExerciseData = {
+    body?: never;
+    path: {
+        /**
+         * The id of the exercise, as the list of exercises gives it.
+         */
+        id: string;
+    };
+    query?: never;
+    url: '/api/v1/exercises/{id}';
+};
+
+export type OwnExerciseErrors = {
+    /**
+     * auth.unauthenticated: Sign in to continue.
+     */
+    401: Problem;
+    /**
+     * auth.forbidden: This action is not allowed for the account.
+     */
+    403: Problem;
+    /**
+     * exercise.not-found: The user has no such exercise, or it has no such task.
+     */
+    404: Problem;
+    /**
+     * Any error, with the same body for every status.
+     */
+    default: Problem;
+};
+
+export type OwnExerciseError = OwnExerciseErrors[keyof OwnExerciseErrors];
+
+export type OwnExerciseResponses = {
+    /**
+     * The exercise with all its tasks and their answers.
+     */
+    200: WholeExerciseResponse;
+};
+
+export type OwnExerciseResponse = OwnExerciseResponses[keyof OwnExerciseResponses];
+
+export type RestoreData = {
+    body?: never;
+    headers: {
+        /**
+         * The anti-forgery token, the value of the XSRF-TOKEN cookie that the server has given.
+         */
+        'X-XSRF-TOKEN': string;
+    };
+    path: {
+        /**
+         * The id of the exercise, as the list of exercises gives it.
+         */
+        id: string;
+    };
+    query?: never;
+    url: '/api/v1/exercises/{id}/exclusion';
+};
+
+export type RestoreErrors = {
+    /**
+     * auth.unauthenticated: Sign in to continue.
+     */
+    401: Problem;
+    /**
+     * auth.forbidden: This action is not allowed for the account. auth.csrf: The request has no valid anti-forgery token.
+     */
+    403: Problem;
+    /**
+     * exercise.not-found: The user has no such exercise, or it has no such task.
+     */
+    404: Problem;
+    /**
+     * Any error, with the same body for every status.
+     */
+    default: Problem;
+};
+
+export type RestoreError = RestoreErrors[keyof RestoreErrors];
+
+export type RestoreResponses = {
+    /**
+     * The exercise is in its material.
+     */
+    204: void;
+};
+
+export type RestoreResponse = RestoreResponses[keyof RestoreResponses];
+
+export type ExcludeData = {
+    body?: never;
+    headers: {
+        /**
+         * The anti-forgery token, the value of the XSRF-TOKEN cookie that the server has given.
+         */
+        'X-XSRF-TOKEN': string;
+    };
+    path: {
+        /**
+         * The id of the exercise, as the list of exercises gives it.
+         */
+        id: string;
+    };
+    query?: never;
+    url: '/api/v1/exercises/{id}/exclusion';
+};
+
+export type ExcludeErrors = {
+    /**
+     * auth.unauthenticated: Sign in to continue.
+     */
+    401: Problem;
+    /**
+     * auth.forbidden: This action is not allowed for the account. auth.csrf: The request has no valid anti-forgery token.
+     */
+    403: Problem;
+    /**
+     * exercise.not-found: The user has no such exercise, or it has no such task.
+     */
+    404: Problem;
+    /**
+     * Any error, with the same body for every status.
+     */
+    default: Problem;
+};
+
+export type ExcludeError = ExcludeErrors[keyof ExcludeErrors];
+
+export type ExcludeResponses = {
+    /**
+     * The exercise is excluded.
+     */
+    204: void;
+};
+
+export type ExcludeResponse = ExcludeResponses[keyof ExcludeResponses];
+
+export type CorrectData = {
+    body: AnswerCorrectionRequest;
+    headers: {
+        /**
+         * The anti-forgery token, the value of the XSRF-TOKEN cookie that the server has given.
+         */
+        'X-XSRF-TOKEN': string;
+    };
+    path: {
+        /**
+         * The id of the exercise, as the list of exercises gives it.
+         */
+        id: string;
+        /**
+         * The number of the task in the exercise.
+         */
+        taskNumber: number;
+    };
+    query?: never;
+    url: '/api/v1/exercises/{id}/tasks/{taskNumber}';
+};
+
+export type CorrectErrors = {
+    /**
+     * common.bad-request: The request cannot be processed as it was sent.
+     */
+    400: Problem;
+    /**
+     * auth.unauthenticated: Sign in to continue.
+     */
+    401: Problem;
+    /**
+     * auth.forbidden: This action is not allowed for the account. auth.csrf: The request has no valid anti-forgery token.
+     */
+    403: Problem;
+    /**
+     * exercise.not-found: The user has no such exercise, or it has no such task.
+     */
+    404: Problem;
+    /**
+     * The client does not take JSON. common.bad-request: The request cannot be processed as it was sent.
+     */
+    406: Problem;
+    /**
+     * exercise.not-correctable: The answers of an exercise of this type cannot be corrected.
+     */
+    409: Problem;
+    /**
+     * Any error, with the same body for every status.
+     */
+    default: Problem;
+};
+
+export type CorrectError = CorrectErrors[keyof CorrectErrors];
+
+export type CorrectResponses = {
+    /**
+     * The task as it is after the correction.
+     */
+    200: ExerciseTaskResponse;
+};
+
+export type CorrectResponse = CorrectResponses[keyof CorrectResponses];
+
+export type ConfirmData = {
+    body?: never;
+    headers: {
+        /**
+         * The anti-forgery token, the value of the XSRF-TOKEN cookie that the server has given.
+         */
+        'X-XSRF-TOKEN': string;
+    };
+    path: {
+        /**
+         * The id of the flag, as the list of flagged places gives it.
+         */
+        id: string;
+    };
+    query?: never;
+    url: '/api/v1/flags/{id}/confirmation';
+};
+
+export type ConfirmErrors = {
+    /**
+     * auth.unauthenticated: Sign in to continue.
+     */
+    401: Problem;
+    /**
+     * auth.forbidden: This action is not allowed for the account. auth.csrf: The request has no valid anti-forgery token.
+     */
+    403: Problem;
+    /**
+     * flag.not-found: The user has no such flag.
+     */
+    404: Problem;
+    /**
+     * flag.closed: The flagged place is already checked. flag.not-confirmable: The flagged place cannot be confirmed as it is.
+     */
+    409: Problem;
+    /**
+     * Any error, with the same body for every status.
+     */
+    default: Problem;
+};
+
+export type ConfirmError = ConfirmErrors[keyof ConfirmErrors];
+
+export type ConfirmResponses = {
+    /**
+     * The flagged place is confirmed.
+     */
+    204: void;
+};
+
+export type ConfirmResponse = ConfirmResponses[keyof ConfirmResponses];
 
 export type OwnGroupsData = {
     body?: never;
@@ -1520,6 +1897,66 @@ export type OwnMaterialResponses = {
 };
 
 export type OwnMaterialResponse = OwnMaterialResponses[keyof OwnMaterialResponses];
+
+export type ApproveData = {
+    body: ApprovalRequest;
+    headers: {
+        /**
+         * The anti-forgery token, the value of the XSRF-TOKEN cookie that the server has given.
+         */
+        'X-XSRF-TOKEN': string;
+    };
+    path: {
+        /**
+         * The short value that stands for the material in addresses.
+         */
+        id: string;
+    };
+    query?: never;
+    url: '/api/v1/materials/{id}/approval';
+};
+
+export type ApproveErrors = {
+    /**
+     * common.bad-request: The request cannot be processed as it was sent.
+     */
+    400: Problem;
+    /**
+     * auth.unauthenticated: Sign in to continue.
+     */
+    401: Problem;
+    /**
+     * auth.forbidden: This action is not allowed for the account. auth.csrf: The request has no valid anti-forgery token.
+     */
+    403: Problem;
+    /**
+     * material.not-found: The user has no such material.
+     */
+    404: Problem;
+    /**
+     * The client does not take JSON. common.bad-request: The request cannot be processed as it was sent.
+     */
+    406: Problem;
+    /**
+     * material.not-parsed: The material is not parsed, so there is nothing to check in it. material.places-not-checked: Some flagged places of the material are not checked. material.nothing-to-approve: No exercise is ready to approve. exercise.body-invalid: Some exercises are damaged and cannot be approved, so none was approved.
+     */
+    409: Problem;
+    /**
+     * Any error, with the same body for every status.
+     */
+    default: Problem;
+};
+
+export type ApproveError = ApproveErrors[keyof ApproveErrors];
+
+export type ApproveResponses = {
+    /**
+     * The numbers of the material after the approval.
+     */
+    200: ApprovalResponse;
+};
+
+export type ApproveResponse = ApproveResponses[keyof ApproveResponses];
 
 export type OwnExercisesData = {
     body?: never;
