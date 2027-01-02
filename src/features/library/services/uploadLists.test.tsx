@@ -3,6 +3,7 @@ import i18n from 'i18next';
 import { http, HttpResponse } from 'msw';
 import { afterEach, expect, it, vi } from 'vitest';
 import { newRequests, withRequests } from '../../../shared/testing/render';
+import { requestsTo } from '../../../shared/testing/requests';
 import {
   CEFR_LEVELS_PATH,
   cefrLevels,
@@ -39,10 +40,7 @@ const READINGS: [string, Reading, string, string[], unknown][] = [
 it.each(READINGS)(
   'gives %s of the server and does not ask for them again on the next opening',
   async (_, useReading, path, _key, answer) => {
-    let asked = 0;
-    server.events.on('request:start', ({ request }) => {
-      asked += new URL(request.url).pathname === path ? 1 : 0;
-    });
+    const asked = requestsTo(path);
     const requests = newRequests();
     const open = () =>
       renderHook(useReading, { wrapper: ({ children }) => withRequests(children, requests) });
@@ -53,7 +51,7 @@ it.each(READINGS)(
     const second = open();
 
     expect(second.result.current.data).toEqual(answer);
-    expect(asked).toBe(1);
+    expect(asked).toHaveLength(1);
   },
 );
 
