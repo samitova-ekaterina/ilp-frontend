@@ -21,6 +21,16 @@ it('offers the two pages of a guest and marks the open one', async () => {
   expect(items[1]).not.toHaveAttribute('aria-current');
 });
 
+it.each(['/SIGN-IN', '/sign-in/', '/%73ign-in'])(
+  'marks the open page at the address %s, as the router opens it',
+  async (address) => {
+    const menu = await openTheMenuAt(address);
+    const items = within(within(menu).getByRole('list')).getAllByRole('link');
+
+    expect(items.map((item) => item.getAttribute('aria-current'))).toEqual(['page', null]);
+  },
+);
+
 it.each([
   ['/sign-in', 'Create account', '/create-account'],
   ['/sign-in/', 'Create account', '/create-account'],

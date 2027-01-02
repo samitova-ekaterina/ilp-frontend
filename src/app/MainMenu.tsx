@@ -1,6 +1,6 @@
 import { useEffect } from 'react';
 import { useTranslation } from 'react-i18next';
-import { NavLink, useLocation } from 'react-router';
+import { Link, useLocation } from 'react-router';
 import { currentRoleOf, useCurrentRole } from '../shared/services/currentRole';
 import { useMe } from '../shared/services/me';
 import styles from './MainMenu.module.css';
@@ -36,10 +36,14 @@ export function MainMenu() {
       <ul className={styles.list}>
         {MENU[role].map((item) => (
           <li key={item.path}>
-            <NavLink to={item.path} className={styles.item}>
+            <Link
+              to={item.path}
+              aria-current={item.path === section ? 'page' : undefined}
+              className={styles.item}
+            >
               <item.icon aria-hidden className={styles.icon} />
               {t(item.title)}
-            </NavLink>
+            </Link>
           </li>
         ))}
       </ul>

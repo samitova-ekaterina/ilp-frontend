@@ -79,6 +79,18 @@ it('shows the sections of a teacher on a page both roles share on a new device',
   expect(addresses()).toEqual(['/lessons', '/library', '/profile']);
 });
 
+it.each(['/library', '/LIBRARY', '/library/', '/%6Cibrary', '/library/upload'])(
+  'marks the one section the page at %s belongs to, as the router opens it',
+  async (address) => {
+    await renderMenuAt(address);
+
+    const marked = screen.getAllByRole('link').filter((link) => link.hasAttribute('aria-current'));
+
+    expect(marked.map((link) => link.getAttribute('href'))).toEqual(['/library']);
+    expect(marked[0]).toHaveAttribute('aria-current', 'page');
+  },
+);
+
 it('keeps the sections of a learner when a learner opens a page both roles share', async () => {
   const router = await renderMenuAt('/today');
 

@@ -1,6 +1,6 @@
 import { LogIn, UserPlus } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
-import { NavLink, useLocation } from 'react-router';
+import { Link, useLocation } from 'react-router';
 import { ButtonLink } from '../shared/components/ButtonLink';
 import { keptReturn } from '../shared/services/returnAddress';
 import { CREATE_ACCOUNT_PATH, SIGN_IN_PATH } from './access';
@@ -29,10 +29,14 @@ export function GuestMenu({ other: withOther = true }: GuestMenuProps) {
       <ul className={styles.list}>
         {ITEMS.map((item) => (
           <li key={item.path}>
-            <NavLink to={{ pathname: item.path, search: kept }} className={styles.item}>
+            <Link
+              to={{ pathname: item.path, search: kept }}
+              aria-current={isThePage(pathname, item.path) ? 'page' : undefined}
+              className={styles.item}
+            >
               <item.icon aria-hidden className={styles.icon} />
               {t(item.title)}
-            </NavLink>
+            </Link>
           </li>
         ))}
       </ul>
