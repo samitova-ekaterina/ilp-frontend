@@ -45,7 +45,44 @@
     "title": "Document split"
   },
   "report": {
-    "title": "Parsing report"
+    "title": "Parsing report",
+    "total": "Tasks in total",
+    "recognised": "Recognised",
+    "flagged": "Flagged",
+    "notParsed": "Not parsed",
+    "aboutNotParsed": "About not parsed tasks",
+    "notParsedHint": "The exercise type was not recognised. Such exercises can only be excluded.",
+    "reasons": "Flagged places by reason",
+    "exercises": "Exercises",
+    "ready": "Ready, not approved",
+    "pagesWithoutText": "Pages without text: {{pages}}",
+    "allExcluded": "All exercises are excluded.",
+    "nothingReady": "No exercise is ready to approve.",
+    "check": "Check flagged places · {{count}}",
+    "continue": "Continue",
+    "uploadAnother": "Upload another file",
+    "stillParsed": {
+      "title": "The material is not parsed yet",
+      "text": "Open it from the Library when parsing ends."
+    },
+    "parsingFailed": {
+      "title": "The material was not parsed",
+      "text": "Open the Library to see why."
+    }
+  },
+  "reasons": {
+    "example_instead_of_answer": "Possibly an example",
+    "multiple_answers": "Several answers in the key",
+    "text_in_image": "Picture not transferred",
+    "depends_on_previous": "Depends on a previous exercise",
+    "key_not_matched": "No answer in the key",
+    "key_answer_extra": "Extra answer in the key",
+    "type_not_recognized": "Exercise type not recognised",
+    "bank_word_repeated": "Bank word used more than once",
+    "support_not_found": "Supporting material not found",
+    "enter_manually": "Enter manually",
+    "reported_as_wrong": "Reported as wrong",
+    "other": "Check this place"
   },
   "flagged": {
     "title": "Confirmation of flagged items"

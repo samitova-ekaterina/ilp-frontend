@@ -11,6 +11,7 @@ import type {
   MaterialSummaryResponse,
   MeResponse,
   PagedModelMaterialSummaryResponse,
+  ParsingReportResponse,
   PolicyVersionResponse,
   Problem,
   UploadLimitsResponse,
@@ -128,6 +129,34 @@ export const everyState: MaterialSummaryResponse[] = [
   inTheLibrary('Notes', { level: null }),
 ];
 
+// The report of a material with places to check, as on the frame of the design, unless the test says otherwise.
+export function theReport(other: Partial<ParsingReportResponse> = {}): ParsingReportResponse {
+  return {
+    id: 'id-of-Clothes',
+    name: 'Clothes worksheet',
+    exerciseCount: 6,
+    pendingFlagCount: 5,
+    readyExerciseCount: 3,
+    approvedExerciseCount: 0,
+    canDelete: true,
+    tasks: { total: 20, recognized: 15, flagged: 5, notParsed: 0 },
+    reasons: [
+      { reason: 'multiple_answers', pendingFlagCount: 2 },
+      { reason: 'key_not_matched', pendingFlagCount: 2 },
+      { reason: 'example_instead_of_answer', pendingFlagCount: 1 },
+    ],
+    pagesWithoutText: [],
+    ...other,
+  };
+}
+
+// What the server tells of a parsed material: what is changed in the answer later comes with the next reading.
+export async function withTheReport(page: Page, report: ParsingReportResponse): Promise<void> {
+  await page.route('**/api/v1/materials/*/parsing-report', (route) =>
+    route.fulfill({ json: report }),
+  );
+}
+
 // The library of the server, in pages of 20; what is changed in the list later comes with the next answer.
 export async function withTheLibrary(page: Page, materials: MaterialSummaryResponse[]) {
   await page.route(/\/api\/v1\/materials\?/, (route) => {
@@ -196,6 +225,7 @@ export const test = base.extend<Fixtures>({
       );
       await withTheListsOfTheUpload(page);
       await withTheLibrary(page, everyState);
+      await withTheReport(page, theReport());
       await page.route('**/api/v1/users/me', (route) =>
         user === GUEST
           ? route.fulfill({ status: 401, json: nobodySignedIn })
@@ -284,7 +314,7 @@ export const PAGES = [
   { path: '/library', heading: 'Library' },
   { path: '/library/upload', heading: 'Upload material' },
   { path: '/library/materials/2/split', heading: 'Document split' },
-  { path: '/library/materials/2/report', heading: 'Parsing report' },
+  { path: '/library/materials/2/report', heading: 'Clothes worksheet' },
   { path: '/library/materials/2/flagged', heading: 'Confirmation of flagged items' },
   { path: '/library/exercises/9/presentation', heading: 'Exercise presentation' },
   { path: '/today', heading: 'Today' },

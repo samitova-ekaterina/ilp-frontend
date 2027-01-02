@@ -28,3 +28,39 @@ export function areLevelCounts(_status: number, body: unknown): boolean {
     })
   );
 }
+
+const areNumbers = (...values: unknown[]) => values.every((value) => typeof value === 'number');
+
+export function isAParsingReport(_status: number, body: unknown): boolean {
+  const report = fieldsOf(body);
+  const { total, recognized, flagged, notParsed } = fieldsOf(report.tasks);
+  return (
+    typeof report.name === 'string' &&
+    areNumbers(
+      report.exerciseCount,
+      report.pendingFlagCount,
+      report.readyExerciseCount,
+      report.approvedExerciseCount,
+      total,
+      recognized,
+      flagged,
+      notParsed,
+    ) &&
+    Array.isArray(report.pagesWithoutText) &&
+    Array.isArray(report.reasons) &&
+    report.reasons.every((one) => {
+      const { reason, pendingFlagCount } = fieldsOf(one);
+      return typeof reason === 'string' && typeof pendingFlagCount === 'number';
+    })
+  );
+}
+
+export function areExercises(_status: number, body: unknown): boolean {
+  return (
+    Array.isArray(body) &&
+    body.every((one) => {
+      const { id, excluded } = fieldsOf(one);
+      return typeof id === 'string' && typeof excluded === 'boolean';
+    })
+  );
+}

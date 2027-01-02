@@ -1,11 +1,13 @@
 import {
+  focusManager,
   hashKey,
+  onlineManager,
   type Query,
   type QueryClient,
   type QueryKey,
   useQueryClient,
 } from '@tanstack/react-query';
-import { useEffect } from 'react';
+import { useEffect, useEffectEvent } from 'react';
 
 // Every list of the materials of the user starts with this key.
 export const MATERIALS_KEY = ['materials'];
@@ -81,6 +83,20 @@ export async function readTheMaterialsAgain(client: QueryClient): Promise<void> 
   void client.invalidateQueries({ queryKey: MATERIALS_KEY, refetchType: 'none' });
   const lists = client.getQueryCache().findAll({ queryKey: MATERIALS_KEY });
   await Promise.all(lists.map(({ queryKey }) => bringUpToDate(client, queryKey)));
+}
+
+// The materials may have changed while the user was in another tab or had no connection. What is on its way at the
+// return may have been answered before it, so what is read anew is named by the page and not left to the store.
+export function useEachReturn(readAgain: () => void): void {
+  const onAReturn = useEffectEvent((isBack: boolean) => {
+    if (isBack) {
+      readAgain();
+    }
+  });
+  useEffect(() => {
+    const stops = [focusManager.subscribe(onAReturn), onlineManager.subscribe(onAReturn)];
+    return () => stops.forEach((stop) => stop());
+  }, []);
 }
 
 // A list that opens while an earlier reading of it is on its way takes that one: it may be older than the last change.

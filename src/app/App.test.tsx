@@ -52,7 +52,7 @@ it.each([
   ['/library', 'Library'],
   ['/library/upload', 'Upload material'],
   ['/library/materials/2/split', 'Document split'],
-  ['/library/materials/2/report', 'Parsing report'],
+  ['/library/materials/2/report', 'Clothes worksheet'],
   ['/library/materials/2/flagged', 'Confirmation of flagged items'],
   ['/library/exercises/9/presentation', 'Exercise presentation'],
   ['/today', 'Today'],
