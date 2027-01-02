@@ -33,6 +33,9 @@ const EVERY_ACTION: Record<OnceAtATime, true> = {
   registration: true,
   'password-reset-letter': true,
   'material-upload': true,
+  'place-confirmation': true,
+  'exercise-exclusion': true,
+  'exercise-return': true,
 };
 
 // Done in another tab, none of them may hold back an action they have nothing to do with.

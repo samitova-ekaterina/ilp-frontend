@@ -59,7 +59,14 @@
     "src/features/library/services/failure.ts",
     "src/features/library/services/parsingWatch.ts",
     "src/features/library/services/parsedMaterial.ts",
-    "src/features/library/services/reportView.ts"
+    "src/features/library/services/reportView.ts",
+    "src/features/library/services/openPlace.ts",
+    "src/features/library/services/parsingCheck.ts",
+    "src/features/library/services/placeChoice.ts",
+    "src/features/library/services/taskBody.ts",
+    "src/features/library/services/exerciseName.ts",
+    "src/features/library/services/checksOfThePlaces.ts",
+    "src/shared/services/gaps.ts"
   ],
   "coverageAnalysis": "perTest",
   "timeoutMS": 180000,

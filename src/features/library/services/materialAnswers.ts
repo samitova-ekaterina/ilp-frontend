@@ -55,6 +55,36 @@ export function isAParsingReport(_status: number, body: unknown): boolean {
   );
 }
 
+const isATask = (value: unknown): boolean => {
+  const { number, text } = fieldsOf(value);
+  return typeof number === 'number' && typeof text === 'string';
+};
+
+function isAFlaggedPlace(value: unknown): boolean {
+  const { id, reason, checked, actions, task, content, exercise } = fieldsOf(value);
+  const { tasks } = fieldsOf(content);
+  const { id: ofTheExercise, hasType } = fieldsOf(exercise);
+  return (
+    typeof id === 'string' &&
+    typeof reason === 'string' &&
+    typeof checked === 'boolean' &&
+    Array.isArray(actions) &&
+    (task === null || isATask(task)) &&
+    (content === null || (Array.isArray(tasks) && tasks.every(isATask))) &&
+    typeof ofTheExercise === 'string' &&
+    typeof hasType === 'boolean'
+  );
+}
+
+export function areFlaggedPlaces(_status: number, body: unknown): boolean {
+  const { places, pendingFlagCount, readyExerciseCount } = fieldsOf(body);
+  return (
+    areNumbers(pendingFlagCount, readyExerciseCount) &&
+    Array.isArray(places) &&
+    places.every(isAFlaggedPlace)
+  );
+}
+
 export function areExercises(_status: number, body: unknown): boolean {
   return (
     Array.isArray(body) &&

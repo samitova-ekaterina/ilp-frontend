@@ -1,12 +1,15 @@
-import { useQuery, useQueryClient } from '@tanstack/react-query';
+import { type QueryClient, useQuery, useQueryClient } from '@tanstack/react-query';
 import type {
+  FlaggedPlacesResponse,
   MaterialExerciseResponse,
   MaterialResponse,
   ParsingReportResponse,
 } from '../../../shared/models/api';
 import { ApiError, isApiError, request } from '../../../shared/services/request';
-import { areExercises, isAMaterial, isAParsingReport } from './materialAnswers';
+import { areExercises, areFlaggedPlaces, isAMaterial, isAParsingReport } from './materialAnswers';
 import {
+  type AsOf,
+  isBeforeAnOwnChange,
   MATERIALS_KEY,
   readTheMaterialsAgain,
   theLastChange,
@@ -58,33 +61,73 @@ async function readOfAParsedMaterial<T>(
   }
 }
 
-// What the server tells only of a parsed material: read anew with every change of the materials.
-function useOfAParsedMaterial<T>(
-  id: string,
-  what: string,
-  isExpected: (status: number, body: unknown) => boolean,
-) {
+type Reading<T> = { answer: T } & AsOf;
+
+// Since which change each failed reading has been asked for.
+const failures = new WeakMap<Error, AsOf>();
+
+const keyOfAParsedMaterial = (id: string, what: string) => [...MATERIALS_KEY, what, id];
+
+// Read anew with every change of the materials. What the user has changed here and the page could not read anew is not
+// shown as it was: an action would be done over what is no longer so.
+function useReadAnew<T>(queryKey: string[], read: () => Promise<T>) {
   const client = useQueryClient();
-  const queryKey = [...MATERIALS_KEY, what, id];
-  const reading = useQuery({
+  const { data, isError, isFetching, error, refetch } = useQuery({
     queryKey,
-    queryFn: async () => {
+    queryFn: async (): Promise<Reading<T>> => {
       const asOf = theLastChange();
-      return { answer: await readOfAParsedMaterial<T>(id, what, isExpected), asOf };
+      try {
+        return { answer: await read(), asOf };
+      } catch (error) {
+        failures.set(error as Error, { asOf });
+        throw error;
+      }
     },
-    select: ({ answer }) => answer,
-    meta: { failureShownByThePage: 'untilRead' },
+    meta: { failureShownByThePage: isBeforeAnOwnChange },
     // One reading at a return and not two: the hook below asks for it, also after one that was on its way.
     refetchOnWindowFocus: false,
     refetchOnReconnect: false,
   });
   useNoOlderReading(queryKey);
   useEachReturn(() => void readTheMaterialsAgain(client));
-  return reading;
+  // A failure from before the change says nothing of the reading that is on its way after it.
+  const isOfNow = isError && !isBeforeAnOwnChange(failures.get(error));
+  const shown = isOfNow && isBeforeAnOwnChange(data) ? undefined : data?.answer;
+  return {
+    data: shown,
+    // Asked for again, it has not failed yet: the page waits for it as for the first one.
+    isError: isError && !isFetching,
+    error,
+    refetch,
+  };
 }
 
 export const useParsingReport = (id: string) =>
-  useOfAParsedMaterial<ParsingReportResponse>(id, 'parsing-report', isAParsingReport);
+  useReadAnew(keyOfAParsedMaterial(id, 'parsing-report'), () =>
+    readOfAParsedMaterial<ParsingReportResponse>(id, 'parsing-report', isAParsingReport),
+  );
+
+const FLAGGED_PLACES = 'flagged-places';
+
+export const useFlaggedPlaces = (id: string) =>
+  useReadAnew(keyOfAParsedMaterial(id, FLAGGED_PLACES), () =>
+    readOfAParsedMaterial<FlaggedPlacesResponse>(id, FLAGGED_PLACES, areFlaggedPlaces),
+  );
+
+// Nothing until the places are read after what the user has changed here.
+export function placesReadSinceTheChange(client: QueryClient, id: string) {
+  const reading = client.getQueryData<Reading<FlaggedPlacesResponse>>(
+    keyOfAParsedMaterial(id, FLAGGED_PLACES),
+  );
+  return isBeforeAnOwnChange(reading) ? undefined : reading?.answer;
+}
+
+// What was read last, also when the page is not drawn with it yet.
+export const placesReadLast = (client: QueryClient, id: string) =>
+  client.getQueryData<Reading<FlaggedPlacesResponse>>(keyOfAParsedMaterial(id, FLAGGED_PLACES))
+    ?.answer;
 
 export const useMaterialExercises = (id: string) =>
-  useOfAParsedMaterial<MaterialExerciseResponse[]>(id, 'exercises', areExercises);
+  useReadAnew(keyOfAParsedMaterial(id, 'exercises'), () =>
+    readOfAParsedMaterial<MaterialExerciseResponse[]>(id, 'exercises', areExercises),
+  );

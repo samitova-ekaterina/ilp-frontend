@@ -76,6 +76,18 @@ export function noteAChange(): void {
   lastChange += 1;
 }
 
+let lastOwnChange = 0;
+
+// Done by the user here: what was read before it is no longer so, and not only may be.
+export function noteAnOwnChange(): void {
+  noteAChange();
+  lastOwnChange = lastChange;
+}
+
+export function isBeforeAnOwnChange(reading: unknown): boolean {
+  return reading === undefined || (reading as AsOf).asOf < lastOwnChange;
+}
+
 // The materials have changed or may have: each list of them on the screen is read anew and waits only for itself.
 export async function readTheMaterialsAgain(client: QueryClient): Promise<void> {
   noteAChange();

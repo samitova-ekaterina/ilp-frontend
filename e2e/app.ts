@@ -5,6 +5,8 @@ import type {
   CefrLevelResponse,
   CountryResponse,
   FindAllResponse,
+  FlaggedPlace,
+  FlaggedPlacesResponse,
   LanguageResponse,
   MaterialLevelCountResponse,
   MaterialResponse,
@@ -150,6 +152,49 @@ export function theReport(other: Partial<ParsingReportResponse> = {}): ParsingRe
   };
 }
 
+// A place of the document with an answer to look at, unless the test says otherwise.
+export function aPlace(id: string, other: Partial<FlaggedPlace> = {}): FlaggedPlace {
+  return {
+    id,
+    reason: 'multiple_answers',
+    checked: false,
+    actions: ['confirm', 'correct', 'exclude'],
+    page: 2,
+    placeInTask: 'g1',
+    originalValue: null,
+    task: {
+      number: 5,
+      text: 'It was a party, so she ___ her best dress.',
+      body: { parts: [{ id: 'g1', key: ['wore', 'put on'], position: 23, isExample: false }] },
+    },
+    content: null,
+    exercise: {
+      id: 'exercise-2',
+      number: '2',
+      title: null,
+      instruction: 'Complete the sentences.',
+      hasType: true,
+      status: 'draft',
+    },
+    ...other,
+  };
+}
+
+// The numbers follow from the places, as the server counts them.
+export function thePlaces(places: FlaggedPlace[], readyExerciseCount = 3): FlaggedPlacesResponse {
+  const pendingFlagCount = places.filter(
+    ({ checked, exercise }) => !checked && exercise.hasType,
+  ).length;
+  return { places, pendingFlagCount, readyExerciseCount };
+}
+
+// The places of a parsed material: what is changed in the list later comes with the next reading.
+export async function withThePlaces(page: Page, places: FlaggedPlace[]): Promise<void> {
+  await page.route('**/api/v1/materials/*/flagged-places', (route) =>
+    route.fulfill({ json: thePlaces(places) }),
+  );
+}
+
 // What the server tells of a parsed material: what is changed in the answer later comes with the next reading.
 export async function withTheReport(page: Page, report: ParsingReportResponse): Promise<void> {
   await page.route('**/api/v1/materials/*/parsing-report', (route) =>
@@ -226,6 +271,7 @@ export const test = base.extend<Fixtures>({
       await withTheListsOfTheUpload(page);
       await withTheLibrary(page, everyState);
       await withTheReport(page, theReport());
+      await withThePlaces(page, [aPlace('place-1')]);
       await page.route('**/api/v1/users/me', (route) =>
         user === GUEST
           ? route.fulfill({ status: 401, json: nobodySignedIn })
@@ -315,7 +361,7 @@ export const PAGES = [
   { path: '/library/upload', heading: 'Upload material' },
   { path: '/library/materials/2/split', heading: 'Document split' },
   { path: '/library/materials/2/report', heading: 'Clothes worksheet' },
-  { path: '/library/materials/2/flagged', heading: 'Confirmation of flagged items' },
+  { path: '/library/materials/2/flagged', heading: 'Flagged places' },
   { path: '/library/exercises/9/presentation', heading: 'Exercise presentation' },
   { path: '/today', heading: 'Today' },
   { path: '/today/tasks/4', heading: 'Task and answer result' },

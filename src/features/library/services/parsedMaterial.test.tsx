@@ -16,7 +16,12 @@ import {
   teacher,
   theReport,
 } from '../../../shared/testing/server';
-import { MATERIALS_KEY, readTheMaterialsAgain } from './materialReadings';
+import {
+  MATERIALS_KEY,
+  noteAChange,
+  noteAnOwnChange,
+  readTheMaterialsAgain,
+} from './materialReadings';
 import { nameInTheLibrary, useMaterials } from './materials';
 import { useParsingReport, whyNotParsed } from './parsedMaterial';
 
@@ -87,14 +92,40 @@ it('does not take for new an older answer that was on its way when the page open
   await waitFor(() => expect(result.current.data?.pendingFlagCount).toBe(4));
 });
 
-// The store of the requests tells the failures: in place of the report the page says why itself, later it does not.
-it('leaves the failures of a first reading to its page', async () => {
+it('shows nothing of a report once the user has changed the material, until the new one has come', async () => {
+  const asked = theServerAnswers({ pendingFlagCount: 5 });
   const { result, client } = open(() => useParsingReport('food'));
-  await waitFor(() => expect(result.current.isSuccess).toBe(true));
+  await waitFor(() => expect(result.current.data?.pendingFlagCount).toBe(5));
+  server.use(
+    http.get(REPORT_PATH, () => HttpResponse.json(problem(500, 'internal'), { status: 500 }), {
+      once: true,
+    }),
+  );
 
-  const [query] = client.getQueryCache().findAll({ queryKey: MATERIALS_KEY });
+  noteAnOwnChange();
+  await change(client);
 
-  expect(query.meta).toEqual({ failureShownByThePage: 'untilRead' });
+  await waitFor(() => expect(result.current.isError).toBe(true));
+  expect(result.current.data).toBeUndefined();
+
+  await act(() => result.current.refetch());
+  await waitFor(() => expect(result.current.data?.pendingFlagCount).toBe(5));
+  expect(asked).toHaveLength(2);
+});
+
+it('leaves to its page the failures it says itself: of a first reading and of one after a change', async () => {
+  const { result, client } = open(() => useParsingReport('food'));
+  await waitFor(() => expect(result.current.data).toBeDefined());
+  const [{ meta, state }] = client.getQueryCache().findAll({ queryKey: MATERIALS_KEY });
+  const isShownThere = meta!.failureShownByThePage as (answer: unknown) => boolean;
+
+  expect(isShownThere(undefined)).toBe(true);
+  // The user has only come back to the tab: what is on the screen stays, and a message tells of the failure.
+  expect(isShownThere(state.data)).toBe(false);
+  noteAChange();
+  expect(isShownThere(state.data)).toBe(false);
+  noteAnOwnChange();
+  expect(isShownThere(state.data)).toBe(true);
 });
 
 it.each([
@@ -158,7 +189,7 @@ it('asks about the very material of the address, whatever signs its id has', asy
   );
   const { result } = open(() => useParsingReport('a/b?c'));
 
-  await waitFor(() => expect(result.current.isSuccess).toBe(true));
+  await waitFor(() => expect(result.current.data).toBeDefined());
 
   expect(asked).toEqual(['/api/v1/materials/a%2Fb%3Fc/parsing-report']);
 });

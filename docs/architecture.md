@@ -120,7 +120,7 @@ flowchart TB
   home -->|"learner"| today["Today"]:::menu
   library --> report["Parsing report"]:::page
   library --> flagged
-  report --> flagged["Flagged items"]:::page
+  report --> flagged["Flagged places"]:::page
   flagged -->|"approve"| library
   today -->|"start"| task["Task and result"]:::page
   task -->|"next task"| task

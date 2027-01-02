@@ -16,6 +16,7 @@ import {
   MATERIALS_PATH,
   ME_PATH,
   nobodySignedIn,
+  PLACES_PATH,
   problem,
   REPORT_PATH,
   server,
@@ -118,6 +119,43 @@ it.each([
     expect(within(menu).queryByRole('link', { name })).not.toBeInTheDocument();
   },
 );
+
+it('gives a page of one thing the whole phone, and the menu back to what stands in place of it', async () => {
+  const shell = () => document.querySelector('[data-no-menu-on-phone]');
+  await openAppAt('/library/materials/2/flagged');
+  await screen.findByRole('heading', { level: 1, name: 'Flagged places' });
+  expect(shell()).not.toBeNull();
+  expect(shell()!.querySelector('[data-page-failed]')).toBeNull();
+  await act(() => router.navigate('/library'));
+  await screen.findByRole('heading', { level: 1, name: 'Library' });
+  expect(shell()).toBeNull();
+
+  silenceTheErrorLog();
+  server.use(
+    http.get(PLACES_PATH, () =>
+      HttpResponse.json(problem(404, 'material.not-found'), { status: 404 }),
+    ),
+  );
+  await act(() => router.navigate('/library/materials/3/flagged'));
+  await screen.findByRole('heading', { level: 1, name: 'Nothing found' });
+  expect(shell()!.querySelector('[data-page-failed]')).not.toBeNull();
+});
+
+it('shows over the heading of the page what has happened with what to do about it', async () => {
+  await openAppAt('/library/materials/2/flagged');
+  const heading = await screen.findByRole('heading', { level: 1, name: 'Flagged places' });
+
+  act(() =>
+    useToasts.getState().offer({
+      says: 'library:places.excluded',
+      offers: { label: 'library:places.return', onAct: () => {}, waitsFor: [] },
+    }),
+  );
+
+  const message = screen.getByText('Exercise excluded');
+  expect(screen.getByRole('main')).toContainElement(message);
+  expect(message.compareDocumentPosition(heading)).toBe(Node.DOCUMENT_POSITION_FOLLOWING);
+});
 
 it('opens the correction of the e-mail to a user whose address is not confirmed', async () => {
   await openAppAt('/profile/email', { ...teacherAndLearner, emailConfirmed: false });

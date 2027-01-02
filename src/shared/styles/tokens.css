@@ -109,6 +109,7 @@
   --form-width: 30rem;
   --message-width: 30rem;
   --report-width: 47.5rem;
+  --places-list-width: clamp(10rem, 33%, 18.75rem);
   --four-tiles-width: 36rem;
   --status-width: 11.25rem;
   --status-bar-height: 0.5rem;

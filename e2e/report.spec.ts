@@ -37,7 +37,7 @@ test('a row of the library opens the report by its name and the places by their 
 
   await toThePlaces.click();
 
-  await expect(page).toHaveURL(/\/library\/materials\/id-of-Clothes\/flagged$/);
+  await expect(page).toHaveURL(/\/library\/materials\/id-of-Clothes\/flagged\?place=/);
   await page.goBack();
   await expect(toThePlaces).toBeVisible();
 });

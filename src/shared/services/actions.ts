@@ -17,7 +17,10 @@ export type OnceAtATime =
   | 'sign-in'
   | 'registration'
   | 'password-reset-letter'
-  | 'material-upload';
+  | 'material-upload'
+  | 'place-confirmation'
+  | 'exercise-exclusion'
+  | 'exercise-return';
 
 export type LetterAction = 'email-confirmation' | 'password-reset';
 
