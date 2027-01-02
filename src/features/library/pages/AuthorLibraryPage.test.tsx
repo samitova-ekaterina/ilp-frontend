@@ -108,7 +108,7 @@ describe('the row of a material', () => {
   it.each([
     ['Parsed', past],
     [
-      'No exercises found. Check that the tasks are numbered, or upload another file.',
+      'No exercises found. Each exercise needs a bold title with a number, such as Exercise 1.',
       { ...past, exerciseCount: 0 },
     ],
   ])('has the mark "%s", without a press', async (mark, material) => {

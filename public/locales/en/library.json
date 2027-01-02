@@ -11,7 +11,7 @@
       "queued": "In queue",
       "parsing": "Parsing",
       "parsed": "Parsed",
-      "noExercises": "No exercises found. Check that the tasks are numbered, or upload another file.",
+      "noExercises": "No exercises found. Each exercise needs a bold title with a number, such as Exercise 1.",
       "notParsed": "Not parsed. {{reason}}"
     },
     "reason": {
